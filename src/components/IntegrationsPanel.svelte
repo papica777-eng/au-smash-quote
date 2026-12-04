@@ -10,12 +10,14 @@
     RestConnectorConfig,
     WorkshopProfile,
   } from '../lib/types';
-  import { formatPlainAud, parseDollarsToCents } from '../lib/wasmEngine';
+  import { fallbackEngine, formatPlainAud, parseDollarsToCents } from '../lib/wasmEngine';
+  import type { SmashWasmEngine } from '../lib/wasmEngine';
 
   interface Props {
     workshop: WorkshopProfile;
     csvParts: CatalogPart[];
     connectors: RestConnectorConfig[];
+    engine?: SmashWasmEngine;
     onSaveWorkshop: (profile: WorkshopProfile) => void;
     onUpdateCsvParts: (parts: CatalogPart[]) => void;
     onUpdateConnectors: (configs: RestConnectorConfig[]) => void;
@@ -26,11 +28,16 @@
     workshop,
     csvParts,
     connectors,
+    engine = fallbackEngine,
     onSaveWorkshop,
     onUpdateCsvParts,
     onUpdateConnectors,
     onToast,
   }: Props = $props();
+
+  const workshopAbnValid = $derived(
+    workshop.abn.trim() ? engine.validateAbnAto(workshop.abn) : false
+  );
 
   let csvPaste = $state('');
   let supplierLabel = $state('Dealer Trade Pricebook');
@@ -104,7 +111,12 @@
       </label>
       <label class="field">
         <span class="field__label">Australian Business Number (ABN)</span>
-        <input class="field__input field__input--mono" bind:value={workshop.abn} oninput={() => onSaveWorkshop(workshop)} />
+        <input class="field__input field__input--mono" bind:value={workshop.abn} oninput={() => onSaveWorkshop(workshop)} placeholder="45 652 310 793" />
+        {#if workshop.abn.trim()}
+          <small style={workshopAbnValid ? 'color:#15803d;font-size:0.72rem;font-weight:600;' : 'color:#b45309;font-size:0.72rem;font-weight:600;'}>
+            {workshopAbnValid ? '✓ Valid ATO ABN (Modulus-89 Verified)' : '⚠ Invalid ABN checksum (enter 11-digit ATO ABN)'}
+          </small>
+        {/if}
       </label>
     </div>
 

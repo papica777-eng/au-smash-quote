@@ -8,6 +8,7 @@
     verifyLicenseWithServer,
   } from '../lib/apiClient';
   import type { LicenseSession, UserAccount, UserRole } from '../lib/apiClient';
+  import LegalComplianceModal from './LegalComplianceModal.svelte';
 
   export interface AuthSuccessPayload {
     licenseKey: string;
@@ -29,6 +30,8 @@
   let activeTab = $state<AuthTab>('key');
   let submitting = $state(false);
   let errorMsg = $state('');
+  let legalOpen = $state(false);
+  let legalSection = $state<'privacy' | 'terms'>('privacy');
 
   // Tab 1: Direct License Key
   let licenseInput = $state('');
@@ -412,10 +415,37 @@
 
     <footer class="gate-card__footer">
       <span>DigitalWorld AU · Melbourne VIC</span>
-      <span>HMAC-SHA256 + Stripe AUD Licensing</span>
+      <div style="display:flex;gap:0.75rem;align-items:center;">
+        <button
+          type="button"
+          class="gate-link"
+          onclick={() => {
+            legalSection = 'privacy';
+            legalOpen = true;
+          }}
+        >
+          Privacy (APPs)
+        </button>
+        <button
+          type="button"
+          class="gate-link"
+          onclick={() => {
+            legalSection = 'terms';
+            legalOpen = true;
+          }}
+        >
+          Terms &amp; ACL
+        </button>
+      </div>
     </footer>
   </section>
 </main>
+
+<LegalComplianceModal
+  open={legalOpen}
+  initialSection={legalSection}
+  onClose={() => (legalOpen = false)}
+/>
 
 <style lang="scss">
   .gate-backdrop {
@@ -633,6 +663,20 @@
     &:disabled {
       opacity: 0.6;
       cursor: wait;
+    }
+  }
+
+  .gate-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #94a3b8;
+    font-size: 0.74rem;
+    text-decoration: underline;
+    cursor: pointer;
+
+    &:hover {
+      color: #f8fafc;
     }
   }
 </style>

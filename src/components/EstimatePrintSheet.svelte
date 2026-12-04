@@ -8,9 +8,11 @@
     workshop: WorkshopProfile;
     totals: QuoteTotals;
     engine: SmashWasmEngine;
+    docMode?: 'estimate' | 'tax-invoice';
   }
 
-  let { estimate, workshop, totals, engine }: Props = $props();
+  let { estimate, workshop, totals, engine, docMode = 'estimate' }: Props = $props();
+  const abnValid = $derived(workshop.abn ? engine.validateAbnAto(workshop.abn) : false);
 </script>
 
 <article class="a4-sheet" aria-label="Printable Australian Smash Repairs Estimate">
@@ -28,12 +30,18 @@
       {#if workshop.email}Email: {workshop.email}{/if}
     </div>
     {#if workshop.abn}
-      <div class="a4-header__meta">ABN: {workshop.abn}</div>
+      <div class="a4-header__meta">
+        ABN: {workshop.abn}{#if abnValid} (ATO Verified){/if}
+      </div>
     {/if}
   </header>
 
   <div class="a4-estimate-no">
-    Estimate No: <span>{estimate.header.estimateNo || 'DRAFT'}</span>
+    {#if docMode === 'tax-invoice'}
+      TAX INVOICE — No: <span>INV-{estimate.header.estimateNo || 'DRAFT'}</span>
+    {:else}
+      Estimate No: <span>{estimate.header.estimateNo || 'DRAFT'}</span>
+    {/if}
   </div>
 
   <div class="a4-meta-grid">
@@ -235,13 +243,13 @@
   {/if}
 
   <div class="a4-grand-totals">
-    <div>Total</div>
+    <div>Total (Ex-GST)</div>
     <div>{formatAud(totals.exGstCents)}</div>
 
-    <div>GST</div>
+    <div>GST (10%)</div>
     <div>{formatAud(totals.gstCents)}</div>
 
-    <div class="grand-label">Grand Total</div>
+    <div class="grand-label">{docMode === 'tax-invoice' ? 'Total Payable (Inc GST)' : 'Grand Total'}</div>
     <div class="grand-val">{formatAud(totals.grandTotalCents)}</div>
 
     {#if totals.excessCents > 0}
@@ -253,8 +261,13 @@
     {/if}
   </div>
 
-  <footer class="a4-footer">
-    <span>Quote ID: {estimate.header.estimateNo} · Integrity Hash: {totals.integrityHashHex}</span>
-    <span>All amounts in AUD · 10% Australian GST</span>
+  <footer class="a4-footer" style="flex-direction:column;gap:0.25rem;align-items:stretch;">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">
+      <span>{docMode === 'tax-invoice' ? 'TAX INVOICE' : 'Quote ID'}: {estimate.header.estimateNo} · Integrity Hash: {totals.integrityHashHex}</span>
+      <span>All amounts in AUD · {docMode === 'tax-invoice' ? 'Total price includes 10% Australian GST' : '10% Australian GST'}</span>
+    </div>
+    <div style="font-size:9px;color:#64748b;line-height:1.35;">
+      Prepared under Australian smash repair conventions (ATO 10% GST · MVRICC · Australian Consumer Law). Indicative AU market pricing &amp; labour times are provided for assessment guidance; verify final OEM RRP and manufacturer repair methods prior to repair authorisation.
+    </div>
   </footer>
 </article>

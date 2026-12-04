@@ -260,6 +260,46 @@ pub unsafe extern "C" fn fnv1a_quote_hash(ptr: *const u8, len: usize) -> u64 {
     hash
 }
 
+/// Validates an 11-digit Australian Business Number (ABN) using the official ATO Modulus-89 rule:
+/// strips spaces/hyphens, subtracts 1 from digit 0, multiplies by ATO weights, and checks `sum % 89 == 0`.
+/// Returns `1` if valid ATO ABN, `0` otherwise.
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn validate_abn_ato_mod89(ptr: *const u8, len: usize) -> i32 {
+    if ptr.is_null() || len == 0 {
+        return 0;
+    }
+    const WEIGHTS: [u32; 11] = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
+    let bytes = slice::from_raw_parts(ptr, len);
+    let mut digits = [0u32; 11];
+    let mut count = 0usize;
+
+    for &b in bytes {
+        if b == b' ' || b == b'-' {
+            continue;
+        }
+        if !b.is_ascii_digit() || count >= 11 {
+            return 0;
+        }
+        digits[count] = (b - b'0') as u32;
+        count += 1;
+    }
+
+    if count != 11 || digits[0] == 0 {
+        return 0;
+    }
+
+    digits[0] -= 1;
+    let mut sum: u32 = 0;
+    for i in 0..11 {
+        sum += digits[i] * WEIGHTS[i];
+    }
+
+    if sum % 89 == 0 { 1 } else { 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,5 +382,21 @@ mod tests {
         assert_eq!(eval_price_variance_bps(125_000, 100_000), 2500);
         // Quoted $880 vs Market $1,000 = -1200 bps (-12%)
         assert_eq!(eval_price_variance_bps(88_000, 100_000), -1200);
+    }
+
+    #[test]
+    fn abn_ato_modulus_89_validation() {
+        // Real ABN from Estimate #107 (GT Comm Solutions Pty Ltd): 45 652 310 793 -> sum 445 = 5 * 89
+        let valid_abn = b"45 652 310 793";
+        assert_eq!(unsafe { validate_abn_ato_mod89(valid_abn.as_ptr(), valid_abn.len()) }, 1);
+        // ATO example ABN: 51 824 753 556
+        let ato_sample = b"51824753556";
+        assert_eq!(unsafe { validate_abn_ato_mod89(ato_sample.as_ptr(), ato_sample.len()) }, 1);
+        // Invalid checksum
+        let bad_abn = b"45 652 310 794";
+        assert_eq!(unsafe { validate_abn_ato_mod89(bad_abn.as_ptr(), bad_abn.len()) }, 0);
+        // Wrong length
+        let short_abn = b"123456789";
+        assert_eq!(unsafe { validate_abn_ato_mod89(short_abn.as_ptr(), short_abn.len()) }, 0);
     }
 }

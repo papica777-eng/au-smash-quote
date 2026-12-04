@@ -556,6 +556,9 @@
           </tbody>
         </table>
       </div>
+      <div style="padding:0.65rem 1.1rem;font-size:0.74rem;color:#64748b;border-top:1px solid #edf1f7;background:#f8fafc;">
+        <strong>ACL &amp; MVRICC Benchmark Notice:</strong> Live Australian market prices reflect indicative public AU listings (Ex-GST) for assessor price-verification guidance. Confirm final OEM RRP and manufacturer repair methods with your supplier/insurer before repair authorisation.
+      </div>
     </div>
   {/if}
 </section>

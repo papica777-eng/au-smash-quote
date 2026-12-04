@@ -67,6 +67,10 @@ test('Rust/Wasm smash_quote_engine matches Estimate #107 to the exact cent and v
   assert.equal(ex.eval_insurer_writeoff_status(1858872n, 2500000n, 6500), 2);
   assert.equal(ex.eval_insurer_writeoff_status(1858872n, 4000000n, 6500), 0);
   assert.equal(ex.eval_price_variance_bps(125000n, 100000n), 2500);
+
+  // ATO Modulus-89 ABN validator
+  assert.equal(callStringFn(ex, 'validate_abn_ato_mod89', '45 652 310 793'), 1);
+  assert.equal(callStringFn(ex, 'validate_abn_ato_mod89', '45 652 310 794'), 0);
 });
 
 test('Astro production build outputs clean dist/ with Zero-Trust pre-auth shell and Wasm binary', () => {

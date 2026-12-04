@@ -49,6 +49,7 @@
   import EstimateEditor from './EstimateEditor.svelte';
   import EstimatePrintSheet from './EstimatePrintSheet.svelte';
   import IntegrationsPanel from './IntegrationsPanel.svelte';
+  import LegalComplianceModal from './LegalComplianceModal.svelte';
   import LicenseGate from './LicenseGate.svelte';
   import type { AuthSuccessPayload } from './LicenseGate.svelte';
   import PartsLookupPanel from './PartsLookupPanel.svelte';
@@ -77,6 +78,9 @@
   let recheckTimer: ReturnType<typeof setInterval> | null = null;
 
   let activeTab = $state<TabId>('editor');
+  let printDocMode = $state<'estimate' | 'tax-invoice'>('estimate');
+  let legalOpen = $state(false);
+  let legalSection = $state<'privacy' | 'terms'>('privacy');
   let engine = $state<SmashWasmEngine>(fallbackEngine);
   let workshop = $state<WorkshopProfile>({ ...DEFAULT_WORKSHOP_PROFILE });
   let estimates = $state<Estimate[]>([createDemoEstimate107()]);
@@ -472,27 +476,29 @@
     authChecking = false;
   });
 
-  const BASE_NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
-    { id: 'editor', label: 'Active Estimate' },
-    { id: 'auditor', label: 'PDF Quote Auditor' },
-    { id: 'parts', label: 'OEM Parts Lookup', count: () => activeEstimate.parts.length },
-    { id: 'photos', label: 'Damage Photos', count: () => activeEstimate.photos.length },
-    { id: 'history', label: 'Saved Quotes', count: () => estimates.length },
-    { id: 'integrations', label: 'Supplier APIs & CSV' },
-    { id: 'print', label: 'A4 Print / Save PDF' },
-    { id: 'billing', label: 'Plans & Billing (AUD)' },
+  const WORKFLOW_NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
+    { id: 'editor', label: '1. Vehicle & Estimate' },
+    { id: 'auditor', label: '2. PDF Quote Auditor' },
+    { id: 'parts', label: '3. OEM Parts Lookup', count: () => activeEstimate.parts.length },
+    { id: 'photos', label: '4. Damage Photos', count: () => activeEstimate.photos.length },
+    { id: 'print', label: '5. A4 Estimate / Invoice' },
+    { id: 'history', label: '6. Saved Quotes Archive', count: () => estimates.length },
   ];
 
-  const visibleNavItems = $derived(
+  const SETTINGS_NAV_ITEMS = $derived(
     isManagerOrPartner
       ? [
-          ...BASE_NAV_ITEMS,
+          { id: 'integrations' as TabId, label: 'Workshop ABN, APIs & CSV' },
+          { id: 'billing' as TabId, label: 'Plans & Billing (AUD)' },
           {
             id: 'admin' as TabId,
             label: currentRole === 'SUPERADMIN' ? 'Manager Console' : 'Partner Portal',
           },
         ]
-      : BASE_NAV_ITEMS
+      : [
+          { id: 'integrations' as TabId, label: 'Workshop ABN, APIs & CSV' },
+          { id: 'billing' as TabId, label: 'Plans & Billing (AUD)' },
+        ]
   );
 </script>
 
@@ -518,7 +524,8 @@
     </div>
 
     <nav class="rail-nav">
-      {#each visibleNavItems as item (item.id)}
+      <div class="rail-section-label">Assessor Workflow (1 → 6)</div>
+      {#each WORKFLOW_NAV_ITEMS as item (item.id)}
         <button
           type="button"
           class="rail-nav__btn"
@@ -529,6 +536,18 @@
           {#if item.count}
             <span class="rail-nav__badge">{item.count()}</span>
           {/if}
+        </button>
+      {/each}
+
+      <div class="rail-section-label" style="margin-top:0.55rem;">Settings &amp; Account</div>
+      {#each SETTINGS_NAV_ITEMS as item (item.id)}
+        <button
+          type="button"
+          class="rail-nav__btn"
+          class:rail-nav__btn--active={activeTab === item.id}
+          onclick={() => (activeTab = item.id)}
+        >
+          <span>{item.label}</span>
         </button>
       {/each}
     </nav>
@@ -557,9 +576,33 @@
       </div>
     </div>
 
-    <div class="rail-engine-pill" title="Integer-cent AUD financial & VIN verification kernel">
+    <div class="rail-engine-pill" title="Integer-cent AUD financial, ATO ABN & VIN verification kernel">
       <span class="rail-engine-pill__dot"></span>
-      <span>{engine.isWasmActive ? 'Deterministic Math Kernel Active' : 'Deterministic Math Kernel Ready'}</span>
+      <span>{engine.isWasmActive ? 'Rust/Wasm AU Kernel Active' : 'Deterministic AU Kernel Ready'}</span>
+    </div>
+
+    <div class="rail-legal">
+      <button
+        type="button"
+        class="rail-legal__link"
+        onclick={() => {
+          legalSection = 'privacy';
+          legalOpen = true;
+        }}
+      >
+        Privacy (APPs)
+      </button>
+      <span>·</span>
+      <button
+        type="button"
+        class="rail-legal__link"
+        onclick={() => {
+          legalSection = 'terms';
+          legalOpen = true;
+        }}
+      >
+        Terms &amp; ACL
+      </button>
     </div>
   </aside>
 
@@ -697,6 +740,7 @@
             {workshop}
             {csvParts}
             {connectors}
+            {engine}
             onSaveWorkshop={handleSaveWorkshop}
             onUpdateCsvParts={handleUpdateCsvParts}
             onUpdateConnectors={handleUpdateConnectors}
@@ -705,16 +749,37 @@
         {:else if activeTab === 'print'}
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
             <div>
-              <h2 style="font-size:1rem;">A4 Australian Smash Repairs Estimate Preview</h2>
+              <h2 style="font-size:1rem;">
+                Step 5 — A4 {printDocMode === 'tax-invoice' ? 'ATO Tax Invoice' : 'Australian Smash Repairs Estimate'} Preview
+              </h2>
               <small style="color:#64748b;">
-                Use <strong>Print / Save PDF</strong> to generate a clean A4 PDF ready for insurers or private clients.
+                Switch between <strong>Repair Estimate</strong> and <strong>ATO Tax Invoice</strong>, then print/save A4 PDF or export Xero CSV.
               </small>
             </div>
-            <button class="btn btn--primary" type="button" onclick={triggerPrintPdf}>
-              Print / Save PDF Now
-            </button>
+            <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+              <button
+                type="button"
+                class={printDocMode === 'estimate' ? 'btn btn--sm btn--teal' : 'btn btn--sm'}
+                onclick={() => (printDocMode = 'estimate')}
+              >
+                Repair Estimate
+              </button>
+              <button
+                type="button"
+                class={printDocMode === 'tax-invoice' ? 'btn btn--sm btn--teal' : 'btn btn--sm'}
+                onclick={() => (printDocMode = 'tax-invoice')}
+              >
+                ATO Tax Invoice
+              </button>
+              <button class="btn btn--sm" type="button" onclick={handleExportXeroCsv}>
+                Export Xero CSV
+              </button>
+              <button class="btn btn--primary" type="button" onclick={triggerPrintPdf}>
+                Print / Save PDF Now
+              </button>
+            </div>
           </div>
-          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} />
+          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} docMode={printDocMode} />
         {:else if activeTab === 'billing'}
           <BillingPanel
             {licenseSession}
@@ -731,12 +796,18 @@
       <!-- Dedicated print-only sheet when printing from any non-print tab -->
       {#if activeTab !== 'print'}
         <div class="print-only-sheet">
-          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} />
+          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} docMode={printDocMode} />
         </div>
       {/if}
     </main>
   </div>
 </div>
+
+<LegalComplianceModal
+  open={legalOpen}
+  initialSection={legalSection}
+  onClose={() => (legalOpen = false)}
+/>
 
 {#if toastMessage}
   <div class="toast-banner no-print" role="status" aria-live="polite">
@@ -746,6 +817,38 @@
 {/if}
 
 <style lang="scss">
+  .rail-section-label {
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #64748b;
+    padding: 0.15rem 0.5rem 0.2rem;
+  }
+
+  .rail-legal {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.7rem;
+    color: #64748b;
+
+    &__link {
+      background: none;
+      border: none;
+      padding: 0;
+      color: #94a3b8;
+      font-size: 0.7rem;
+      text-decoration: underline;
+      cursor: pointer;
+
+      &:hover {
+        color: #f8fafc;
+      }
+    }
+  }
+
   .print-only-sheet {
     display: none;
   }

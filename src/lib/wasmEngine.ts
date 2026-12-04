@@ -26,6 +26,7 @@ export interface SmashWasmEngine {
   evalWriteoffRatioBps: (grandTotalCents: number, pabvCents: number) => number;
   evalInsurerWriteoffStatus: (grandTotalCents: number, pabvCents: number, thresholdBps: number) => 0 | 1 | 2;
   evalPriceVarianceBps: (quotedCents: number, benchmarkCents: number) => number;
+  validateAbnAto: (abn: string) => boolean;
   validateVinIso3779: (vin: string) => 0 | 1 | 2;
   fnv1aQuoteHashHex: (payload: string) => string;
   isWasmActive: boolean;
@@ -119,6 +120,17 @@ function fbEvalPriceVarianceBps(quotedCents: number, benchmarkCents: number): nu
   return Math.round(((Math.trunc(quotedCents) - Math.trunc(benchmarkCents)) * 10000) / Math.trunc(benchmarkCents));
 }
 
+function fbValidateAbnAto(abn: string): boolean {
+  const digits = String(abn || '').replace(/[\s-]/g, '');
+  if (!/^\d{11}$/.test(digits) || digits[0] === '0') return false;
+  const weights = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
+  let sum = (Number(digits[0]) - 1) * weights[0];
+  for (let i = 1; i < 11; i++) {
+    sum += Number(digits[i]) * weights[i];
+  }
+  return sum % 89 === 0;
+}
+
 const VIN_MAP: Record<string, number> = {
   '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
   A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8,
@@ -165,6 +177,7 @@ export const fallbackEngine: SmashWasmEngine = {
   evalWriteoffRatioBps: fbEvalWriteoffRatioBps,
   evalInsurerWriteoffStatus: fbEvalInsurerWriteoffStatus,
   evalPriceVarianceBps: fbEvalPriceVarianceBps,
+  validateAbnAto: fbValidateAbnAto,
   validateVinIso3779: fbValidateVinIso3779,
   fnv1aQuoteHashHex: fbFnv1aQuoteHashHex,
   isWasmActive: false,
@@ -288,6 +301,11 @@ export function loadSmashWasm(): Promise<SmashWasmEngine> {
           typeof ex.eval_price_variance_bps === 'function'
             ? Number((ex.eval_price_variance_bps as Function)(BigInt(Math.max(0, Math.trunc(q))), BigInt(Math.max(0, Math.trunc(b)))))
             : fbEvalPriceVarianceBps(q, b),
+        validateAbnAto: (abn) => {
+          const clean = String(abn || '').trim();
+          if (typeof ex.validate_abn_ato_mod89 !== 'function') return fbValidateAbnAto(clean);
+          return withUtf8(clean, (ptr, len) => (ex.validate_abn_ato_mod89 as Function)(ptr, len)) === 1;
+        },
         validateVinIso3779: (vin) => {
           const clean = vin.trim().toUpperCase();
           return withUtf8(clean, (ptr, len) => (ex.validate_vin_iso3779 as Function)(ptr, len)) as 0 | 1 | 2;
