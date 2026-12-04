@@ -1,0 +1,35 @@
+{
+  "name": "au-smash-quote",
+  "type": "module",
+  "version": "1.0.0",
+  "description": "AutoQuote AU — Australian Smash Repairs Assessor & OEM Parts Quoting Skeleton (Astro 5 + Svelte 5 + Modular SCSS + Rust/Wasm)",
+  "scripts": {
+    "dev": "astro dev --port 4325",
+    "start": "node server/ebay-au-proxy.mjs",
+    "proxy": "node server/ebay-au-proxy.mjs",
+    "keygen": "node server/keygen.mjs",
+    "harvest:status": "node server/harvester.mjs --stage=status",
+    "harvest:mitsubishi": "node server/harvester.mjs --stage=mitsubishi-priority --delay-ms=400 --max-requests=60",
+    "harvest:top30": "node server/harvester.mjs --stage=au-top30 --delay-ms=350 --max-requests=350",
+    "harvest:enrich-oem": "node server/harvester.mjs --stage=enrich-oem --delay-ms=350 --max-requests=100",
+    "harvest:makes": "node server/harvester.mjs --stage=makes --delay-ms=350 --max-requests=25",
+    "harvest:models": "node server/harvester.mjs --stage=models-all --delay-ms=400 --max-requests=25",
+    "harvest:parts": "node server/harvester.mjs --stage=au-crash-parts --delay-ms=450 --max-requests=20",
+    "build": "astro build",
+    "preview": "astro preview --port 4325",
+    "check": "astro check",
+    "test": "node --test tests/engine.test.mjs",
+    "wasm:build": "cargo build --manifest-path rust-engine/Cargo.toml --target wasm32-unknown-unknown --release && node -e \"require('fs').mkdirSync('public/wasm',{recursive:true}); require('fs').copyFileSync('rust-engine/target/wasm32-unknown-unknown/release/smash_quote_engine.wasm','public/wasm/smash_quote_engine.wasm')\"",
+    "wasm:test": "cargo test --manifest-path rust-engine/Cargo.toml"
+  },
+  "dependencies": {
+    "@astrojs/svelte": "^7.0.0",
+    "astro": "^5.5.0",
+    "svelte": "^5.25.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "sass": "^1.85.0",
+    "typescript": "^5.8.0"
+  }
+}

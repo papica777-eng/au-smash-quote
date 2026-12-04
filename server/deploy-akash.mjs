@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+/**
+ * AutoQuote AU — Automated Akash Console API Deployer
+ *
+ * Submits `akash-deploy.yaml` with runtime secrets injected from `.env` (never stored in git)
+ * to https://console-api.akash.network/v1/deployments, waits for provider bids, and accepts
+ * the lowest-priced verified bid to launch AutoQuote AU 24/7 on Akash Network.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const ENV_PATH = path.join(ROOT, '.env');
+const SDL_TEMPLATE_PATH = path.join(ROOT, 'akash-deploy.yaml');
+const AKASH_API = 'https://console-api.akash.network/v1';
+
+function loadEnv() {
+  if (!fs.existsSync(ENV_PATH)) throw new Error('Missing .env');
+  for (const line of fs.readFileSync(ENV_PATH, 'utf8').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith('#') || !t.includes('=')) continue;
+    const eq = t.indexOf('=');
+    const k = t.slice(0, eq).trim();
+    const v = t.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    if (!process.env[k]) process.env[k] = v;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function akashReq(endpoint, { method = 'GET', body } = {}) {
+  const apiKey = process.env.AKASH_CONSOLE_API_KEY;
+  if (!apiKey) throw new Error('Missing AKASH_CONSOLE_API_KEY in .env');
+
+  const resp = await fetch(`${AKASH_API}${endpoint}`, {
+    method,
+    headers: {
+      'x-api-key': apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  const text = await resp.text();
+  let json;
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { raw: text };
+  }
+  if (!resp.ok) {
+    throw new Error(`Akash API ${method} ${endpoint} -> HTTP ${resp.status}: ${text.slice(0, 400)}`);
+  }
+  return json;
+}
+
+async function main() {
+  loadEnv();
+  const required = [
+    'AKASH_CONSOLE_API_KEY',
+    'EBAY_PRD_APP_ID',
+    'EBAY_PRD_CERT_ID',
+    'LICENSE_SIGNING_SECRET',
+    'CF_TUNNEL_TOKEN',
+  ];
+  for (const k of required) {
+    if (!process.env[k]) throw new Error(`Missing required env var: ${k}`);
+  }
+
+  let sdl = fs.readFileSync(SDL_TEMPLATE_PATH, 'utf8');
+  for (const k of ['EBAY_PRD_APP_ID', 'EBAY_PRD_CERT_ID', 'LICENSE_SIGNING_SECRET', 'CF_TUNNEL_TOKEN']) {
+    sdl = sdl.replaceAll(`\${${k}}`, process.env[k]);
+  }
+
+  console.log('[Akash Deploy] Submitting AutoQuote AU SDL to Akash Console API...');
+  const created = await akashReq('/deployments', {
+    method: 'POST',
+    body: {
+      data: {
+        sdl,
+        deposit: 5,
+      },
+    },
+  });
+
+  const dseq = created?.data?.dseq || created?.dseq;
+  const manifest = created?.data?.manifest;
+  console.log('[Akash Deploy] Deployment created! dseq:', dseq);
+  if (!dseq) {
+    console.log('Full response:', JSON.stringify(created, null, 2));
+    process.exit(1);
+  }
+
+  // Poll for provider bids (up to 60 seconds)
+  let bids = [];
+  for (let i = 0; i < 12; i++) {
+    await sleep(5000);
+    const bidRes = await akashReq(`/bids?dseq=${encodeURIComponent(String(dseq))}`);
+    const rawList = Array.isArray(bidRes?.data)
+      ? bidRes.data
+      : Array.isArray(bidRes?.data?.bids)
+        ? bidRes.data.bids
+        : [];
+    bids = rawList.filter((b) => (b?.bid?.state || b?.state) === 'open');
+    console.log(`[Akash Deploy] Poll ${i + 1}/12: ${bids.length} open bids`);
+    if (bids.length > 0) break;
+  }
+
+  if (bids.length === 0) {
+    throw new Error(`No open bids received for dseq=${dseq} within 60s. Check Akash Console.`);
+  }
+
+  // Pick lowest price bid
+  bids.sort((a, b) => {
+    const pa = Number(a?.bid?.price?.amount ?? a?.price?.amount ?? 999999999);
+    const pb = Number(b?.bid?.price?.amount ?? b?.price?.amount ?? 999999999);
+    return pa - pb;
+  });
+
+  const chosen = bids[0];
+  const bidId = chosen?.bid?.id || chosen?.id || {};
+  const provider = bidId.provider || chosen?.provider;
+  const gseq = Number(bidId.gseq || 1);
+  const oseq = Number(bidId.oseq || 1);
+  console.log(`[Akash Deploy] Accepting lowest bid from provider ${provider} (price: ${chosen?.bid?.price?.amount || chosen?.price?.amount})`);
+
+  const leaseRes = await akashReq('/leases', {
+    method: 'POST',
+    body: {
+      manifest,
+      leases: [
+        {
+          dseq: String(dseq),
+          gseq,
+          oseq,
+          provider,
+        },
+      ],
+    },
+  });
+
+  console.log('[Akash Deploy] LEASE CREATED ON AKASH NETWORK!');
+  console.log(JSON.stringify({ dseq, provider, lease: leaseRes?.data || leaseRes }, null, 2));
+}
+
+main().catch((err) => {
+  console.error('[Akash Deploy ERROR]', err.message);
+  process.exit(1);
+});

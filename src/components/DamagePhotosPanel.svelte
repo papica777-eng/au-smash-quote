@@ -1,0 +1,166 @@
+<script lang="ts">
+  import type { DamageZone, Estimate } from '../lib/types';
+
+  interface Props {
+    estimate: Estimate;
+    onMutate: () => void;
+    onToast: (msg: string) => void;
+  }
+
+  let { estimate, onMutate, onToast }: Props = $props();
+
+  let selectedZone = $state<DamageZone>('Rear');
+  let processing = $state(false);
+
+  const ZONES: DamageZone[] = [
+    'Front',
+    'Rear',
+    'LH Side',
+    'RH Side',
+    'Roof / Glass',
+    'Underbody / Mechanical',
+    'VIN / Compliance',
+    'Odometer',
+  ];
+
+  async function compressImageToDataUrl(file: File, maxDim = 960): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image data'));
+        img.onload = () => {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(String(reader.result));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    processing = true;
+    let added = 0;
+    try {
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await compressImageToDataUrl(file);
+        estimate.photos.push({
+          id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          zone: selectedZone,
+          caption: `${selectedZone} inspection photo`,
+          fileName: file.name,
+          capturedAt: new Date().toLocaleString('en-AU'),
+          dataUrl,
+        });
+        added++;
+      }
+      if (added > 0) {
+        onMutate();
+        onToast(`Attached ${added} damage photo${added > 1 ? 's' : ''} (${selectedZone})`);
+      }
+    } catch {
+      onToast('Could not process one or more selected image files.');
+    } finally {
+      processing = false;
+    }
+  }
+
+  function removePhoto(id: string) {
+    estimate.photos = estimate.photos.filter((p) => p.id !== id);
+    onMutate();
+  }
+</script>
+
+<section class="card">
+  <div class="card__header">
+    <div>
+      <h2 class="card__title">
+        Vehicle Damage Photos & Panel Inspection Evidence
+        <span class="pill--stock">{estimate.photos.length} attached</span>
+      </h2>
+      <small style="color:#64748b;font-size:0.76rem;">
+        Photos are automatically resized client-side for fast offline storage and future insurer upload.
+      </small>
+    </div>
+  </div>
+
+  <div class="card__body" style="display:flex;flex-direction:column;gap:1rem;">
+    <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
+      <label class="field" style="min-width:210px;">
+        <span class="field__label">Tag Incoming Photos as Zone</span>
+        <select class="field__select" bind:value={selectedZone}>
+          {#each ZONES as z}
+            <option value={z}>{z}</option>
+          {/each}
+        </select>
+      </label>
+
+      <label class="btn btn--primary" style="position:relative;overflow:hidden;">
+        {processing ? 'Compressing...' : '+ Upload / Capture Damage Photos'}
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          style="position:absolute;inset:0;opacity:0;cursor:pointer;"
+          onchange={(e) => handleFiles((e.currentTarget as HTMLInputElement).files)}
+        />
+      </label>
+    </div>
+
+    {#if estimate.photos.length === 0}
+      <div style="border:2px dashed #c2cedf;border-radius:10px;padding:2.2rem;text-align:center;color:#64748b;">
+        <strong>No inspection photos attached to Estimate #{estimate.header.estimateNo}.</strong>
+        <p style="margin-top:0.35rem;font-size:0.82rem;">
+          Upload Front, Rear, Quarter Panel, VIN Plate, or Odometer images. Ready for insurer attachment packs & AI damage pre-tagging.
+        </p>
+      </div>
+    {:else}
+      <div class="grid-3">
+        {#each estimate.photos as photo (photo.id)}
+          <article class="card" style="display:flex;flex-direction:column;">
+            <img
+              src={photo.dataUrl}
+              alt={photo.caption}
+              style="width:100%;height:190px;object-fit:cover;background:#0f172a;"
+            />
+            <div class="card__body" style="display:flex;flex-direction:column;gap:0.45rem;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
+                <select class="field__select" style="width:auto;padding:0.2rem 0.45rem;font-size:0.74rem;" bind:value={photo.zone} onchange={onMutate}>
+                  {#each ZONES as z}
+                    <option value={z}>{z}</option>
+                  {/each}
+                </select>
+                <button class="btn btn--sm btn--danger" type="button" onclick={() => removePhoto(photo.id)}>
+                  Remove
+                </button>
+              </div>
+              <input
+                class="field__input"
+                style="font-size:0.8rem;"
+                bind:value={photo.caption}
+                oninput={onMutate}
+                placeholder="Assessor note for this photo..."
+              />
+              <small style="color:#64748b;font-size:0.7rem;">{photo.fileName} · {photo.capturedAt}</small>
+            </div>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  </div>
+</section>

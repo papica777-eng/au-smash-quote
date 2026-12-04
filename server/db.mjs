@@ -1,0 +1,303 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const DATA_DIR = process.env.AUTOQUOTE_DATA_DIR || path.join(__dirname, 'data');
+export const DB_PATH = process.env.AUTOQUOTE_DB_PATH || path.join(DATA_DIR, 'au_parts_master.sqlite');
+const SEED_DB_PATH = process.env.AUTOQUOTE_SEED_DB_PATH || path.join(__dirname, 'seed', 'au_parts_master.sqlite');
+
+let singletonDb = null;
+
+export function getMasterDb() {
+  if (singletonDb) return singletonDb;
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  // On fresh container/Akash persistent volume boot, copy the pre-harvested 7,348-part SQLite DB if present
+  if (!fs.existsSync(DB_PATH) && fs.existsSync(SEED_DB_PATH)) {
+    fs.copyFileSync(SEED_DB_PATH, DB_PATH);
+  }
+  const db = new DatabaseSync(DB_PATH);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+
+    CREATE TABLE IF NOT EXISTS vehicle_makes (
+      make TEXT PRIMARY KEY,
+      models_synced INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS vehicle_models (
+      make TEXT NOT NULL,
+      model TEXT NOT NULL,
+      years_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (make, model)
+    );
+
+    CREATE TABLE IF NOT EXISTS oem_parts_catalog (
+      item_id TEXT PRIMARY KEY,
+      part_no TEXT NOT NULL,
+      normalized_part_no TEXT NOT NULL,
+      description TEXT NOT NULL,
+      make TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      year TEXT NOT NULL DEFAULT '',
+      supply_type TEXT NOT NULL DEFAULT 'OEM',
+      condition TEXT NOT NULL DEFAULT '',
+      supplier TEXT NOT NULL DEFAULT '',
+      price_ex_gst_cents INTEGER NOT NULL DEFAULT 0,
+      price_inc_gst_cents INTEGER NOT NULL DEFAULT 0,
+      item_url TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'ebay-au',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_parts_norm ON oem_parts_catalog(normalized_part_no);
+    CREATE INDEX IF NOT EXISTS idx_parts_make_model ON oem_parts_catalog(make, model);
+    CREATE INDEX IF NOT EXISTS idx_parts_supply ON oem_parts_catalog(supply_type);
+
+    CREATE TABLE IF NOT EXISTS harvest_checkpoints (
+      stage TEXT NOT NULL,
+      cursor_key TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'done',
+      items_saved INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (stage, cursor_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS licenses (
+      id TEXT PRIMARY KEY,
+      client TEXT NOT NULL,
+      tier TEXT NOT NULL DEFAULT 'TRIAL',
+      issued_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      activated_at TEXT NOT NULL DEFAULT '',
+      max_live_searches INTEGER NOT NULL DEFAULT 150,
+      used_live_searches INTEGER NOT NULL DEFAULT 0,
+      revoked INTEGER NOT NULL DEFAULT 0,
+      last_seen_at TEXT NOT NULL DEFAULT ''
+    );
+  `);
+  // Safe additive migration for existing SQLite files
+  try { db.exec(`ALTER TABLE licenses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
+  try { db.exec(`ALTER TABLE licenses ADD COLUMN activated_at TEXT NOT NULL DEFAULT ''`); } catch { /* already exists */ }
+  singletonDb = db;
+  return db;
+}
+
+export function upsertMakes(makes) {
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  const stmt = db.prepare(`
+    INSERT INTO vehicle_makes (make, models_synced, updated_at)
+    VALUES (?, 0, ?)
+    ON CONFLICT(make) DO UPDATE SET updated_at = excluded.updated_at
+  `);
+  db.exec('BEGIN');
+  try {
+    for (const make of makes) {
+      if (make && make.trim()) stmt.run(make.trim(), now);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export function upsertModels(make, models) {
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  const stmt = db.prepare(`
+    INSERT INTO vehicle_models (make, model, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(make, model) DO UPDATE SET updated_at = excluded.updated_at
+  `);
+  const markSynced = db.prepare(`
+    INSERT INTO vehicle_makes (make, models_synced, updated_at)
+    VALUES (?, 1, ?)
+    ON CONFLICT(make) DO UPDATE SET models_synced = 1, updated_at = excluded.updated_at
+  `);
+  db.exec('BEGIN');
+  try {
+    for (const model of models) {
+      if (model && model.trim()) stmt.run(make.trim(), model.trim(), now);
+    }
+    markSynced.run(make.trim(), now);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export function upsertCatalogItems(items, source = 'ebay-au') {
+  if (!Array.isArray(items) || items.length === 0) return 0;
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  const stmt = db.prepare(`
+    INSERT INTO oem_parts_catalog (
+      item_id, part_no, normalized_part_no, description, make, model, year,
+      supply_type, condition, supplier, price_ex_gst_cents, price_inc_gst_cents,
+      item_url, image_url, source, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(item_id) DO UPDATE SET
+      part_no = excluded.part_no,
+      normalized_part_no = excluded.normalized_part_no,
+      description = excluded.description,
+      make = CASE WHEN excluded.make != '' AND excluded.make != 'AU Market' THEN excluded.make ELSE oem_parts_catalog.make END,
+      model = CASE WHEN excluded.model != '' AND excluded.model != 'AU Stock' THEN excluded.model ELSE oem_parts_catalog.model END,
+      supply_type = excluded.supply_type,
+      supplier = excluded.supplier,
+      price_ex_gst_cents = excluded.price_ex_gst_cents,
+      price_inc_gst_cents = excluded.price_inc_gst_cents,
+      item_url = excluded.item_url,
+      image_url = excluded.image_url,
+      updated_at = excluded.updated_at
+  `);
+
+  let count = 0;
+  db.exec('BEGIN');
+  try {
+    for (const it of items) {
+      if (!it || !it.itemId) continue;
+      const partNo = String(it.partNo || '').trim().toUpperCase();
+      const norm = partNo.replace(/[^A-Z0-9]/g, '');
+      const exCents = Math.round(Number(it.priceAudExGst || 0) * 100);
+      const incCents = Math.round(Number(it.priceAudIncGst || 0) * 100);
+      stmt.run(
+        String(it.itemId),
+        partNo,
+        norm,
+        String(it.description || '').trim(),
+        String(it.make || '').trim(),
+        String(it.model || '').trim(),
+        String(it.year || '').trim(),
+        String(it.supplyType || 'OEM'),
+        String(it.condition || ''),
+        String(it.supplier || ''),
+        exCents,
+        incCents,
+        String(it.itemWebUrl || ''),
+        String(it.imageUrl || ''),
+        source,
+        now
+      );
+      count++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return count;
+}
+
+export function isCheckpointDone(stage, cursorKey) {
+  const db = getMasterDb();
+  const row = db
+    .prepare(`SELECT status FROM harvest_checkpoints WHERE stage = ? AND cursor_key = ?`)
+    .get(stage, cursorKey);
+  return row?.status === 'done';
+}
+
+export function saveCheckpoint(stage, cursorKey, itemsSaved = 0, status = 'done') {
+  const db = getMasterDb();
+  db.prepare(`
+    INSERT INTO harvest_checkpoints (stage, cursor_key, status, items_saved, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(stage, cursor_key) DO UPDATE SET
+      status = excluded.status,
+      items_saved = excluded.items_saved,
+      updated_at = excluded.updated_at
+  `).run(stage, cursorKey, status, itemsSaved, new Date().toISOString());
+}
+
+export function listMakes() {
+  const db = getMasterDb();
+  return db
+    .prepare(`SELECT make, models_synced FROM vehicle_makes ORDER BY make ASC`)
+    .all();
+}
+
+export function listModelsByMake(make) {
+  const db = getMasterDb();
+  return db
+    .prepare(`SELECT model FROM vehicle_models WHERE lower(make) = lower(?) ORDER BY model ASC`)
+    .all(make)
+    .map((r) => r.model);
+}
+
+export function searchLocalCatalog({ q = '', make = '', model = '', limit = 40 }) {
+  const db = getMasterDb();
+  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 40));
+  const normQ = String(q || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const likeQ = `%${String(q || '').trim()}%`;
+
+  const clauses = [];
+  const params = [];
+
+  if (q.trim()) {
+    clauses.push(`(normalized_part_no LIKE ? OR part_no LIKE ? OR description LIKE ?)`);
+    params.push(`%${normQ}%`, likeQ, likeQ);
+  }
+  if (make.trim()) {
+    clauses.push(`lower(make) = lower(?)`);
+    params.push(make.trim());
+  }
+  if (model.trim()) {
+    clauses.push(`lower(model) LIKE lower(?)`);
+    params.push(`%${model.trim()}%`);
+  }
+
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const sql = `
+    SELECT * FROM oem_parts_catalog
+    ${where}
+    ORDER BY
+      CASE WHEN normalized_part_no = ? THEN 0 ELSE 1 END,
+      CASE supply_type WHEN 'OEM' THEN 0 WHEN 'Aftermarket' THEN 1 ELSE 2 END,
+      price_ex_gst_cents ASC
+    LIMIT ?
+  `;
+  const rows = db.prepare(sql).all(...params, normQ, safeLimit);
+
+  return rows.map((r) => ({
+    itemId: r.item_id,
+    partNo: r.part_no,
+    description: r.description,
+    make: r.make || 'AU Master DB',
+    model: r.model || '',
+    year: r.year || '',
+    supplyType: r.supply_type,
+    condition: r.condition,
+    supplier: r.supplier,
+    priceAudExGst: Number((r.price_ex_gst_cents / 100).toFixed(2)),
+    priceAudIncGst: Number((r.price_inc_gst_cents / 100).toFixed(2)),
+    inStock: true,
+    itemWebUrl: r.item_url,
+    imageUrl: r.image_url,
+    source: 'sqlite-master-db',
+  }));
+}
+
+export function getMasterStats() {
+  const db = getMasterDb();
+  const makesCount = db.prepare(`SELECT COUNT(*) AS c FROM vehicle_makes`).get().c;
+  const makesSynced = db.prepare(`SELECT COUNT(*) AS c FROM vehicle_makes WHERE models_synced = 1`).get().c;
+  const modelsCount = db.prepare(`SELECT COUNT(*) AS c FROM vehicle_models`).get().c;
+  const partsCount = db.prepare(`SELECT COUNT(*) AS c FROM oem_parts_catalog`).get().c;
+  const checkpointsCount = db.prepare(`SELECT COUNT(*) AS c FROM harvest_checkpoints WHERE status = 'done'`).get().c;
+  return {
+    dbPath: DB_PATH,
+    makesCount,
+    makesSynced,
+    modelsCount,
+    partsCount,
+    checkpointsCount,
+  };
+}

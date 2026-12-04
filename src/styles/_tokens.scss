@@ -1,0 +1,54 @@
+// AutoQuote AU — Modular SCSS Design Tokens (Industrial Precision B2B Workbench)
+
+$font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+$font-display: 'Space Grotesk', 'Inter', -apple-system, sans-serif;
+$font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+
+// Surfaces
+$rail-bg: #0d1420;
+$rail-surface: #152033;
+$rail-border: rgba(255, 255, 255, 0.09);
+$rail-text: #e2e8f0;
+$rail-muted: #94a3b8;
+
+$canvas-bg: #f3f6fa;
+$surface: #ffffff;
+$surface-subtle: #f8fafc;
+$surface-hover: #f1f5f9;
+$border: #dbe3ee;
+$border-strong: #c2cedf;
+
+// Typography ink
+$ink: #0f172a;
+$ink-secondary: #334155;
+$ink-muted: #64748b;
+
+// Domain accents (Australian Collision Repair)
+$accent-crimson: #b91c1c;
+$accent-crimson-hover: #991b1b;
+$accent-crimson-soft: #fef2f2;
+$accent-teal: #0f766e;
+$accent-teal-soft: #f0fdfa;
+$accent-amber: #b45309;
+$accent-amber-soft: #fffbeb;
+$accent-blue: #1d4ed8;
+$accent-blue-soft: #eff6ff;
+$accent-emerald: #15803d;
+$accent-emerald-soft: #f0fdf4;
+
+// Radii & spacing
+$radius-xs: 4px;
+$radius-sm: 6px;
+$radius-md: 10px;
+$radius-lg: 14px;
+
+$shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+$shadow-md: 0 6px 18px rgba(15, 23, 42, 0.08);
+$shadow-lg: 0 16px 36px rgba(15, 23, 42, 0.14);
+
+$sidebar-width: 264px;
+$topbar-height: 60px;
+
+$bp-desktop: 1200px;
+$bp-tablet: 960px;
+$bp-mobile: 680px;

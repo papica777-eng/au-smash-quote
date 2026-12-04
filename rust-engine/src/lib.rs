@@ -1,0 +1,275 @@
+//! Deterministic AUD integer-cent accounting, Australian 10% GST, labour/markup math,
+//! ISO-3779 VIN validator, and FNV-1a 64-bit quote integrity fingerprint Wasm kernel.
+//!
+//! Zero floating-point operations in financial paths. All monetary inputs/outputs are
+//! signed 64-bit integer cents (`i64`, where `100` = `A$1.00`).
+
+use core::slice;
+
+/// Allocate `len` bytes in Wasm linear memory for UTF-8 string transfer from JS.
+#[no_mangle]
+pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    if len == 0 {
+        return core::ptr::null_mut();
+    }
+    let mut buf = Vec::<u8>::with_capacity(len);
+    let ptr = buf.as_mut_ptr();
+    core::mem::forget(buf);
+    ptr
+}
+
+/// Free memory previously allocated by `alloc`.
+///
+/// # Safety
+/// `ptr` must have been returned by `alloc(len)` and not yet freed.
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let _ = Vec::from_raw_parts(ptr, 0, len);
+}
+
+/// Part line subtotal in integer cents: `unit_cents * qty`.
+#[no_mangle]
+pub extern "C" fn calc_part_line_cents(unit_cents: i64, qty: u32) -> i64 {
+    if unit_cents <= 0 || qty == 0 {
+        return 0;
+    }
+    unit_cents.saturating_mul(qty as i64)
+}
+
+/// Markup amount in integer cents from basis points (`1500` = `15.00%`), half-up rounded.
+#[no_mangle]
+pub extern "C" fn calc_markup_cents(base_cents: i64, markup_bps: u32) -> i64 {
+    if base_cents <= 0 || markup_bps == 0 {
+        return 0;
+    }
+    let prod = (base_cents as i128).saturating_mul(markup_bps as i128);
+    let rounded = (prod + 5_000) / 10_000;
+    rounded.clamp(0, i64::MAX as i128) as i64
+}
+
+/// Labour line amount in integer cents from hours in hundredths (`250` = `2.50 hrs`)
+/// multiplied by hourly rate in cents (`11000` = `A$110.00/hr`), half-up rounded.
+#[no_mangle]
+pub extern "C" fn calc_labour_line_cents(hours_hundredths: u32, rate_cents: i64) -> i64 {
+    if hours_hundredths == 0 || rate_cents <= 0 {
+        return 0;
+    }
+    let prod = (hours_hundredths as i128).saturating_mul(rate_cents as i128);
+    let rounded = (prod + 50) / 100;
+    rounded.clamp(0, i64::MAX as i128) as i64
+}
+
+/// Australian 10% GST added on top of an ex-GST subtotal (half-up rounded to nearest cent).
+/// Example: `$16,898.84` (`1689884`) -> `$1,689.88` (`168988`).
+#[no_mangle]
+pub extern "C" fn calc_au_gst_ex_cents(ex_gst_cents: i64) -> i64 {
+    if ex_gst_cents <= 0 {
+        return 0;
+    }
+    ((ex_gst_cents as i128 + 5) / 10).clamp(0, i64::MAX as i128) as i64
+}
+
+/// Australian 10% GST component extracted from a GST-inclusive price (`1/11th`, half-up rounded).
+#[no_mangle]
+pub extern "C" fn calc_au_gst_inc_cents(inc_gst_cents: i64) -> i64 {
+    if inc_gst_cents <= 0 {
+        return 0;
+    }
+    ((inc_gst_cents as i128 + 5) / 11).clamp(0, i64::MAX as i128) as i64
+}
+
+/// Ex-GST subtotal across all 5 Australian smash repair quote categories.
+#[no_mangle]
+pub extern "C" fn calc_quote_ex_gst_cents(
+    rr_cents: i64,
+    repair_cents: i64,
+    paint_cents: i64,
+    parts_cents: i64,
+    parts_markup_cents: i64,
+    other_cents: i64,
+) -> i64 {
+    rr_cents
+        .max(0)
+        .saturating_add(repair_cents.max(0))
+        .saturating_add(paint_cents.max(0))
+        .saturating_add(parts_cents.max(0))
+        .saturating_add(parts_markup_cents.max(0))
+        .saturating_add(other_cents.max(0))
+}
+
+/// Grand Total (Inc-GST) = Ex-GST + 10% AU GST.
+#[no_mangle]
+pub extern "C" fn calc_quote_grand_total_cents(
+    rr_cents: i64,
+    repair_cents: i64,
+    paint_cents: i64,
+    parts_cents: i64,
+    parts_markup_cents: i64,
+    other_cents: i64,
+) -> i64 {
+    let ex_gst = calc_quote_ex_gst_cents(
+        rr_cents,
+        repair_cents,
+        paint_cents,
+        parts_cents,
+        parts_markup_cents,
+        other_cents,
+    );
+    let gst = calc_au_gst_ex_cents(ex_gst);
+    ex_gst.saturating_add(gst)
+}
+
+/// Net insurer payable after subtracting policy excess (clamped to `>= 0`).
+#[no_mangle]
+pub extern "C" fn calc_net_insurer_cents(grand_total_cents: i64, excess_cents: i64) -> i64 {
+    let gt = grand_total_cents.max(0);
+    let ex = excess_cents.max(0);
+    gt.saturating_sub(ex).max(0)
+}
+
+fn vin_char_value(b: u8) -> Option<u32> {
+    match b {
+        b'0'..=b'9' => Some((b - b'0') as u32),
+        b'A' | b'J' => Some(1),
+        b'B' | b'K' | b'S' => Some(2),
+        b'C' | b'L' | b'T' => Some(3),
+        b'D' | b'M' | b'U' => Some(4),
+        b'E' | b'N' | b'V' => Some(5),
+        b'F' | b'W' => Some(6),
+        b'G' | b'P' | b'X' => Some(7),
+        b'H' | b'Y' => Some(8),
+        b'R' | b'Z' => Some(9),
+        _ => None, // Rejects I, O, Q and non-alphanumeric
+    }
+}
+
+/// Validates a 17-character VIN under ISO 3779:
+/// - Returns `0` if invalid (wrong length, contains forbidden `I`/`O`/`Q`, or invalid characters)
+/// - Returns `1` if valid 17-char ISO-3779 format (standard for AU/JP/EU vehicles such as Mitsubishi `JMF...`)
+/// - Returns `2` if valid 17-char ISO-3779 AND North American Mod-11 check digit at position 9 matches
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn validate_vin_iso3779(ptr: *const u8, len: usize) -> i32 {
+    if ptr.is_null() || len != 17 {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(ptr, len);
+    const WEIGHTS: [u32; 17] = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2];
+
+    let mut sum: u32 = 0;
+    for (i, &raw) in bytes.iter().enumerate() {
+        let up = raw.to_ascii_uppercase();
+        let val = match vin_char_value(up) {
+            Some(v) => v,
+            None => return 0,
+        };
+        sum += val * WEIGHTS[i];
+    }
+
+    let check_byte = bytes[8].to_ascii_uppercase();
+    let expected = match sum % 11 {
+        10 => b'X',
+        rem => b'0' + (rem as u8),
+    };
+
+    if check_byte == expected {
+        2
+    } else {
+        1
+    }
+}
+
+/// Deterministic 64-bit FNV-1a integrity fingerprint over canonical quote UTF-8 payload.
+///
+/// # Safety
+/// `ptr` must be valid for `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn fnv1a_quote_hash(ptr: *const u8, len: usize) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    if ptr.is_null() || len == 0 {
+        return FNV_OFFSET;
+    }
+    let bytes = slice::from_raw_parts(ptr, len);
+    let mut hash = FNV_OFFSET;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn estimate_107_exact_cent_accounting() {
+        // Real Pakenham Mechanical Smash Repairs Estimate No. 107 (Mitsubishi Outlander ZL MY19)
+        let rr = 392_500_i64; // $3,925.00
+        let repair = 125_000_i64; // $1,250.00
+        let paint = 332_500_i64; // $3,325.00
+        let parts = 768_884_i64; // $7,688.84
+        let markup = calc_markup_cents(parts, 0); // $0.00
+        let other = 71_000_i64; // $710.00
+
+        let labour = rr + repair + paint;
+        assert_eq!(labour, 850_000); // $8,500.00
+
+        let ex_gst = calc_quote_ex_gst_cents(rr, repair, paint, parts, markup, other);
+        assert_eq!(ex_gst, 1_689_884); // $16,898.84
+
+        let gst = calc_au_gst_ex_cents(ex_gst);
+        assert_eq!(gst, 168_988); // $1,689.88
+
+        let grand = calc_quote_grand_total_cents(rr, repair, paint, parts, markup, other);
+        assert_eq!(grand, 1_858_872); // $18,588.72
+
+        // Insurer excess check ($750.00 excess -> $17,838.72 insurer net)
+        assert_eq!(calc_net_insurer_cents(grand, 75_000), 1_783_872);
+    }
+
+    #[test]
+    fn part_line_markup_and_labour_math() {
+        // 2x MI-8651A253WB @ $499.92 = $999.84
+        assert_eq!(calc_part_line_cents(49_992, 2), 99_984);
+        // 15.00% markup on $7,688.84 = $1,153.326 -> $1,153.33
+        assert_eq!(calc_markup_cents(768_884, 1500), 115_333);
+        // 2.75 hrs @ $115.00/hr = $316.25
+        assert_eq!(calc_labour_line_cents(275, 11_500), 31_625);
+        // GST extraction from GST-inclusive $110.00 -> $10.00
+        assert_eq!(calc_au_gst_inc_cents(11_000), 1_000);
+    }
+
+    #[test]
+    fn vin_iso3779_validation_au_and_na() {
+        // Real Mitsubishi Outlander AU/JP VIN from Estimate 107
+        let au_vin = b"JMFXTGF8WKZ010280";
+        assert_eq!(unsafe { validate_vin_iso3779(au_vin.as_ptr(), au_vin.len()) }, 1);
+
+        // Standard North American Mod-11 VIN (1HGCM82633A004352)
+        let na_vin = b"1HGCM82633A004352";
+        assert_eq!(unsafe { validate_vin_iso3779(na_vin.as_ptr(), na_vin.len()) }, 2);
+
+        // Forbidden character 'O' or wrong length -> 0
+        let bad_vin = b"JMFXTGF8OKZ010280";
+        assert_eq!(unsafe { validate_vin_iso3779(bad_vin.as_ptr(), bad_vin.len()) }, 0);
+        let short_vin = b"JMFXTGF8";
+        assert_eq!(unsafe { validate_vin_iso3779(short_vin.as_ptr(), short_vin.len()) }, 0);
+    }
+
+    #[test]
+    fn fnv1a_hash_is_deterministic() {
+        let payload = b"EST107|JMFXTGF8WKZ010280|1858872";
+        let h1 = unsafe { fnv1a_quote_hash(payload.as_ptr(), payload.len()) };
+        let h2 = unsafe { fnv1a_quote_hash(payload.as_ptr(), payload.len()) };
+        assert_eq!(h1, h2);
+        assert_ne!(h1, 0);
+    }
+}

@@ -1,0 +1,202 @@
+@use 'tokens' as t;
+@use 'mixins' as m;
+
+// A4 Australian Smash Repairs Estimate Sheet (Live Preview + @media print)
+.a4-sheet {
+  background: #ffffff;
+  color: #111111;
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 14mm 15mm;
+  border: 1px solid t.$border-strong;
+  box-shadow: t.$shadow-md;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.32;
+}
+
+.a4-header {
+  text-align: center;
+  margin-bottom: 10px;
+
+  &__business {
+    font-size: 16pt;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+
+  &__entity {
+    font-size: 9.5pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+
+  &__meta {
+    font-size: 9.5pt;
+    color: #222;
+  }
+}
+
+.a4-estimate-no {
+  font-size: 14.5pt;
+  font-weight: 700;
+  margin: 12px 0 8px;
+
+  span {
+    color: #b91c1c;
+  }
+}
+
+.a4-meta-grid {
+  display: grid;
+  grid-template-columns: 155px 1fr;
+  row-gap: 2px;
+  margin-bottom: 14px;
+  font-size: 9pt;
+
+  &__k {
+    font-style: italic;
+    color: #222;
+  }
+
+  &__v {
+    font-weight: 500;
+    color: #000;
+  }
+}
+
+.a4-section {
+  margin-bottom: 12px;
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.6pt;
+  }
+
+  th {
+    text-align: left;
+    font-weight: 700;
+    padding: 3px 4px;
+    border-bottom: 1px solid #d4d4d8;
+  }
+
+  td {
+    padding: 1.8px 4px;
+    vertical-align: top;
+  }
+
+  .num {
+    text-align: right;
+    @include m.tabular-nums;
+    font-family: Arial, Helvetica, sans-serif;
+    white-space: nowrap;
+  }
+
+  .mono {
+    @include m.tabular-nums;
+    font-family: 'Courier New', monospace;
+    font-size: 8.4pt;
+  }
+
+  .subtotal-row td {
+    font-weight: 700;
+    padding-top: 4px;
+    border-top: 1px solid #d4d4d8;
+  }
+}
+
+.a4-labour-summary {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  gap: 3px;
+  margin: 4px 0 14px;
+  font-size: 9pt;
+  font-weight: 700;
+
+  div:nth-child(odd) {
+    text-align: right;
+    padding-right: 12px;
+  }
+
+  div:nth-child(even) {
+    text-align: right;
+    @include m.tabular-nums;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+}
+
+.a4-grand-totals {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1.5px solid #111;
+  display: grid;
+  grid-template-columns: 1fr 130px;
+  row-gap: 4px;
+  font-size: 10pt;
+  font-weight: 700;
+
+  div:nth-child(odd) {
+    text-align: right;
+    padding-right: 14px;
+  }
+
+  div:nth-child(even) {
+    text-align: right;
+    @include m.tabular-nums;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+
+  .grand-label,
+  .grand-val {
+    font-size: 11pt;
+  }
+}
+
+.a4-footer {
+  margin-top: 18px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  font-size: 7.5pt;
+  color: #555;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  body {
+    background: #fff !important;
+  }
+
+  .no-print,
+  .app-rail,
+  .sticky-bar,
+  .toast-banner {
+    display: none !important;
+  }
+
+  .app-shell {
+    display: block !important;
+  }
+
+  .workspace-body {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  .a4-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+}

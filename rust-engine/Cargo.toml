@@ -1,0 +1,15 @@
+[package]
+name = "smash_quote_engine"
+version = "1.0.0"
+edition = "2021"
+description = "Deterministic AUD integer-cent accounting, Australian 10% GST, labour/markup math, ISO-3779 VIN validator, and quote integrity hash Wasm kernel for AU Smash Quote"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

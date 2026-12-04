@@ -1,0 +1,215 @@
+export type EstimateStatus = 'Draft' | 'Quoted' | 'Submitted' | 'Approved' | 'Revision';
+
+export type LabourSectionKey = 'rr' | 'repair' | 'paint' | 'other';
+
+export type PartSupplyType = 'OEM' | 'Aftermarket' | 'Recycled' | 'Stock' | 'Sublet';
+
+export type ProviderKind = 'local-seed' | 'csv-pricebook' | 'rest-api';
+
+export type DamageZone =
+  | 'Front'
+  | 'Rear'
+  | 'LH Side'
+  | 'RH Side'
+  | 'Roof / Glass'
+  | 'Underbody / Mechanical'
+  | 'VIN / Compliance'
+  | 'Odometer';
+
+export interface WorkshopProfile {
+  businessName: string;
+  legalEntity: string;
+  address: string;
+  phone: string;
+  email: string;
+  abn: string;
+  defaultLabourRateCents: number; // e.g. 11000 = $110.00/hr
+  defaultPartsMarkupBps: number; // e.g. 0 = 0.00%, 1500 = 15.00%
+  gstRatePercent: number; // 10 in Australia
+}
+
+export interface EstimateHeader {
+  estimateNo: string;
+  quoteDate: string; // DD/MM/YYYY Australian format
+  status: EstimateStatus;
+  owner: string;
+  ownerAddress: string;
+  phone: string;
+  mobile: string;
+  ownerEmail: string;
+  vehicle: string;
+  make: string;
+  model: string;
+  year: string;
+  regNo: string;
+  vin: string;
+  colour: string;
+  odometer: string;
+  insurance: string;
+  insuranceAbn: string;
+  insuranceEmail: string;
+  claimNo: string;
+  estimator: string;
+  excessCents: number;
+  notes: string;
+}
+
+export interface LabourLineItem {
+  id: string;
+  description: string;
+  /** Optional hours in hundredths (e.g. 250 = 2.50 hrs). If 0, uses flat `amountCents`. */
+  hoursHundredths: number;
+  /** Optional hourly rate override in cents; 0 uses flat amountCents. */
+  rateCents: number;
+  /** Final AUD line amount in integer cents. */
+  amountCents: number;
+}
+
+export interface PartLineItem {
+  id: string;
+  description: string;
+  partNo: string;
+  supplyType: PartSupplyType;
+  supplier: string;
+  /** Markup in basis points (e.g. 1500 = 15.00%). */
+  markupBps: number;
+  qty: number;
+  /** Unit price ex-GST in integer cents. */
+  unitPriceCents: number;
+}
+
+export interface DamagePhoto {
+  id: string;
+  zone: DamageZone;
+  caption: string;
+  fileName: string;
+  capturedAt: string;
+  dataUrl: string;
+}
+
+export interface Estimate {
+  id: string;
+  updatedAt: string;
+  header: EstimateHeader;
+  rr: LabourLineItem[];
+  repair: LabourLineItem[];
+  paint: LabourLineItem[];
+  parts: PartLineItem[];
+  other: LabourLineItem[];
+  photos: DamagePhoto[];
+}
+
+export interface QuoteTotals {
+  rrCents: number;
+  repairCents: number;
+  paintCents: number;
+  totalLabourHoursHundredths: number;
+  totalLabourCents: number;
+  partsBaseCents: number;
+  partsMarkupCents: number;
+  partsWithMarkupCents: number;
+  otherCents: number;
+  exGstCents: number;
+  gstCents: number;
+  grandTotalCents: number;
+  excessCents: number;
+  netInsurerCents: number;
+  integrityHashHex: string;
+}
+
+export interface CatalogPart {
+  id: string;
+  partNo: string;
+  description: string;
+  make: string;
+  model: string;
+  yearRange: string;
+  category: string;
+  supplyType: PartSupplyType;
+  supplier: string;
+  unitPriceCents: number;
+  inStock: boolean;
+  leadTimeDays: number;
+  providerId: string;
+  providerKind: ProviderKind;
+  sourceUrl?: string;
+  imageUrl?: string;
+  priceIncGstCents?: number;
+}
+
+export interface PartSearchQuery {
+  text: string;
+  make?: string;
+  model?: string;
+  supplyType?: PartSupplyType | 'ALL';
+  providerIds?: string[];
+  limit?: number;
+}
+
+export interface PartSearchResult extends CatalogPart {
+  matchScore: number;
+}
+
+export interface ProviderHealth {
+  ok: boolean;
+  latencyMs: number;
+  itemCount: number;
+  message: string;
+}
+
+export interface PartsProvider {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: ProviderKind;
+  readonly enabled: boolean;
+  searchParts(query: PartSearchQuery): Promise<PartSearchResult[]>;
+  healthCheck(): Promise<ProviderHealth>;
+}
+
+export interface RestConnectorConfig {
+  id: string;
+  name: string;
+  vendorPreset: 'ebay-au-live' | 'partscheck' | 'burson-ezyparts' | 'repco-navigator' | 'capricorn-oem' | 'custom';
+  enabled: boolean;
+  endpointUrl: string;
+  authMode: 'none' | 'bearer' | 'api-key-header';
+  authHeaderName: string;
+  apiKey: string;
+  timeoutMs: number;
+  responseMapping: {
+    itemsPath: string;
+    partNoField: string;
+    descriptionField: string;
+    priceAudField: string;
+    makeField: string;
+    modelField: string;
+    stockField: string;
+  };
+}
+
+export interface QuickLabourTemplate {
+  id: string;
+  section: LabourSectionKey;
+  description: string;
+  amountCents: number;
+  hoursHundredths?: number;
+}
+
+export interface VehicleRepairPack {
+  id: string;
+  title: string;
+  vehicleLabel: string;
+  summary: string;
+  rr: Array<{ description: string; amountCents: number }>;
+  repair: Array<{ description: string; amountCents: number }>;
+  paint: Array<{ description: string; amountCents: number }>;
+  parts: Array<{
+    description: string;
+    partNo: string;
+    supplyType: PartSupplyType;
+    supplier: string;
+    qty: number;
+    unitPriceCents: number;
+  }>;
+  other: Array<{ description: string; amountCents: number }>;
+}

@@ -1,0 +1,53 @@
+---
+version: "2.0"
+
+services:
+  autoquote-au:
+    image: ghcr.io/papica777-eng/autoquote-au:latest
+    expose:
+      - port: 4323
+        as: 80
+        to:
+          - global: true
+    env:
+      - "NODE_ENV=production"
+      - "HOST=0.0.0.0"
+      - "PORT=4323"
+      - "EBAY_ENV=production"
+      - "EBAY_PRD_APP_ID=${EBAY_PRD_APP_ID}"
+      - "EBAY_PRD_CERT_ID=${EBAY_PRD_CERT_ID}"
+      - "LICENSE_SIGNING_SECRET=${LICENSE_SIGNING_SECRET}"
+      - "CF_TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}"
+    params:
+      storage:
+        data:
+          mount: /data
+          readOnly: false
+
+profiles:
+  compute:
+    autoquote-au:
+      resources:
+        cpu:
+          units: 1.0
+        memory:
+          size: 1Gi
+        storage:
+          - size: 512Mi
+          - name: data
+            size: 1Gi
+            attributes:
+              persistent: true
+              class: beta3
+  placement:
+    dcloud:
+      pricing:
+        autoquote-au:
+          denom: uakt
+          amount: 10000
+
+deployment:
+  autoquote-au:
+    dcloud:
+      profile: autoquote-au
+      count: 1

@@ -1,0 +1,535 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import {
+    createBlankEstimate,
+    createDemoEstimate107,
+    DEFAULT_WORKSHOP_PROFILE,
+  } from '../data/demoEstimate107';
+  import {
+    clearStoredLicenseKey,
+    formatRemainingCountdown,
+    getStoredLicenseKey,
+    verifyLicenseWithServer,
+  } from '../lib/apiClient';
+  import type { LicenseSession } from '../lib/apiClient';
+  import { PartsProviderRegistry } from '../lib/providers/providerRegistry';
+  import { DEFAULT_REST_CONNECTORS } from '../lib/providers/restApiAdapter';
+  import {
+    computeNextEstimateNumber,
+    loadConnectors,
+    loadCsvParts,
+    loadEstimates,
+    loadWorkshopProfile,
+    saveConnectors,
+    saveCsvParts,
+    saveEstimates,
+    saveWorkshopProfile,
+  } from '../lib/storage';
+  import type {
+    CatalogPart,
+    Estimate,
+    PartSearchResult,
+    RestConnectorConfig,
+    WorkshopProfile,
+  } from '../lib/types';
+  import {
+    computeEstimateTotals,
+    fallbackEngine,
+    formatAud,
+    loadSmashWasm,
+  } from '../lib/wasmEngine';
+  import type { SmashWasmEngine } from '../lib/wasmEngine';
+  import DamagePhotosPanel from './DamagePhotosPanel.svelte';
+  import EstimateEditor from './EstimateEditor.svelte';
+  import EstimatePrintSheet from './EstimatePrintSheet.svelte';
+  import IntegrationsPanel from './IntegrationsPanel.svelte';
+  import LicenseGate from './LicenseGate.svelte';
+  import PartsLookupPanel from './PartsLookupPanel.svelte';
+  import SavedQuotesPanel from './SavedQuotesPanel.svelte';
+
+  type TabId = 'editor' | 'parts' | 'photos' | 'history' | 'integrations' | 'print';
+
+  let authChecking = $state(true);
+  let licenseSession = $state<LicenseSession | null>(null);
+  let licenseError = $state('');
+  let remainingSeconds = $state(0);
+  let countdownTimer: ReturnType<typeof setInterval> | null = null;
+  let recheckTimer: ReturnType<typeof setInterval> | null = null;
+
+  let activeTab = $state<TabId>('editor');
+  let engine = $state<SmashWasmEngine>(fallbackEngine);
+  let workshop = $state<WorkshopProfile>({ ...DEFAULT_WORKSHOP_PROFILE });
+  let estimates = $state<Estimate[]>([createDemoEstimate107()]);
+  let activeEstimateId = $state<string>('est-demo-107');
+  let csvParts = $state<CatalogPart[]>([]);
+  let connectors = $state<RestConnectorConfig[]>(structuredClone(DEFAULT_REST_CONNECTORS));
+  let catalogRevision = $state(0);
+  let toastMessage = $state('');
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const registry = new PartsProviderRegistry([], DEFAULT_REST_CONNECTORS, true);
+
+  const activeEstimate = $derived(
+    estimates.find((e) => e.id === activeEstimateId) ?? estimates[0]
+  );
+
+  const totals = $derived(computeEstimateTotals(activeEstimate, engine));
+
+  function showToast(msg: string) {
+    toastMessage = msg;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastMessage = '';
+    }, 3400);
+  }
+
+  function persistEstimates() {
+    activeEstimate.updatedAt = new Date().toISOString();
+    saveEstimates(estimates);
+  }
+
+  function handleAddPartToEstimate(part: PartSearchResult, qty: number, markupBps: number) {
+    activeEstimate.parts.push({
+      id: `prt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      description: part.description,
+      partNo: part.partNo,
+      supplyType: part.supplyType,
+      supplier: part.supplier,
+      markupBps,
+      qty: Math.max(1, qty),
+      unitPriceCents: part.unitPriceCents,
+    });
+    persistEstimates();
+    showToast(`Added ${part.partNo} (${part.description}) ×${qty} to Estimate #${activeEstimate.header.estimateNo}`);
+  }
+
+  function handleCreateBlank() {
+    const nextNo = computeNextEstimateNumber(estimates);
+    const fresh = createBlankEstimate(nextNo);
+    estimates = [fresh, ...estimates];
+    activeEstimateId = fresh.id;
+    saveEstimates(estimates);
+    activeTab = 'editor';
+    showToast(`Created blank Estimate #${nextNo}`);
+  }
+
+  function handleClone(id: string) {
+    const source = estimates.find((e) => e.id === id);
+    if (!source) return;
+    const copy = structuredClone(source);
+    const nextNo = computeNextEstimateNumber(estimates);
+    copy.id = `est-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    copy.header.estimateNo = nextNo;
+    copy.header.status = 'Draft';
+    copy.updatedAt = new Date().toISOString();
+    estimates = [copy, ...estimates];
+    activeEstimateId = copy.id;
+    saveEstimates(estimates);
+    activeTab = 'editor';
+    showToast(`Cloned Estimate #${source.header.estimateNo} → #${nextNo}`);
+  }
+
+  function handleDelete(id: string) {
+    if (estimates.length <= 1) return;
+    estimates = estimates.filter((e) => e.id !== id);
+    if (activeEstimateId === id) {
+      activeEstimateId = estimates[0].id;
+    }
+    saveEstimates(estimates);
+    showToast('Deleted estimate from local storage');
+  }
+
+  function handleRestoreDemo107() {
+    const demo = createDemoEstimate107();
+    const existingIdx = estimates.findIndex((e) => e.id === demo.id);
+    if (existingIdx >= 0) {
+      estimates[existingIdx] = demo;
+    } else {
+      estimates = [demo, ...estimates];
+    }
+    activeEstimateId = demo.id;
+    saveEstimates(estimates);
+    activeTab = 'editor';
+    showToast('Restored reference Estimate #107 (Mitsubishi Outlander — $18,588.72)');
+  }
+
+  function handleExportActiveJson() {
+    const blob = new Blob([JSON.stringify(activeEstimate, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `estimate-${activeEstimate.header.estimateNo || 'draft'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported Estimate #${activeEstimate.header.estimateNo} JSON`);
+  }
+
+  function handleExportAllJson() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      workshop,
+      estimates,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `autoquote-au-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${estimates.length} estimates + workshop profile`);
+  }
+
+  function handleImportJson(text: string) {
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (Array.isArray(parsed.estimates) && parsed.estimates.length > 0) {
+        estimates = parsed.estimates as Estimate[];
+        activeEstimateId = estimates[0].id;
+        saveEstimates(estimates);
+        if (parsed.workshop && typeof parsed.workshop === 'object') {
+          workshop = { ...DEFAULT_WORKSHOP_PROFILE, ...(parsed.workshop as Partial<WorkshopProfile>) };
+          saveWorkshopProfile(workshop);
+        }
+        showToast(`Imported backup (${estimates.length} estimates)`);
+      } else if (parsed.header && Array.isArray(parsed.parts)) {
+        const single = parsed as unknown as Estimate;
+        single.id = `est-imp-${Date.now()}`;
+        estimates = [single, ...estimates];
+        activeEstimateId = single.id;
+        saveEstimates(estimates);
+        showToast(`Imported single Estimate #${single.header.estimateNo}`);
+      } else {
+        showToast('Unrecognized JSON format.');
+      }
+    } catch {
+      showToast('Invalid JSON file.');
+    }
+  }
+
+  function handleSaveWorkshop(profile: WorkshopProfile) {
+    workshop = { ...profile };
+    saveWorkshopProfile(workshop);
+  }
+
+  function handleUpdateCsvParts(nextParts: CatalogPart[]) {
+    csvParts = nextParts;
+    saveCsvParts(csvParts);
+    registry.rebuild(csvParts, connectors, true);
+    catalogRevision++;
+  }
+
+  function handleUpdateConnectors(nextConfigs: RestConnectorConfig[]) {
+    connectors = [...nextConfigs];
+    saveConnectors(connectors);
+    registry.rebuild(csvParts, connectors, true);
+    catalogRevision++;
+  }
+
+  function triggerPrintPdf() {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
+  }
+
+  function stopLicenseTimers() {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+    if (recheckTimer) {
+      clearInterval(recheckTimer);
+      recheckTimer = null;
+    }
+  }
+
+  function lockPlatform(reason = '') {
+    stopLicenseTimers();
+    clearStoredLicenseKey();
+    licenseSession = null;
+    licenseError = reason;
+  }
+
+  function startLicenseSession(session: LicenseSession) {
+    licenseSession = session;
+    licenseError = '';
+    remainingSeconds = Math.max(0, Number(session.remainingSeconds || 0));
+    stopLicenseTimers();
+
+    countdownTimer = setInterval(() => {
+      if (remainingSeconds > 0) {
+        remainingSeconds -= 1;
+      } else {
+        lockPlatform('Your preview license has expired. Contact DigitalWorld AU to activate your full license.');
+      }
+    }, 1000);
+
+    recheckTimer = setInterval(async () => {
+      const stored = getStoredLicenseKey();
+      if (!stored) {
+        lockPlatform('Session ended. Please enter your license key.');
+        return;
+      }
+      const check = await verifyLicenseWithServer(stored);
+      if (!check.valid) {
+        lockPlatform(check.message || 'License is no longer valid.');
+      } else {
+        licenseSession = check;
+        remainingSeconds = Math.max(0, Number(check.remainingSeconds || 0));
+      }
+    }, 30_000);
+  }
+
+  function handleAuthenticated(_key: string, session: LicenseSession) {
+    startLicenseSession(session);
+    catalogRevision++;
+    showToast(`Welcome, ${session.client || 'Assessor'} (${session.tier}) — platform unlocked`);
+  }
+
+  onDestroy(() => {
+    stopLicenseTimers();
+  });
+
+  onMount(async () => {
+    workshop = loadWorkshopProfile();
+    const loadedEstimates = loadEstimates();
+    estimates = loadedEstimates;
+    activeEstimateId = loadedEstimates[0].id;
+    csvParts = loadCsvParts();
+    connectors = loadConnectors();
+    registry.rebuild(csvParts, connectors, true);
+    catalogRevision++;
+
+    engine = await loadSmashWasm();
+
+    const existingKey = getStoredLicenseKey();
+    if (existingKey) {
+      const check = await verifyLicenseWithServer(existingKey);
+      if (check.valid) {
+        startLicenseSession(check);
+      } else {
+        clearStoredLicenseKey();
+        licenseError = check.message || '';
+      }
+    }
+    authChecking = false;
+  });
+
+  const NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
+    { id: 'editor', label: 'Active Estimate' },
+    { id: 'parts', label: 'OEM Parts Lookup', count: () => activeEstimate.parts.length },
+    { id: 'photos', label: 'Damage Photos', count: () => activeEstimate.photos.length },
+    { id: 'history', label: 'Saved Quotes', count: () => estimates.length },
+    { id: 'integrations', label: 'Supplier APIs & CSV' },
+    { id: 'print', label: 'A4 Print / Save PDF' },
+  ];
+</script>
+
+{#if authChecking}
+  <div style="min-height:100vh;display:grid;place-items:center;background:#0b111c;color:#cbd5e1;font-family:Inter,sans-serif;">
+    <div style="text-align:center;">
+      <div style="font-weight:800;font-size:1.15rem;color:#fff;margin-bottom:0.4rem;">AutoQuote AU</div>
+      <div style="font-size:0.84rem;color:#94a3b8;">Verifying cryptographic license session...</div>
+    </div>
+  </div>
+{:else if !licenseSession}
+  <LicenseGate initialError={licenseError} onAuthenticated={handleAuthenticated} />
+{:else}
+<div class="app-shell">
+  <!-- Left Navigation Rail -->
+  <aside class="app-rail no-print" aria-label="Primary Navigation">
+    <div class="rail-brand">
+      <div class="rail-brand__mark">AQ</div>
+      <div>
+        <div class="rail-brand__title">AutoQuote AU</div>
+        <div class="rail-brand__sub">autoquote.digitalworldau.com</div>
+      </div>
+    </div>
+
+    <nav class="rail-nav">
+      {#each NAV_ITEMS as item (item.id)}
+        <button
+          type="button"
+          class="rail-nav__btn"
+          class:rail-nav__btn--active={activeTab === item.id}
+          onclick={() => (activeTab = item.id)}
+        >
+          <span>{item.label}</span>
+          {#if item.count}
+            <span class="rail-nav__badge">{item.count()}</span>
+          {/if}
+        </button>
+      {/each}
+    </nav>
+
+    <div class="rail-summary">
+      <div class="rail-summary__label">Active Estimate #{activeEstimate.header.estimateNo || 'NEW'}</div>
+      <div class="rail-summary__row">
+        <span>Labour</span>
+        <span class="rail-summary__mono">{formatAud(totals.totalLabourCents)}</span>
+      </div>
+      <div class="rail-summary__row">
+        <span>Parts + M/Up</span>
+        <span class="rail-summary__mono">{formatAud(totals.partsWithMarkupCents)}</span>
+      </div>
+      <div class="rail-summary__row">
+        <span>Other</span>
+        <span class="rail-summary__mono">{formatAud(totals.otherCents)}</span>
+      </div>
+      <div class="rail-summary__row">
+        <span>GST (10%)</span>
+        <span class="rail-summary__mono">{formatAud(totals.gstCents)}</span>
+      </div>
+      <div class="rail-summary__total">
+        <span>Grand Total</span>
+        <span class="rail-summary__mono">{formatAud(totals.grandTotalCents)}</span>
+      </div>
+    </div>
+
+    <div class="rail-engine-pill" title="Integer-cent AUD financial & VIN verification kernel">
+      <span class="rail-engine-pill__dot"></span>
+      <span>{engine.isWasmActive ? 'Deterministic Math Kernel Active' : 'Deterministic Math Kernel Ready'}</span>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="app-main">
+    <header class="sticky-bar no-print">
+      <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+        <h1 style="font-size:1.05rem;">
+          Estimate <span style="color:#b91c1c;">#{activeEstimate.header.estimateNo || 'NEW'}</span>
+        </h1>
+        <span style="color:#64748b;font-size:0.84rem;font-weight:500;">
+          {activeEstimate.header.vehicle || 'No vehicle selected'}
+        </span>
+        {#if activeEstimate.header.regNo}
+          <span class="pill--stock">{activeEstimate.header.regNo}</span>
+        {/if}
+      </div>
+
+      <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+        <span
+          class={licenseSession.tier === 'ADMIN' ? 'pill--emerald' : 'pill--aftermarket'}
+          title={`Licensed to ${licenseSession.client} (${licenseSession.id})`}
+        >
+          {licenseSession.tier}: {formatRemainingCountdown(remainingSeconds)} left
+        </span>
+        <button class="btn btn--sm" type="button" onclick={handleCreateBlank}>
+          + New Quote
+        </button>
+        <button class="btn btn--sm" type="button" onclick={handleExportActiveJson}>
+          Export JSON
+        </button>
+        <button class="btn btn--sm" type="button" onclick={() => (activeTab = 'print')}>
+          A4 Preview
+        </button>
+        <button class="btn btn--sm btn--primary" type="button" onclick={triggerPrintPdf}>
+          Print / Save PDF
+        </button>
+        <button
+          class="btn btn--sm btn--danger"
+          type="button"
+          onclick={() => lockPlatform('Signed out. Enter a license key to unlock.')}
+        >
+          Lock
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace-body">
+      <div class="no-print" style="display:flex;flex-direction:column;gap:1.15rem;">
+        {#if activeTab === 'editor'}
+          <EstimateEditor
+            estimate={activeEstimate}
+            {workshop}
+            {totals}
+            {engine}
+            onMutate={persistEstimates}
+            onOpenPartsLookup={() => (activeTab = 'parts')}
+            onToast={showToast}
+          />
+        {:else if activeTab === 'parts'}
+          <PartsLookupPanel
+            {registry}
+            {activeEstimate}
+            {workshop}
+            {catalogRevision}
+            onAddPartToEstimate={handleAddPartToEstimate}
+            onOpenIntegrations={() => (activeTab = 'integrations')}
+          />
+        {:else if activeTab === 'photos'}
+          <DamagePhotosPanel
+            estimate={activeEstimate}
+            onMutate={persistEstimates}
+            onToast={showToast}
+          />
+        {:else if activeTab === 'history'}
+          <SavedQuotesPanel
+            {estimates}
+            {activeEstimateId}
+            {engine}
+            onSelect={(id) => {
+              activeEstimateId = id;
+              activeTab = 'editor';
+            }}
+            onCreateBlank={handleCreateBlank}
+            onClone={handleClone}
+            onDelete={handleDelete}
+            onRestoreDemo107={handleRestoreDemo107}
+            onExportAllJson={handleExportAllJson}
+            onImportJson={handleImportJson}
+          />
+        {:else if activeTab === 'integrations'}
+          <IntegrationsPanel
+            {workshop}
+            {csvParts}
+            {connectors}
+            onSaveWorkshop={handleSaveWorkshop}
+            onUpdateCsvParts={handleUpdateCsvParts}
+            onUpdateConnectors={handleUpdateConnectors}
+            onToast={showToast}
+          />
+        {:else if activeTab === 'print'}
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+            <div>
+              <h2 style="font-size:1rem;">A4 Australian Smash Repairs Estimate Preview</h2>
+              <small style="color:#64748b;">
+                Use <strong>Print / Save PDF</strong> to generate a clean A4 PDF ready for insurers or private clients.
+              </small>
+            </div>
+            <button class="btn btn--primary" type="button" onclick={triggerPrintPdf}>
+              Print / Save PDF Now
+            </button>
+          </div>
+          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} />
+        {/if}
+      </div>
+
+      <!-- Dedicated print-only sheet when printing from any non-print tab -->
+      {#if activeTab !== 'print'}
+        <div class="print-only-sheet">
+          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} />
+        </div>
+      {/if}
+    </main>
+  </div>
+</div>
+
+{#if toastMessage}
+  <div class="toast-banner no-print" role="status" aria-live="polite">
+    <span>{toastMessage}</span>
+  </div>
+{/if}
+{/if}
+
+<style lang="scss">
+  .print-only-sheet {
+    display: none;
+  }
+
+  @media print {
+    .print-only-sheet {
+      display: block !important;
+    }
+  }
+</style>

@@ -1,0 +1,9 @@
+node_modules
+.astro
+.env
+.env.*
+server/cache
+server/data
+rust-engine
+.git
+docs

@@ -1,0 +1,165 @@
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[margin=17mm,top=18mm,bottom=18mm]{geometry}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{parskip}
+\usepackage{microtype}
+
+\definecolor{slateDark}{HTML}{0D1420}
+\definecolor{slateText}{HTML}{1E293B}
+\definecolor{slateMuted}{HTML}{475569}
+\definecolor{crimsonAU}{HTML}{B91C1C}
+\definecolor{tealAU}{HTML}{0F766E}
+\definecolor{borderLight}{HTML}{CBD5E1}
+\definecolor{bgSoft}{HTML}{F8FAFC}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=crimsonAU,
+  urlcolor=tealAU,
+  pdftitle={AutoQuote AU -- Platform Technical Specifications \& Capabilities Dossier},
+  pdfauthor={DigitalWorld AU}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\textcolor{slateMuted}{\textbf{AUTOQUOTE AU} \textbar{} Technical Specifications \& Capabilities Dossier}}
+\fancyhead[R]{\footnotesize\textcolor{slateMuted}{autoquote.digitalworldau.com}}
+\fancyfoot[L]{\footnotesize\textcolor{slateMuted}{Prepared by DigitalWorld AU \textbullet{} Melbourne, VIC}}
+\fancyfoot[R]{\footnotesize\textcolor{slateMuted}{Page \thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+\titleformat{\section}{\large\bfseries\color{slateDark}}{}{0em}{}[\vspace{-4pt}\color{crimsonAU}\rule{\linewidth}{0.8pt}]
+\titleformat{\subsection}{\normalsize\bfseries\color{tealAU}}{}{0em}{}
+
+\newtcolorbox{summarybox}{
+  colback=bgSoft,
+  colframe=slateDark,
+  boxrule=0.8pt,
+  arc=3pt,
+  left=10pt,
+  right=10pt,
+  top=8pt,
+  bottom=8pt
+}
+
+\newtcolorbox{accentbox}{
+  colback=crimsonAU!5,
+  colframe=crimsonAU,
+  boxrule=0.8pt,
+  arc=3pt,
+  left=10pt,
+  right=10pt,
+  top=7pt,
+  bottom=7pt
+}
+
+\begin{document}
+\thispagestyle{empty}
+
+% === EXECUTIVE BANNER ===
+\noindent
+\begin{tcolorbox}[colback=slateDark,colframe=slateDark,arc=4pt,left=14pt,right=14pt,top=14pt,bottom=14pt]
+  {\color{white}\fontsize{20}{24}\selectfont\bfseries AutoQuote AU}\hfill
+  {\color{crimsonAU!40}\small\bfseries LIVE PREVIEW READY}\\[4pt]
+  {\color{white!85}\large Australian Smash Repairs Assessor \& OEM Parts Quoting Platform}\\[8pt]
+  {\color{white!70}\small
+    \textbf{Platform URL:} \texttt{https://autoquote.digitalworldau.com} \quad\textbar\quad
+    \textbf{Access:} Time-Limited 2-Hour License Key \quad\textbar\quad
+    \textbf{Prepared by:} DigitalWorld AU
+  }
+\end{tcolorbox}
+
+\vspace{4pt}
+
+\begin{summarybox}
+\textbf{Executive Purpose.} AutoQuote AU is a purpose-built Australian collision estimating and OEM parts pricing platform engineered specifically for independent \textbf{Automotive Assessors} and \textbf{Smash Repairers}. Its primary objective is to eliminate slow, manual Google lookups for OEM Part Numbers and Australian Dollar (AUD) pricing---allowing assessors to search, verify, assemble, and export insurer-ready A4 PDF repair estimates in minutes rather than hours, \textbf{without mandatory monthly subscription fees to legacy dealer catalog monopolies}.
+\end{summarybox}
+
+\section{1. Delivered Live Capabilities (Available in Your 2-Hour Preview)}
+
+Every module listed below is already built, tested, and active inside the live preview environment at \texttt{https://autoquote.digitalworldau.com}:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.28}
+\begin{tabularx}{\linewidth}{>{\bfseries\raggedright\arraybackslash}p{4.3cm} X}
+\toprule
+\textcolor{slateDark}{Capability Module} & \textcolor{slateDark}{\textbf{Delivered Technical Specification}} \\
+\midrule
+1:1 Australian Quote Builder & Full interactive estimator structured identically to Australian smash repair quotes: \textbf{RR} (Remove \& Refit), \textbf{Repair}, \textbf{Paint}, \textbf{Parts} (with OEM \texttt{Part No.}, Supply Type, Supplier, \texttt{M/Up \%}, \texttt{Qty}, Unit \$, Line \$), and \textbf{Other / Sublets}. Pre-loaded with your reference \textit{Mitsubishi Outlander ZL MY19 Estimate \#107} reconciled to the exact cent (\$16,898.84 Ex-GST + \$1,689.88 10\% GST = \textbf{\$18,588.72 AUD}). \\
+Deterministic AUD / GST Kernel & Bare-metal \textbf{Rust $\rightarrow$ WebAssembly} financial engine executing 100\% integer-cent accounting (zero floating-point rounding drift), Australian 10\% GST (Ex-GST and 1/11th Inc-GST extraction), basis-point parts markup, hours $\times$ hourly rate labour math, policy excess deduction, and 64-bit FNV-1a quote integrity hashing. \\
+ISO-3779 VIN Validator \& WMI Decoder & Real-time 17-character VIN verification supporting Australian/Japanese/EU formats (e.g.\ \texttt{JMFXTGF8WKZ010280} $\rightarrow$ \textit{Mitsubishi Japan AU Export, MY2019}) as well as North American Mod-11 check digits. \\
+Australian Master Vehicle \& Parts Database & Dedicated high-speed SQLite master database pre-populated with \textbf{163 official Australian vehicle makes (100\%)}, \textbf{2,047 Australian models}, and \textbf{7,348+ unique Australian crash-repair parts} across 52 top Melbourne/Victorian models with instant 0\,ms cascading \texttt{Make $\rightarrow$ Model} browsing. \\
+Live eBay Australia Official API (\texttt{EBAY\_AU}) & Live production integration querying Australian OEM dealers (e.g.\ \textit{Suttons Parts}, \textit{Shepparton Automotive Group}, \textit{SN Parts}) and licensed recyclers (\textit{NextGen Auto Parts}, \textit{Cityline Auto Parts}). Automatically strips quote software prefixes (e.g.\ \texttt{MI-6410F220} $\rightarrow$ \texttt{6410F220}), calculates Ex-GST \& Inc-GST AUD, displays live \textbf{Min / Median / Max AUD Market Benchmarks}, and auto-caches new finds into the local master database. \\
+1-Click Estimate Parts Price Audit & Built-in \textbf{Verify Parts on eBay AU} button inside the estimate table checks every OEM \texttt{Part No.} against live Australian listings, showing real market prices, supplier locations, direct listing links, and a 1-click \textbf{Apply} action. \\
+1-Click OEM VIN Diagram Deep-Links & Direct pre-filled VIN shortcuts to \textbf{PartSouq EPC}, \textbf{7zap VIN Catalog}, and \textbf{Parts Navigator AU} for rapid identification of rare factory fasteners, brackets, and structural panels. \\
+White-Label A4 PDF Export & Clean A4 print/PDF engine reproducing standard Australian smash repair estimates with configurable Workshop Trading Name, Legal Entity, ABN, Address, Phone/Email, itemized sections, GST summary, and integrity hash footer. \\
+Damage Photos, History \& CSV Import & Client-side damage photo attachment with automatic compression and panel zone tagging; saved quote history with clone/search/JSON backup; drag-and-drop \textbf{CSV / JSON Dealer Pricebook Importer}; and pre-wired REST connector slots for future B2B feeds. \\
+Zero-Trust Licensed Access & Cryptographically signed \textbf{HMAC-SHA256} time-limited license keys with first-login session activation, live countdown indicator, server-side API gating, usage quotas, and instant revocation control. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{2. Pre-Indexed Australian Fleet Coverage (7,348+ Crash Parts Ready)}
+
+Beyond real-time live lookup for \textbf{all 163 makes and 2,047 models} on Australian roads, the local Master Database is pre-indexed for instant zero-latency access across the highest-volume collision models in Victoria and Australia (front/rear bumpers, headlamps, tail lamps, tailgates, bonnets, guards, grilles, mirrors, parking sensors, and reverse cameras):
+
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{2.9cm} X r}
+\toprule
+Manufacturer & Pre-Indexed Models (OEM, Aftermarket \& Recycled AUD Listings) & Indexed Parts \\
+\midrule
+Mitsubishi (Priority) & Outlander (2018--2022 + all 12 Estimate \#107 OEM codes), Triton (2020/2022), ASX (2020), Pajero Sport (2020), Eclipse Cross (2020) & \textbf{1,113} \\
+Toyota & Hilux (2021), RAV4 (2021), Yaris (2020), Camry (2020), Corolla (2020), Kluger (2020), C-HR (2020), LandCruiser Prado (2020) & \textbf{1,186} \\
+Hyundai \& Kia & Tucson (2021), i30 (2020), Kona (2020), Santa Fe (2020), Carnival (2021), Cerato (2020), Sportage (2021), Seltos (2021) & \textbf{1,231} \\
+Mazda \& Nissan & CX-3 (2020), BT-50 (2021), CX-30 (2021), CX-5 (2020), Mazda 3 (2020), Qashqai (2020), Navara (2020), X-Trail (2020) & \textbf{1,139} \\
+Ford \& Holden & Ranger (2022), Everest (2020), Commodore (2016), Colorado (2019) & \textbf{712} \\
+VW, Honda, Subaru, Suzuki, Isuzu & Amarok (2020), Tiguan (2020), Golf (2020), Civic (2020), CR-V (2020), Outback (2020), Forester (2020), Swift (2020), D-Max (2021) & \textbf{1,372} \\
+EV \& Euro & Mercedes-Benz C-Class (2019), MG ZS (2021), BMW X3 (2020), Tesla Model 3 (2022) & \textbf{595} \\
+\midrule
+\multicolumn{2}{r}{\textbf{Total Pre-Indexed Unique Australian Crash Parts (plus Live API for all 163 makes):}} & \textbf{7,348} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{3. Live Benchmark Proof (Estimate \#107 Verified on \texttt{EBAY\_AU})}
+
+During live verification against your reference \textit{Mitsubishi Outlander ZL MY19} quote, AutoQuote AU resolved the exact OEM part numbers directly from Australian trade suppliers in real time:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \texttt{MI-6410F220} (Rear Bumper Bar Cover --- Quote: \$875.19 ex-GST) $\rightarrow$ \textbf{Suttons Parts NSW}: \$831.43 ex-GST (\$914.57 inc-GST) \textbar{} \textbf{Shepparton Automotive Group VIC}: \$577.27 ex-GST (\$635.00 inc-GST).
+  \item \texttt{MI-8651A253WB} (Centre Parking Sensor --- Quote: \$499.92 ex-GST) $\rightarrow$ \textbf{SN Parts AU}: \$542.93 ex-GST.
+  \item \texttt{MI-5257A967} (Beaver Panel --- Quote: \$307.06 ex-GST) $\rightarrow$ \textbf{SN Parts AU}: \$321.18 ex-GST.
+  \item \texttt{MI-8781A163} (Reverse Camera --- Quote: \$746.46 OEM) $\rightarrow$ \textbf{NextGen Auto Parts AU (Recycled)}: \$164.55 ex-GST.
+\end{itemize}
+
+\section{4. Modular Architecture \& Tailored Proposal Next Steps}
+
+AutoQuote AU is architected on a clean, modular provider interface so you can start lean with a cost-effective \textbf{Core MVP} and add advanced modules only when your business needs them:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\linewidth}{>{\bfseries}p{3.1cm} X}
+\toprule
+Phase & Scope \& Optional Expansion Modules \\
+\midrule
+Phase 1: Core MVP & Branded workshop/assessor web \& mobile-ready (PWA) platform, full Quote Builder, 1:1 A4 PDF export, 7,348+ AU Master DB + Live \texttt{EBAY\_AU} pricing, 1-click Quote Parts Verification, CSV pricebook upload, and Damage Photo attachments. \\
+Phase 2: Cloud \& Automation & Multi-device cloud sync (desktop $\leftrightarrow$ mobile), multi-user assessor logins, \textbf{Upload Panel Shop PDF $\rightarrow$ Automated Price Audit}, Victorian/Australian \textbf{Rego $\rightarrow$ VIN} lookup, and direct insurer email dispatch. \\
+Phase 3: Enterprise Integrations & Direct B2B trade portal API integration (subject to your trade credentials: \textit{PartsCheck, Burson EzyParts, Repco Navigator, Capricorn, PARts DB, Infomedia Microcat}), \textbf{Xero / MYOB} accounting export, and AI photo-assisted damage tagging. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{accentbox}
+\textbf{Commercial Proposal Alignment.} This technical dossier documents the live capabilities already built for your evaluation. Once you share your requirements document, \textbf{DigitalWorld AU} will prepare a tailored, fixed-price proposal in \textbf{AUD} aligned precisely to your priority features, preferred budget, and target launch date---with full flexibility to start on Phase 1 and scale modularly over time.
+\end{accentbox}
+
+\end{document}

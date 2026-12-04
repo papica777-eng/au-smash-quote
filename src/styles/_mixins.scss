@@ -1,0 +1,40 @@
+@use 'tokens' as t;
+
+@mixin card {
+  background: t.$surface;
+  border: 1px solid t.$border;
+  border-radius: t.$radius-md;
+  box-shadow: t.$shadow-sm;
+}
+
+@mixin tabular-nums {
+  font-family: t.$font-mono;
+  font-variant-numeric: tabular-nums;
+}
+
+@mixin focus-ring {
+  outline: none;
+  border-color: t.$accent-crimson;
+  box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.14);
+}
+
+@mixin pill($bg, $fg, $border-color: transparent) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: $bg;
+  color: $fg;
+  border: 1px solid $border-color;
+  white-space: nowrap;
+}
+
+@mixin respond-max($width) {
+  @media (max-width: $width) {
+    @content;
+  }
+}
