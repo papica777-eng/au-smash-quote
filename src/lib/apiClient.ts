@@ -10,6 +10,10 @@ export interface LicenseSession {
   issuedAt?: string;
   expiresAt?: string;
   remainingSeconds?: number;
+  weeklyLimit?: number;
+  weeklyUsed?: number;
+  weeklyRemaining?: number | null;
+  maxResultsPerQuery?: number;
   usedLiveSearches?: number;
   maxLiveSearches?: number;
 }

@@ -298,7 +298,7 @@
       <span style="font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;">Active Sources:</span>
       {#each response.providerSummaries as ps (ps.id)}
         <span class={ps.error ? 'pill--crimson' : ps.kind === 'rest-api' ? 'pill--emerald' : 'pill--stock'}>
-          {ps.name}: {ps.error ? 'Proxy offline (run npm run proxy)' : `${ps.count} hits`}
+          {ps.name}: {ps.error ? ps.error : `${ps.count} hits`}
         </span>
       {/each}
     </div>

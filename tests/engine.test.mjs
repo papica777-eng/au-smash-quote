@@ -104,6 +104,25 @@ test('HMAC-SHA256 license engine issues, verifies, rejects tampered, and revokes
   const rev = verifyLicenseKey(issued.key);
   assert.equal(rev.valid, false);
   assert.equal(rev.code, 'LICENSE_REVOKED');
+
+  // Rolling 7-day weekly quota enforcement (anti-harvesting protection)
+  const quotaKey = issueLicenseKey({
+    id: `TEST-WEEKLY-${Date.now()}`,
+    client: 'Quota Test',
+    tier: 'TRIAL',
+    hours: 2,
+    weeklyLimit: 2,
+    maxLiveSearches: 10,
+  });
+  const q1 = verifyLicenseKey(quotaKey.key, { consumeSearch: true, endpoint: '/api/parts/search' });
+  const q2 = verifyLicenseKey(quotaKey.key, { consumeSearch: true, endpoint: '/api/parts/search' });
+  const q3 = verifyLicenseKey(quotaKey.key, { consumeSearch: true, endpoint: '/api/parts/search' });
+  assert.equal(q1.valid, true);
+  assert.equal(q1.weeklyRemaining, 1);
+  assert.equal(q2.valid, true);
+  assert.equal(q2.weeklyRemaining, 0);
+  assert.equal(q3.valid, false);
+  assert.equal(q3.code, 'WEEKLY_QUOTA_REACHED');
 });
 
 test('eBay AU proxy normalizes Australian smash-quote prefixes (MI-, TY-, MZ-) cleanly', async () => {

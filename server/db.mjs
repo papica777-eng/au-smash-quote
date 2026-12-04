@@ -78,13 +78,25 @@ export function getMasterDb() {
       activated_at TEXT NOT NULL DEFAULT '',
       max_live_searches INTEGER NOT NULL DEFAULT 150,
       used_live_searches INTEGER NOT NULL DEFAULT 0,
+      weekly_limit INTEGER NOT NULL DEFAULT 25,
       revoked INTEGER NOT NULL DEFAULT 0,
       last_seen_at TEXT NOT NULL DEFAULT ''
     );
+
+    CREATE TABLE IF NOT EXISTS license_search_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      license_id TEXT NOT NULL,
+      endpoint TEXT NOT NULL DEFAULT '',
+      created_at_sec INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_search_log_lic_ts
+      ON license_search_log(license_id, created_at_sec);
   `);
   // Safe additive migration for existing SQLite files
   try { db.exec(`ALTER TABLE licenses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
   try { db.exec(`ALTER TABLE licenses ADD COLUMN activated_at TEXT NOT NULL DEFAULT ''`); } catch { /* already exists */ }
+  try { db.exec(`ALTER TABLE licenses ADD COLUMN weekly_limit INTEGER NOT NULL DEFAULT 25`); } catch { /* already exists */ }
   singletonDb = db;
   return db;
 }

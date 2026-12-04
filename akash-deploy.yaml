@@ -3,7 +3,23 @@ version: "2.0"
 
 services:
   autoquote-au:
-    image: ghcr.io/papica777-eng/autoquote-au:latest
+    image: node:24-slim
+    command:
+      - "/bin/sh"
+      - "-c"
+    args:
+      - >-
+        set -e;
+        apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates && rm -rf /var/lib/apt/lists/*;
+        curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared;
+        rm -rf /app && git clone --depth 1 https://github.com/papica777-eng/au-smash-quote.git /app;
+        cd /app && npm ci --no-audit --no-fund && npm run build;
+        mkdir -p /data;
+        if [ ! -f /data/au_parts_master.sqlite ] && [ -f /app/server/seed/au_parts_master.sqlite ]; then cp /app/server/seed/au_parts_master.sqlite /data/au_parts_master.sqlite; fi;
+        node /app/server/ebay-au-proxy.mjs &
+        SERVER_PID=$!;
+        if [ -n "$CF_TUNNEL_TOKEN" ]; then cloudflared tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN" & fi;
+        wait $SERVER_PID
     expose:
       - port: 4323
         as: 80
@@ -13,6 +29,9 @@ services:
       - "NODE_ENV=production"
       - "HOST=0.0.0.0"
       - "PORT=4323"
+      - "AUTOQUOTE_DATA_DIR=/data"
+      - "AUTOQUOTE_DB_PATH=/data/au_parts_master.sqlite"
+      - "AUTOQUOTE_SEED_DB_PATH=/app/server/seed/au_parts_master.sqlite"
       - "EBAY_ENV=production"
       - "EBAY_PRD_APP_ID=${EBAY_PRD_APP_ID}"
       - "EBAY_PRD_CERT_ID=${EBAY_PRD_CERT_ID}"
@@ -33,7 +52,7 @@ profiles:
         memory:
           size: 1Gi
         storage:
-          - size: 512Mi
+          - size: 2Gi
           - name: data
             size: 1Gi
             attributes:

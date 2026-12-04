@@ -8,6 +8,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const ENV_PATH = path.join(ROOT, '.env');
 
+const SEVEN_DAYS_SEC = 7 * 86400;
+const ONE_MIN_SEC = 60;
+const TRIAL_BURST_PER_MIN = 10;
+const PRO_BURST_PER_MIN = 30;
+
 function ensureSigningSecret() {
   if (process.env.LICENSE_SIGNING_SECRET && process.env.LICENSE_SIGNING_SECRET.length >= 32) {
     return process.env.LICENSE_SIGNING_SECRET;
@@ -50,42 +55,45 @@ function signPayloadB64(payloadB64) {
 }
 
 /**
- * Generates a cryptographically signed, time-limited license key:
- *   AQAU-<BASE64URL_JSON_PAYLOAD>.<BASE64URL_HMAC_SHA256>
+ * Issues a cryptographically signed, time-limited license key with rolling 7-day search quota
+ * and anti-harvesting protections.
  *
- * When `activateOnFirstLogin = true` (default for TRIAL keys), `dur` stores the active
- * session duration in seconds (e.g., 7200 = 2 hours), starting from the client's FIRST login,
- * while `exp` is a generous 7-day activation deadline so a key sent tonight still gives a full
- * 2-hour window when opened tomorrow morning in Melbourne.
+ * Format: AQAU-<BASE64URL_JSON_PAYLOAD>.<BASE64URL_HMAC_SHA256>
  */
 export function issueLicenseKey({
   id,
   client = 'Melbourne Assessor Preview',
   tier = 'TRIAL',
   hours = 2,
-  maxLiveSearches = 80,
+  weeklyLimit = 25,
+  maxLiveSearches = 25,
   activateOnFirstLogin = true,
   activationWindowDays = 7,
 }) {
   const nowSec = Math.floor(Date.now() / 1000);
+  const tierUp = String(tier).toUpperCase();
   const durSec = Math.max(60, Math.round(Number(hours) * 3600));
-  const useFirstLogin = Boolean(activateOnFirstLogin) && String(tier).toUpperCase() !== 'ADMIN';
+  const useFirstLogin = Boolean(activateOnFirstLogin) && tierUp !== 'ADMIN';
   const expSec = useFirstLogin
     ? nowSec + Math.max(1, Number(activationWindowDays) || 7) * 86400
     : nowSec + durSec;
 
   const cleanId =
     id ||
-    `${tier.toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    `${tierUp}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  const safeWeekly = tierUp === 'ADMIN' ? 0 : Math.max(0, Math.trunc(Number(weeklyLimit) || 0));
+  const safeLive = tierUp === 'ADMIN' ? 0 : Math.max(0, Math.trunc(Number(maxLiveSearches) || safeWeekly));
 
   const payload = {
     id: cleanId,
     client: String(client).trim(),
-    tier: String(tier).toUpperCase(),
+    tier: tierUp,
     iat: nowSec,
     exp: expSec,
     dur: useFirstLogin ? durSec : 0,
-    max: Math.max(0, Math.trunc(Number(maxLiveSearches) || 0)),
+    wkl: safeWeekly,
+    max: safeLive,
   };
 
   const payloadB64 = toBase64Url(JSON.stringify(payload));
@@ -96,9 +104,9 @@ export function issueLicenseKey({
   db.prepare(`
     INSERT INTO licenses (
       id, client, tier, issued_at, expires_at, duration_seconds, activated_at,
-      max_live_searches, used_live_searches, revoked, last_seen_at
+      max_live_searches, used_live_searches, weekly_limit, revoked, last_seen_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, 0, '')
+    VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, ?, 0, '')
     ON CONFLICT(id) DO UPDATE SET
       client = excluded.client,
       tier = excluded.tier,
@@ -107,6 +115,7 @@ export function issueLicenseKey({
       activated_at = '',
       max_live_searches = excluded.max_live_searches,
       used_live_searches = 0,
+      weekly_limit = excluded.weekly_limit,
       revoked = 0
   `).run(
     payload.id,
@@ -115,7 +124,8 @@ export function issueLicenseKey({
     new Date(nowSec * 1000).toISOString(),
     new Date(expSec * 1000).toISOString(),
     payload.dur,
-    payload.max
+    payload.max,
+    payload.wkl
   );
 
   return {
@@ -128,11 +138,22 @@ export function issueLicenseKey({
     durationSeconds: payload.dur,
     issuedAt: new Date(nowSec * 1000).toISOString(),
     expiresAt: new Date(expSec * 1000).toISOString(),
+    weeklyLimit: payload.wkl,
     maxLiveSearches: payload.max,
   };
 }
 
-export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
+export function getMaxResultsCapForTier(tier) {
+  const up = String(tier || 'TRIAL').toUpperCase();
+  if (up === 'ADMIN') return 60;
+  if (up === 'PRO') return 35;
+  return 12; // Anti-dump cap for TRIAL previews
+}
+
+export function verifyLicenseKey(
+  rawKey,
+  { consumeSearch = false, consumeLiveSearch = false, endpoint = '' } = {}
+) {
   const trimmed = String(rawKey || '').trim();
   if (!trimmed.startsWith('AQAU-')) {
     return { valid: false, code: 'INVALID_FORMAT', message: 'License key must start with AQAU-' };
@@ -165,7 +186,6 @@ export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
   const nowSec = Math.floor(nowMs / 1000);
   const nowIso = new Date(nowMs).toISOString();
 
-  // Check outer activation deadline
   if (nowSec >= Number(payload.exp || 0)) {
     return {
       valid: false,
@@ -179,7 +199,7 @@ export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
   }
 
   const db = getMasterDb();
-  let row = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(payload.id);
+  const row = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(payload.id);
 
   if (row && row.revoked === 1) {
     return {
@@ -190,11 +210,11 @@ export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
     };
   }
 
+  const tierUp = String(row?.tier || payload.tier || 'TRIAL').toUpperCase();
   const durSec = Number(row?.duration_seconds || payload.dur || 0);
   let effectiveExpMs = Number(payload.exp) * 1000;
   let activatedAt = row?.activated_at || '';
 
-  // First-login activation: starts the strict countdown (e.g., 2 hours) on first login!
   if (durSec > 0) {
     if (!activatedAt) {
       activatedAt = nowIso;
@@ -215,31 +235,96 @@ export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
       message: 'Your 2-hour preview session has ended. Contact DigitalWorld AU to activate your workshop license.',
       id: payload.id,
       client: payload.client,
-      tier: payload.tier,
+      tier: tierUp,
       expiresAt: new Date(effectiveExpMs).toISOString(),
       activatedAt,
     };
   }
 
+  // Rolling 7-day weekly quota & anti-scraping 1-minute burst limiter
+  const weeklyLimit =
+    tierUp === 'ADMIN'
+      ? 0
+      : Number(row?.weekly_limit ?? payload.wkl ?? (tierUp === 'TRIAL' ? 25 : 200));
+
+  const windowStartSec = nowSec - SEVEN_DAYS_SEC;
+  const minuteStartSec = nowSec - ONE_MIN_SEC;
+
+  let weeklyUsed = db
+    .prepare(
+      `SELECT COUNT(*) AS c FROM license_search_log WHERE license_id = ? AND created_at_sec >= ?`
+    )
+    .get(payload.id, windowStartSec).c;
+
+  const recentMinuteCount = db
+    .prepare(
+      `SELECT COUNT(*) AS c FROM license_search_log WHERE license_id = ? AND created_at_sec >= ?`
+    )
+    .get(payload.id, minuteStartSec).c;
+
+  const shouldCountSearch = Boolean(consumeSearch || consumeLiveSearch);
+  if (shouldCountSearch && tierUp !== 'ADMIN') {
+    const burstCap = tierUp === 'PRO' ? PRO_BURST_PER_MIN : TRIAL_BURST_PER_MIN;
+    if (recentMinuteCount >= burstCap) {
+      return {
+        valid: false,
+        code: 'RATE_LIMITED',
+        message: `Slow down: max ${burstCap} part lookups per minute to protect catalog integrity.`,
+        id: payload.id,
+        client: payload.client,
+        tier: tierUp,
+        remainingSeconds,
+        weeklyLimit,
+        weeklyUsed,
+        weeklyRemaining: weeklyLimit > 0 ? Math.max(0, weeklyLimit - weeklyUsed) : null,
+      };
+    }
+    if (weeklyLimit > 0 && weeklyUsed >= weeklyLimit) {
+      return {
+        valid: false,
+        code: 'WEEKLY_QUOTA_REACHED',
+        message: `Weekly search allowance reached (${weeklyUsed}/${weeklyLimit} lookups in the last 7 days). Contact DigitalWorld AU to upgrade your plan.`,
+        id: payload.id,
+        client: payload.client,
+        tier: tierUp,
+        expiresAt: new Date(effectiveExpMs).toISOString(),
+        remainingSeconds,
+        weeklyLimit,
+        weeklyUsed,
+        weeklyRemaining: 0,
+      };
+    }
+  }
+
   let usedSearches = row ? Number(row.used_live_searches) : 0;
   const maxSearches = row ? Number(row.max_live_searches) : Number(payload.max || 0);
 
-  if (consumeLiveSearch && maxSearches > 0 && usedSearches >= maxSearches) {
+  if (consumeLiveSearch && tierUp !== 'ADMIN' && maxSearches > 0 && usedSearches >= maxSearches) {
     return {
       valid: false,
       code: 'SEARCH_QUOTA_REACHED',
-      message: `Preview live search limit reached (${usedSearches}/${maxSearches}). Local 7,348-part AU Master DB remains browsable.`,
+      message: `Live search limit reached (${usedSearches}/${maxSearches}). Contact DigitalWorld AU to upgrade your license.`,
       id: payload.id,
       client: payload.client,
-      tier: payload.tier,
+      tier: tierUp,
       expiresAt: new Date(effectiveExpMs).toISOString(),
       remainingSeconds,
+      weeklyLimit,
+      weeklyUsed,
+      weeklyRemaining: weeklyLimit > 0 ? Math.max(0, weeklyLimit - weeklyUsed) : null,
       usedLiveSearches: usedSearches,
       maxLiveSearches: maxSearches,
     };
   }
 
   const effectiveExpIso = new Date(effectiveExpMs).toISOString();
+  if (shouldCountSearch) {
+    db.prepare(
+      `INSERT INTO license_search_log (license_id, endpoint, created_at_sec) VALUES (?, ?, ?)`
+    ).run(payload.id, String(endpoint || '/api/parts/search'), nowSec);
+    weeklyUsed++;
+  }
+
   if (row) {
     if (consumeLiveSearch) usedSearches++;
     db.prepare(`
@@ -252,19 +337,20 @@ export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
     db.prepare(`
       INSERT INTO licenses (
         id, client, tier, issued_at, expires_at, duration_seconds, activated_at,
-        max_live_searches, used_live_searches, revoked, last_seen_at
+        max_live_searches, used_live_searches, weekly_limit, revoked, last_seen_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     `).run(
       payload.id,
       payload.client,
-      payload.tier,
+      tierUp,
       new Date(payload.iat * 1000).toISOString(),
       effectiveExpIso,
       durSec,
       activatedAt,
       maxSearches,
       usedSearches,
+      weeklyLimit,
       nowIso
     );
   }
@@ -274,11 +360,15 @@ export function verifyLicenseKey(rawKey, { consumeLiveSearch = false } = {}) {
     code: 'OK',
     id: payload.id,
     client: payload.client,
-    tier: payload.tier,
+    tier: tierUp,
     issuedAt: new Date(payload.iat * 1000).toISOString(),
     activatedAt: activatedAt || nowIso,
     expiresAt: effectiveExpIso,
     remainingSeconds,
+    weeklyLimit,
+    weeklyUsed,
+    weeklyRemaining: weeklyLimit > 0 ? Math.max(0, weeklyLimit - weeklyUsed) : null,
+    maxResultsPerQuery: getMaxResultsCapForTier(tierUp),
     usedLiveSearches: usedSearches,
     maxLiveSearches: maxSearches,
   };
@@ -292,5 +382,14 @@ export function revokeLicenseById(id) {
 
 export function listLicenses() {
   const db = getMasterDb();
-  return db.prepare(`SELECT * FROM licenses ORDER BY issued_at DESC`).all();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rows = db.prepare(`SELECT * FROM licenses ORDER BY issued_at DESC`).all();
+  return rows.map((r) => {
+    const weeklyUsed = db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM license_search_log WHERE license_id = ? AND created_at_sec >= ?`
+      )
+      .get(r.id, nowSec - SEVEN_DAYS_SEC).c;
+    return { ...r, weekly_used: weeklyUsed };
+  });
 }

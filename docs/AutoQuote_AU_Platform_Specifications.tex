@@ -3,6 +3,8 @@
 \usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{tabularx}
+\usepackage{ltablex}
+\keepXColumns
 \usepackage{array}
 \usepackage{enumitem}
 \usepackage{hyperref}
@@ -71,10 +73,10 @@
   {\color{white}\fontsize{20}{24}\selectfont\bfseries AutoQuote AU}\hfill
   {\color{crimsonAU!40}\small\bfseries LIVE PREVIEW READY}\\[4pt]
   {\color{white!85}\large Australian Smash Repairs Assessor \& OEM Parts Quoting Platform}\\[8pt]
-  {\color{white!70}\small
-    \textbf{Platform URL:} \texttt{https://autoquote.digitalworldau.com} \quad\textbar\quad
-    \textbf{Access:} Time-Limited 2-Hour License Key \quad\textbar\quad
-    \textbf{Prepared by:} DigitalWorld AU
+  {\color{white!75}\footnotesize
+    \textbf{Platform URL:} \texttt{https://autoquote.digitalworldau.com}\\[2pt]
+    \textbf{Access:} 2-Hour First-Login License Key \quad\textbar\quad
+    \textbf{Prepared by:} DigitalWorld AU (Melbourne, VIC)
   }
 \end{tcolorbox}
 
@@ -86,14 +88,19 @@
 
 \section{1. Delivered Live Capabilities (Available in Your 2-Hour Preview)}
 
-Every module listed below is already built, tested, and active inside the live preview environment at \texttt{https://autoquote.digitalworldau.com}:
+Every module listed below is already built, tested, and active inside the live preview environment at \url{https://autoquote.digitalworldau.com}:
 
-\begin{center}
-\renewcommand{\arraystretch}{1.28}
+\renewcommand{\arraystretch}{1.24}
 \begin{tabularx}{\linewidth}{>{\bfseries\raggedright\arraybackslash}p{4.3cm} X}
 \toprule
 \textcolor{slateDark}{Capability Module} & \textcolor{slateDark}{\textbf{Delivered Technical Specification}} \\
 \midrule
+\endhead
+\midrule
+\multicolumn{2}{r}{\footnotesize\itshape Continued on next page\ldots} \\
+\endfoot
+\bottomrule
+\endlastfoot
 1:1 Australian Quote Builder & Full interactive estimator structured identically to Australian smash repair quotes: \textbf{RR} (Remove \& Refit), \textbf{Repair}, \textbf{Paint}, \textbf{Parts} (with OEM \texttt{Part No.}, Supply Type, Supplier, \texttt{M/Up \%}, \texttt{Qty}, Unit \$, Line \$), and \textbf{Other / Sublets}. Pre-loaded with your reference \textit{Mitsubishi Outlander ZL MY19 Estimate \#107} reconciled to the exact cent (\$16,898.84 Ex-GST + \$1,689.88 10\% GST = \textbf{\$18,588.72 AUD}). \\
 Deterministic AUD / GST Kernel & Bare-metal \textbf{Rust $\rightarrow$ WebAssembly} financial engine executing 100\% integer-cent accounting (zero floating-point rounding drift), Australian 10\% GST (Ex-GST and 1/11th Inc-GST extraction), basis-point parts markup, hours $\times$ hourly rate labour math, policy excess deduction, and 64-bit FNV-1a quote integrity hashing. \\
 ISO-3779 VIN Validator \& WMI Decoder & Real-time 17-character VIN verification supporting Australian/Japanese/EU formats (e.g.\ \texttt{JMFXTGF8WKZ010280} $\rightarrow$ \textit{Mitsubishi Japan AU Export, MY2019}) as well as North American Mod-11 check digits. \\
@@ -104,9 +111,7 @@ Live eBay Australia Official API (\texttt{EBAY\_AU}) & Live production integrati
 White-Label A4 PDF Export & Clean A4 print/PDF engine reproducing standard Australian smash repair estimates with configurable Workshop Trading Name, Legal Entity, ABN, Address, Phone/Email, itemized sections, GST summary, and integrity hash footer. \\
 Damage Photos, History \& CSV Import & Client-side damage photo attachment with automatic compression and panel zone tagging; saved quote history with clone/search/JSON backup; drag-and-drop \textbf{CSV / JSON Dealer Pricebook Importer}; and pre-wired REST connector slots for future B2B feeds. \\
 Zero-Trust Licensed Access & Cryptographically signed \textbf{HMAC-SHA256} time-limited license keys with first-login session activation, live countdown indicator, server-side API gating, usage quotas, and instant revocation control. \\
-\bottomrule
 \end{tabularx}
-\end{center}
 
 \section{2. Pre-Indexed Australian Fleet Coverage (7,348+ Crash Parts Ready)}
 
@@ -114,9 +119,9 @@ Beyond real-time live lookup for \textbf{all 163 makes and 2,047 models} on Aust
 
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\linewidth}{>{\bfseries}p{2.9cm} X r}
+\begin{tabularx}{\linewidth}{>{\bfseries\raggedright\arraybackslash}p{3.1cm} X r}
 \toprule
-Manufacturer & Pre-Indexed Models (OEM, Aftermarket \& Recycled AUD Listings) & Indexed Parts \\
+Manufacturer & Pre-Indexed Models (OEM, Aftermarket \& Recycled AUD Listings) & Parts \\
 \midrule
 Mitsubishi (Priority) & Outlander (2018--2022 + all 12 Estimate \#107 OEM codes), Triton (2020/2022), ASX (2020), Pajero Sport (2020), Eclipse Cross (2020) & \textbf{1,113} \\
 Toyota & Hilux (2021), RAV4 (2021), Yaris (2020), Camry (2020), Corolla (2020), Kluger (2020), C-HR (2020), LandCruiser Prado (2020) & \textbf{1,186} \\

@@ -34,7 +34,8 @@ const opts = {
   client: 'Melbourne Assessor Preview',
   tier: 'TRIAL',
   hours: 2,
-  maxSearches: 80,
+  weeklyLimit: 25,
+  maxSearches: 25,
   id: '',
   domain: 'https://autoquote.digitalworldau.com',
   firstLogin: true,
@@ -49,6 +50,7 @@ for (const arg of args) {
   else if (arg.startsWith('--client=')) opts.client = arg.slice(9);
   else if (arg.startsWith('--tier=')) opts.tier = arg.slice(7);
   else if (arg.startsWith('--hours=')) opts.hours = Number(arg.slice(8)) || 2;
+  else if (arg.startsWith('--weekly-limit=')) opts.weeklyLimit = Number(arg.slice(15));
   else if (arg.startsWith('--max-searches=')) opts.maxSearches = Number(arg.slice(15));
   else if (arg.startsWith('--id=')) opts.id = arg.slice(5);
   else if (arg.startsWith('--domain=')) opts.domain = arg.slice(9);
@@ -64,7 +66,7 @@ if (opts.list) {
       const expired = Date.now() > Date.parse(r.expires_at);
       const status = r.revoked ? 'REVOKED' : expired ? 'EXPIRED' : 'ACTIVE';
       console.log(
-        `${r.id.padEnd(18)} | ${status.padEnd(7)} | ${r.tier.padEnd(5)} | ${r.client} | exp: ${r.expires_at} | live: ${r.used_live_searches}/${r.max_live_searches || '∞'}`
+        `${r.id.padEnd(18)} | ${status.padEnd(7)} | ${r.tier.padEnd(5)} | ${r.client} | weekly: ${r.weekly_used}/${r.weekly_limit || '∞'} | exp: ${r.expires_at}`
       );
     }
   }
@@ -82,6 +84,7 @@ const issued = issueLicenseKey({
   client: opts.client,
   tier: opts.tier,
   hours: opts.hours,
+  weeklyLimit: opts.weeklyLimit,
   maxLiveSearches: opts.maxSearches,
   activateOnFirstLogin: opts.firstLogin,
 });
@@ -100,7 +103,7 @@ console.log(`Client:           ${issued.client}`);
 console.log(`Tier:             ${issued.tier}`);
 console.log(`Session Window:   ${opts.hours} hours (${issued.activateOnFirstLogin ? 'starts on FIRST LOGIN, auto-kickout at 00:00' : 'fixed expiry'})`);
 console.log(`Activation Limit: ${melbourneExpiry} (Australia/Melbourne)`);
-console.log(`Live API Quota:   ${issued.maxLiveSearches || 'Unlimited'} searches`);
+console.log(`Weekly Quota:     ${issued.weeklyLimit || 'Unlimited'} searches / 7 days (max 12 results/query on TRIAL)`);
 console.log('\nLICENSE KEY:');
 console.log(issued.key);
 console.log('\n--- Ready-to-Send WhatsApp Message ---');

@@ -92,7 +92,14 @@ export class RestApiPartsProvider implements PartsProvider {
         signal: controller.signal,
       });
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status} from ${this.name}`);
+        let serverMsg = `HTTP ${res.status} from ${this.name}`;
+        try {
+          const errJson = (await res.json()) as { error?: string };
+          if (errJson?.error) serverMsg = errJson.error;
+        } catch {
+          // keep default
+        }
+        throw new Error(serverMsg);
       }
       const json = (await res.json()) as unknown;
       const rawItems = readNestedPath(json, this.config.responseMapping.itemsPath);

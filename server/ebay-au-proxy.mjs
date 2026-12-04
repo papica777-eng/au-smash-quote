@@ -21,7 +21,7 @@ import {
   searchLocalCatalog,
   upsertCatalogItems,
 } from './db.mjs';
-import { verifyLicenseKey } from './license.mjs';
+import { getMaxResultsCapForTier, verifyLicenseKey } from './license.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -476,19 +476,36 @@ export function startServer() {
     // All remaining /api/* endpoints require a valid, non-expired, non-revoked license key
     if (reqUrl.pathname.startsWith('/api/')) {
       const key = extractLicenseHeader(req);
+      const isCatalogLookup =
+        reqUrl.pathname === '/api/parts/search' || reqUrl.pathname === '/api/catalog/search';
       const isLiveTextSearch =
         reqUrl.pathname === '/api/parts/search' &&
         Boolean(normalizeOemQuery(reqUrl.searchParams.get('q') || ''));
 
-      const authCheck = verifyLicenseKey(key, { consumeLiveSearch: isLiveTextSearch });
+      const authCheck = verifyLicenseKey(key, {
+        consumeSearch: isCatalogLookup,
+        consumeLiveSearch: isLiveTextSearch,
+        endpoint: reqUrl.pathname,
+      });
       if (!authCheck.valid) {
-        sendJson(res, 401, {
+        const status =
+          authCheck.code === 'RATE_LIMITED' ||
+          authCheck.code === 'WEEKLY_QUOTA_REACHED' ||
+          authCheck.code === 'SEARCH_QUOTA_REACHED'
+            ? 429
+            : 401;
+        sendJson(res, status, {
           error: authCheck.message,
           code: authCheck.code,
+          weeklyLimit: authCheck.weeklyLimit,
+          weeklyUsed: authCheck.weeklyUsed,
+          weeklyRemaining: authCheck.weeklyRemaining,
           items: [],
         });
         return;
       }
+
+      const maxCap = getMaxResultsCapForTier(authCheck.tier);
 
       if (reqUrl.pathname === '/api/catalog/stats') {
         sendJson(res, 200, getMasterStats());
@@ -510,8 +527,18 @@ export function startServer() {
         const q = reqUrl.searchParams.get('q') || '';
         const make = reqUrl.searchParams.get('make') || '';
         const model = reqUrl.searchParams.get('model') || '';
-        const limit = Number(reqUrl.searchParams.get('limit') || 40);
-        sendJson(res, 200, { items: searchLocalCatalog({ q, make, model, limit }) });
+        // Block unrestricted full-table dump queries for non-ADMIN keys
+        if (authCheck.tier !== 'ADMIN' && !q.trim() && !make.trim() && !model.trim()) {
+          sendJson(res, 400, { error: 'Specify a part number, make, or model to search.', items: [] });
+          return;
+        }
+        const limit = Math.min(maxCap, Math.max(1, Number(reqUrl.searchParams.get('limit') || maxCap)));
+        sendJson(res, 200, {
+          weeklyLimit: authCheck.weeklyLimit,
+          weeklyUsed: authCheck.weeklyUsed,
+          weeklyRemaining: authCheck.weeklyRemaining,
+          items: searchLocalCatalog({ q, make, model, limit }),
+        });
         return;
       }
 
@@ -519,12 +546,17 @@ export function startServer() {
         const q = reqUrl.searchParams.get('q') || '';
         const make = reqUrl.searchParams.get('make') || '';
         const model = reqUrl.searchParams.get('model') || '';
-        const limit = Number(reqUrl.searchParams.get('limit') || 25);
+        const limit = Math.min(maxCap, Math.max(1, Number(reqUrl.searchParams.get('limit') || maxCap)));
         const bypassCache = reqUrl.searchParams.get('fresh') === '1';
 
         try {
           const result = await searchEbayAuParts({ q, make, model, limit, bypassCache });
-          sendJson(res, 200, result);
+          sendJson(res, 200, {
+            ...result,
+            weeklyLimit: authCheck.weeklyLimit,
+            weeklyUsed: authCheck.weeklyUsed,
+            weeklyRemaining: authCheck.weeklyRemaining,
+          });
         } catch (err) {
           sendJson(res, 502, {
             error: err instanceof Error ? err.message : 'eBay AU lookup failed',

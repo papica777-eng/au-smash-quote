@@ -412,7 +412,7 @@
           class={licenseSession.tier === 'ADMIN' ? 'pill--emerald' : 'pill--aftermarket'}
           title={`Licensed to ${licenseSession.client} (${licenseSession.id})`}
         >
-          {licenseSession.tier}: {formatRemainingCountdown(remainingSeconds)} left
+          {licenseSession.tier}: {formatRemainingCountdown(remainingSeconds)} left{#if licenseSession.weeklyLimit && licenseSession.weeklyLimit > 0} · {licenseSession.weeklyRemaining ?? licenseSession.weeklyLimit}/{licenseSession.weeklyLimit} weekly searches{/if}
         </span>
         <button class="btn btn--sm" type="button" onclick={handleCreateBlank}>
           + New Quote
