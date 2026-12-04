@@ -96,6 +96,15 @@ export function getMasterDb() {
     CREATE INDEX IF NOT EXISTS idx_search_log_lic_ts
       ON license_search_log(license_id, created_at_sec);
 
+    CREATE TABLE IF NOT EXISTS license_devices (
+      license_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      device_label TEXT NOT NULL DEFAULT '',
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      PRIMARY KEY (license_id, device_id)
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL UNIQUE,

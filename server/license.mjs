@@ -166,7 +166,7 @@ export function getMaxResultsCapForTier(tier) {
 
 export function verifyLicenseKey(
   rawKey,
-  { consumeSearch = false, consumeLiveSearch = false, endpoint = '' } = {}
+  { consumeSearch = false, consumeLiveSearch = false, endpoint = '', deviceId = '', deviceLabel = '' } = {}
 ) {
   const trimmed = String(rawKey || '').trim();
   if (!trimmed.startsWith('AQAU-')) {
@@ -247,6 +247,43 @@ export function verifyLicenseKey(
       expiresAt: new Date(effectiveExpMs).toISOString(),
       activatedAt,
     };
+  }
+
+  // Hardware / Device seat-locking (prevents sharing 1 key across unauthorized PCs)
+  const planSpec = getPlanSpec(tierUp);
+  const maxSeats = tierUp === 'ADMIN' ? 0 : Number(planSpec.maxSeats || 1);
+  const cleanDevice = String(deviceId || '').trim().slice(0, 128);
+  let boundDevicesCount = db
+    .prepare(`SELECT COUNT(*) AS c FROM license_devices WHERE license_id = ?`)
+    .get(payload.id).c;
+
+  if (cleanDevice && tierUp !== 'ADMIN') {
+    const existingDev = db
+      .prepare(`SELECT device_id FROM license_devices WHERE license_id = ? AND device_id = ?`)
+      .get(payload.id, cleanDevice);
+
+    if (existingDev) {
+      db.prepare(
+        `UPDATE license_devices SET last_seen_at = ?, device_label = CASE WHEN ? != '' THEN ? ELSE device_label END WHERE license_id = ? AND device_id = ?`
+      ).run(nowIso, String(deviceLabel || ''), String(deviceLabel || ''), payload.id, cleanDevice);
+    } else {
+      if (maxSeats > 0 && boundDevicesCount >= maxSeats) {
+        return {
+          valid: false,
+          code: 'DEVICE_LIMIT_REACHED',
+          message: `This license key is already bound to ${boundDevicesCount}/${maxSeats} computer${maxSeats === 1 ? '' : 's'}. Contact DigitalWorld AU to reset devices or upgrade your plan.`,
+          id: payload.id,
+          client: payload.client,
+          tier: tierUp,
+          boundDevices: boundDevicesCount,
+          maxSeats,
+        };
+      }
+      db.prepare(
+        `INSERT INTO license_devices (license_id, device_id, device_label, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`
+      ).run(payload.id, cleanDevice, String(deviceLabel || '').slice(0, 80), nowIso, nowIso);
+      boundDevicesCount++;
+    }
   }
 
   // Rolling 7-day weekly quota & anti-scraping 1-minute burst limiter
@@ -379,7 +416,15 @@ export function verifyLicenseKey(
     maxResultsPerQuery: getMaxResultsCapForTier(tierUp),
     usedLiveSearches: usedSearches,
     maxLiveSearches: maxSearches,
+    boundDevices: boundDevicesCount,
+    maxSeats,
   };
+}
+
+export function resetLicenseDevices(id) {
+  const db = getMasterDb();
+  const info = db.prepare(`DELETE FROM license_devices WHERE license_id = ?`).run(String(id).trim());
+  return info.changes;
 }
 
 export function revokeLicenseById(id) {
@@ -435,6 +480,10 @@ export function listLicenses(filterResellerCode = '') {
         `SELECT COUNT(*) AS c FROM license_search_log WHERE license_id = ? AND created_at_sec >= ?`
       )
       .get(r.id, nowSec - SEVEN_DAYS_SEC).c;
-    return { ...r, weekly_used: weeklyUsed };
+    const boundDevices = db
+      .prepare(`SELECT COUNT(*) AS c FROM license_devices WHERE license_id = ?`)
+      .get(r.id).c;
+    const maxSeats = String(r.tier || '').toUpperCase() === 'ADMIN' ? 0 : getPlanSpec(r.tier).maxSeats;
+    return { ...r, weekly_used: weeklyUsed, bound_devices: boundDevices, max_seats: maxSeats };
   });
 }

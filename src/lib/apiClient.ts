@@ -1,5 +1,20 @@
 const LICENSE_STORAGE_KEY = 'au_smash_quote_license_key_v1';
 const SESSION_STORAGE_KEY = 'au_smash_quote_session_v1';
+const DEVICE_STORAGE_KEY = 'au_smash_quote_device_id_v1';
+
+interface DesktopNativeBridge {
+  hwid?: string;
+  deviceLabel?: string;
+  savedKey?: string;
+  version?: string;
+}
+
+declare global {
+  interface Window {
+    __AUTOQUOTE_DESKTOP__?: DesktopNativeBridge;
+    ipc?: { postMessage: (msg: string) => void };
+  }
+}
 
 export type UserRole = 'USER' | 'RESELLER' | 'SUPERADMIN';
 
@@ -88,6 +103,8 @@ export interface AdminLicenseRow {
   used_live_searches: number;
   weekly_limit: number;
   weekly_used: number;
+  bound_devices?: number;
+  max_seats?: number;
   reseller_code: string;
   user_id: string;
   license_key: string;
@@ -163,8 +180,45 @@ export function buildApiUrl(apiPath: string): string {
   return `${base}${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
 }
 
+export function getDeviceId(): string {
+  if (typeof window === 'undefined') return '';
+  const nativeHwid = window.__AUTOQUOTE_DESKTOP__?.hwid;
+  if (nativeHwid && nativeHwid.trim()) return nativeHwid.trim();
+  try {
+    let id = window.localStorage.getItem(DEVICE_STORAGE_KEY);
+    if (!id) {
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      id = `WEB-${rand}`;
+      window.localStorage.setItem(DEVICE_STORAGE_KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
+
+export function getDeviceLabel(): string {
+  if (typeof window === 'undefined') return '';
+  if (window.__AUTOQUOTE_DESKTOP__?.deviceLabel) return window.__AUTOQUOTE_DESKTOP__.deviceLabel;
+  return typeof navigator !== 'undefined' ? (navigator.platform || 'Web Browser').slice(0, 60) : '';
+}
+
+export function notifyDesktopKeyVault(action: 'save' | 'clear', key = ''): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.ipc?.postMessage(JSON.stringify({ type: action === 'save' ? 'SAVE_KEY' : 'CLEAR_KEY', key }));
+  } catch {
+    // Non-desktop browser
+  }
+}
+
 export function getStoredLicenseKey(): string {
   if (typeof window === 'undefined') return '';
+  const nativeSaved = window.__AUTOQUOTE_DESKTOP__?.savedKey;
+  if (nativeSaved && nativeSaved.startsWith('AQAU-')) return nativeSaved.trim();
   try {
     return window.localStorage.getItem(LICENSE_STORAGE_KEY) || '';
   } catch {
@@ -174,10 +228,14 @@ export function getStoredLicenseKey(): string {
 
 export function setStoredLicenseKey(key: string): void {
   if (typeof window === 'undefined') return;
+  const trimmed = key.trim();
   try {
-    window.localStorage.setItem(LICENSE_STORAGE_KEY, key.trim());
+    window.localStorage.setItem(LICENSE_STORAGE_KEY, trimmed);
   } catch {
     // Ignore quota errors
+  }
+  if (trimmed.startsWith('AQAU-')) {
+    notifyDesktopKeyVault('save', trimmed);
   }
 }
 
@@ -188,6 +246,10 @@ export function clearStoredLicenseKey(): void {
   } catch {
     // Ignore
   }
+  if (window.__AUTOQUOTE_DESKTOP__) {
+    window.__AUTOQUOTE_DESKTOP__.savedKey = '';
+  }
+  notifyDesktopKeyVault('clear');
 }
 
 export function getStoredSessionToken(): string {
@@ -225,12 +287,16 @@ export function clearAllAuthStorage(): void {
 export function apiFetch(apiPath: string, init: RequestInit = {}): Promise<Response> {
   const key = getStoredLicenseKey();
   const session = getStoredSessionToken();
+  const deviceId = getDeviceId();
   const headers = new Headers(init.headers || {});
   if (key) {
     headers.set('X-AutoQuote-License', key);
   }
   if (session) {
     headers.set('X-AutoQuote-Session', session);
+  }
+  if (deviceId) {
+    headers.set('X-AutoQuote-Device', deviceId);
   }
   return fetch(buildApiUrl(apiPath), { ...init, headers });
 }
@@ -241,17 +307,20 @@ export async function verifyLicenseWithServer(key: string): Promise<LicenseSessi
     return { valid: false, code: 'EMPTY', message: 'Please enter your AutoQuote AU license key.' };
   }
   try {
+    const deviceId = getDeviceId();
+    const deviceLabel = getDeviceLabel();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-AutoQuote-License': cleaned,
     };
     const sess = getStoredSessionToken();
     if (sess) headers['X-AutoQuote-Session'] = sess;
+    if (deviceId) headers['X-AutoQuote-Device'] = deviceId;
 
     const res = await fetch(buildApiUrl('/api/auth/verify'), {
       method: 'POST',
       headers,
-      body: JSON.stringify({ key: cleaned }),
+      body: JSON.stringify({ key: cleaned, deviceId, deviceLabel }),
     });
     return (await res.json()) as LicenseSession;
   } catch {
@@ -429,6 +498,19 @@ export async function updateAdminLicense(payload: {
     throw new Error(data.error || 'Failed to update license.');
   }
   return data;
+}
+
+export async function resetAdminLicenseDevices(id: string): Promise<{ ok: boolean; cleared: number }> {
+  const res = await apiFetch('/api/admin/licenses/reset-devices', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  const data = (await res.json()) as { ok: boolean; cleared?: number; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to reset bound devices.');
+  }
+  return { ok: true, cleared: data.cleared || 0 };
 }
 
 export async function updateAdminUser(payload: {

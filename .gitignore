@@ -6,3 +6,5 @@ dist/
 server/cache/
 server/data/
 rust-engine/target/
+
+desktop-win/target/

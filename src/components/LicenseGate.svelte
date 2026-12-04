@@ -218,14 +218,14 @@
       <span class="gate-badge">SaaS Portal</span>
     </header>
 
-    <nav class="gate-tabs" aria-label="Authentication Mode">
+    <nav class="gate-tabs" aria-label="Authentication Mode" style="grid-template-columns:repeat(2,1fr);">
       <button
         type="button"
         class="gate-tab"
         class:gate-tab--active={activeTab === 'key'}
         onclick={() => switchTab('key')}
       >
-        License Key
+        License Key (Client Access)
       </button>
       <button
         type="button"
@@ -233,23 +233,15 @@
         class:gate-tab--active={activeTab === 'login'}
         onclick={() => switchTab('login')}
       >
-        Sign In
-      </button>
-      <button
-        type="button"
-        class="gate-tab"
-        class:gate-tab--active={activeTab === 'register'}
-        onclick={() => switchTab('register')}
-      >
-        Register (2h Trial)
+        Manager / Partner Sign In
       </button>
     </nav>
 
     <div class="gate-card__body">
       {#if activeTab === 'key'}
-        <h2 class="gate-heading">Unlock with License Key</h2>
+        <h2 class="gate-heading">Unlock AutoQuote AU with Your License Key</h2>
         <p class="gate-lead">
-          Paste your <strong>AQAU-...</strong> preview or monthly workshop license key to unlock the live Australian OEM parts database (163 makes · 2,047 models · 7,348+ crash parts), eBay Australia live pricing, and A4 PDF engine.
+          Your <strong>AQAU-...</strong> license key is your account and direct link to DigitalWorld AU. Enter it once — this computer is remembered automatically and bound securely to your license.
         </p>
 
         <form class="gate-form" onsubmit={handleUnlockKey}>

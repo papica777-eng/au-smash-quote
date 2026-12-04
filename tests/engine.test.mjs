@@ -150,14 +150,27 @@ test('HMAC-SHA256 license engine issues, verifies, rejects tampered, and revokes
     assert.equal(beforeRow.activated_at, '', 'Key must remain unactivated before first login');
     assert.equal(beforeRow.duration_seconds, 720 * 3600);
 
-    const firstUse = verifyLicenseKey(proFirstLogin.key);
+    const firstUse = verifyLicenseKey(proFirstLogin.key, { deviceId: 'HWID-PC-1' });
     assert.equal(firstUse.valid, true);
     assert.ok(firstUse.remainingSeconds > 29 * 86400 && firstUse.remainingSeconds <= 30 * 86400);
+
+    // PRO allows 2 PCs -> 2nd PC passes, 3rd PC blocked by HWID seat lock!
+    const secondPc = verifyLicenseKey(proFirstLogin.key, { deviceId: 'HWID-PC-2' });
+    assert.equal(secondPc.valid, true);
+    const thirdPc = verifyLicenseKey(proFirstLogin.key, { deviceId: 'HWID-PC-3' });
+    assert.equal(thirdPc.valid, false);
+    assert.equal(thirdPc.code, 'DEVICE_LIMIT_REACHED');
+
+    const { resetLicenseDevices } = await import('../server/license.mjs');
+    assert.equal(resetLicenseDevices(proFirstLogin.id), 2);
+    const afterReset = verifyLicenseKey(proFirstLogin.key, { deviceId: 'HWID-PC-3' });
+    assert.equal(afterReset.valid, true);
 
     const afterRow = db.prepare(`SELECT activated_at FROM licenses WHERE id = ?`).get(proFirstLogin.id);
     assert.ok(afterRow.activated_at.length > 10, 'First login must stamp activated_at');
   } finally {
     const db = getMasterDb();
+    db.prepare(`DELETE FROM license_devices WHERE license_id = ?`).run(proFirstLogin.id);
     db.prepare(`DELETE FROM licenses WHERE id = ?`).run(proFirstLogin.id);
   }
 });

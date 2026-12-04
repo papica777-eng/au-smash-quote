@@ -34,6 +34,7 @@ import {
   getMaxResultsCapForTier,
   issueLicenseKey,
   listLicenses,
+  resetLicenseDevices,
   updateLicenseAdmin,
   verifyLicenseKey,
 } from './license.mjs';
@@ -400,7 +401,8 @@ function sendJson(res, status, data) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-AutoQuote-License, X-AutoQuote-Session',
+    'Access-Control-Allow-Headers':
+      'Content-Type, Authorization, X-API-Key, X-AutoQuote-License, X-AutoQuote-Session, X-AutoQuote-Device',
   });
   res.end(JSON.stringify(data));
 }
@@ -471,17 +473,23 @@ function extractSessionHeader(req) {
   return '';
 }
 
+function extractDeviceHeader(req) {
+  const direct = req.headers['x-autoquote-device'];
+  return typeof direct === 'string' ? direct.trim().slice(0, 128) : '';
+}
+
 function resolveRequestActor(req) {
   const sessionToken = extractSessionHeader(req);
+  const deviceId = extractDeviceHeader(req);
   const userRow = sessionToken ? resolveSessionUser(sessionToken) : null;
   const rawLicense = extractLicenseHeader(req) || userRow?.license_key || '';
-  const licCheck = rawLicense ? verifyLicenseKey(rawLicense, { consumeSearch: false }) : null;
+  const licCheck = rawLicense ? verifyLicenseKey(rawLicense, { consumeSearch: false, deviceId }) : null;
 
   const isSuperAdmin =
     userRow?.role === 'SUPERADMIN' || (licCheck?.valid && licCheck.tier === 'ADMIN');
   const isReseller = !isSuperAdmin && userRow?.role === 'RESELLER';
 
-  return { userRow, rawLicense, licCheck, isSuperAdmin, isReseller };
+  return { userRow, rawLicense, deviceId, licCheck, isSuperAdmin, isReseller };
 }
 
 export function startServer() {
@@ -492,7 +500,8 @@ export function startServer() {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-AutoQuote-License, X-AutoQuote-Session',
+        'Access-Control-Allow-Headers':
+      'Content-Type, Authorization, X-API-Key, X-AutoQuote-License, X-AutoQuote-Session, X-AutoQuote-Device',
       });
       res.end();
       return;
@@ -560,9 +569,11 @@ export function startServer() {
     if (reqUrl.pathname === '/api/auth/verify' && (req.method === 'POST' || req.method === 'GET')) {
       const body = req.method === 'POST' ? await readJsonBody(req) : {};
       const key = String(body.key || extractLicenseHeader(req) || '').trim();
-      const check = verifyLicenseKey(key, { consumeSearch: false });
+      const deviceId = String(body.deviceId || extractDeviceHeader(req) || '').trim();
+      const deviceLabel = String(body.deviceLabel || '').trim();
+      const check = verifyLicenseKey(key, { consumeSearch: false, deviceId, deviceLabel });
       const actor = resolveRequestActor(req);
-      sendJson(res, check.valid ? 200 : 401, {
+      sendJson(res, check.valid ? 200 : check.code === 'DEVICE_LIMIT_REACHED' ? 403 : 401, {
         ...check,
         role: check.valid && check.tier === 'ADMIN' ? 'SUPERADMIN' : actor.userRow?.role || 'USER',
         user: sanitizeUser(actor.userRow),
@@ -693,6 +704,17 @@ export function startServer() {
         return;
       }
 
+      if (reqUrl.pathname === '/api/admin/licenses/reset-devices' && req.method === 'POST') {
+        if (!actor.isSuperAdmin) {
+          sendJson(res, 403, { error: 'Superadmin role required to reset bound devices.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const cleared = resetLicenseDevices(body.id);
+        sendJson(res, 200, { ok: true, cleared });
+        return;
+      }
+
       if (reqUrl.pathname === '/api/admin/users/update' && req.method === 'POST') {
         if (!actor.isSuperAdmin) {
           sendJson(res, 403, { error: 'Superadmin role required to modify users.' });
@@ -726,14 +748,17 @@ export function startServer() {
         consumeSearch: isCatalogLookup,
         consumeLiveSearch: isLiveTextSearch,
         endpoint: reqUrl.pathname,
+        deviceId: actor.deviceId,
       });
       if (!authCheck.valid) {
         const status =
-          authCheck.code === 'RATE_LIMITED' ||
-          authCheck.code === 'WEEKLY_QUOTA_REACHED' ||
-          authCheck.code === 'SEARCH_QUOTA_REACHED'
-            ? 429
-            : 401;
+          authCheck.code === 'DEVICE_LIMIT_REACHED'
+            ? 403
+            : authCheck.code === 'RATE_LIMITED' ||
+                authCheck.code === 'WEEKLY_QUOTA_REACHED' ||
+                authCheck.code === 'SEARCH_QUOTA_REACHED'
+              ? 429
+              : 401;
         sendJson(res, status, {
           error: authCheck.message,
           code: authCheck.code,

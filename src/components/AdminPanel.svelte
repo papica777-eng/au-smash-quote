@@ -3,6 +3,7 @@
   import {
     fetchAdminOverview,
     issueAdminLicense,
+    resetAdminLicenseDevices,
     updateAdminLicense,
     updateAdminUser,
   } from '../lib/apiClient';
@@ -150,6 +151,16 @@
       await refreshOverview();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Update failed.');
+    }
+  }
+
+  async function handleResetDevices(lic: AdminLicenseRow) {
+    try {
+      const r = await resetAdminLicenseDevices(lic.id);
+      onToast(`Reset ${r.cleared} bound PC(s) for ${lic.id}`);
+      await refreshOverview();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Device reset failed.');
     }
   }
 
@@ -397,6 +408,7 @@
                 <th>License ID &amp; Client</th>
                 <th>Tier</th>
                 <th>Weekly Usage / Limit</th>
+                <th>Bound PCs</th>
                 <th>Status &amp; Expiry</th>
                 <th>Partner Code</th>
                 <th>Actions</th>
@@ -448,6 +460,9 @@
                       {lic.weekly_used} / {lic.weekly_limit || '∞'}
                     {/if}
                   </td>
+                  <td class="mono">
+                    {lic.bound_devices ?? 0} / {lic.max_seats ? lic.max_seats : '∞'}
+                  </td>
                   <td>
                     {#if lic.revoked}
                       <span class="pill--crimson">Revoked</span>
@@ -482,6 +497,16 @@
                         >
                           +30d
                         </button>
+                        {#if (lic.bound_devices ?? 0) > 0}
+                          <button
+                            type="button"
+                            class="btn btn--sm"
+                            onclick={() => handleResetDevices(lic)}
+                            title="Unbind all PCs so client can move to a new computer"
+                          >
+                            Reset PCs
+                          </button>
+                        {/if}
                         <button
                           type="button"
                           class={lic.revoked ? 'btn btn--sm' : 'btn btn--sm btn--danger'}
