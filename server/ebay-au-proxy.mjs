@@ -21,7 +21,31 @@ import {
   searchLocalCatalog,
   upsertCatalogItems,
 } from './db.mjs';
-import { getMaxResultsCapForTier, verifyLicenseKey } from './license.mjs';
+import {
+  ensureSeedSuperadmin,
+  listAllUsers,
+  loginWithEmailPassword,
+  registerAccount,
+  resolveSessionUser,
+  sanitizeUser,
+  updateUserAdmin,
+} from './auth.mjs';
+import {
+  getMaxResultsCapForTier,
+  issueLicenseKey,
+  listLicenses,
+  updateLicenseAdmin,
+  verifyLicenseKey,
+} from './license.mjs';
+import { listPublicPaidPlans, SAAS_PLANS } from './plans.mjs';
+import {
+  createStripeCheckoutSession,
+  fulfillPaidCheckoutRecord,
+  isStripeConfigured,
+  listPaymentsAndCommissions,
+  verifyAndFulfillStripeSession,
+  verifyStripeWebhookSignature,
+} from './stripe.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -375,27 +399,30 @@ function sendJson(res, status, data) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-AutoQuote-License',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-AutoQuote-License, X-AutoQuote-Session',
   });
   res.end(JSON.stringify(data));
 }
 
-function readJsonBody(req) {
+function readRawBody(req, maxBytes = 65_536) {
   return new Promise((resolve) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 16_384) req.destroy();
+      if (raw.length > maxBytes) req.destroy();
     });
-    req.on('end', () => {
-      try {
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch {
-        resolve({});
-      }
-    });
-    req.on('error', () => resolve({}));
+    req.on('end', () => resolve(raw));
+    req.on('error', () => resolve(''));
   });
+}
+
+async function readJsonBody(req) {
+  const raw = await readRawBody(req, 32_768);
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
 }
 
 function serveStaticDist(reqUrl, res) {
@@ -433,13 +460,38 @@ function extractLicenseHeader(req) {
   return '';
 }
 
+function extractSessionHeader(req) {
+  const direct = req.headers['x-autoquote-session'];
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  const auth = req.headers['authorization'];
+  if (typeof auth === 'string' && auth.startsWith('Bearer aqses_')) {
+    return auth.slice(7).trim();
+  }
+  return '';
+}
+
+function resolveRequestActor(req) {
+  const sessionToken = extractSessionHeader(req);
+  const userRow = sessionToken ? resolveSessionUser(sessionToken) : null;
+  const rawLicense = extractLicenseHeader(req) || userRow?.license_key || '';
+  const licCheck = rawLicense ? verifyLicenseKey(rawLicense, { consumeSearch: false }) : null;
+
+  const isSuperAdmin =
+    userRow?.role === 'SUPERADMIN' || (licCheck?.valid && licCheck.tier === 'ADMIN');
+  const isReseller = !isSuperAdmin && userRow?.role === 'RESELLER';
+
+  return { userRow, rawLicense, licCheck, isSuperAdmin, isReseller };
+}
+
 export function startServer() {
+  ensureSeedSuperadmin();
+
   const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-AutoQuote-License',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-AutoQuote-License, X-AutoQuote-Session',
       });
       res.end();
       return;
@@ -447,7 +499,7 @@ export function startServer() {
 
     const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
 
-    // Public endpoints: /api/health and /api/auth/verify
+    // Public endpoints: /api/health, /api/plans, /api/auth/*, /api/billing/*
     if (reqUrl.pathname === '/api/health') {
       try {
         await getAccessToken();
@@ -457,6 +509,7 @@ export function startServer() {
           marketplace: 'EBAY_AU',
           env: EBAY_ENV,
           appIdConfigured: Boolean(APP_ID),
+          stripeConfigured: isStripeConfigured(),
           masterDb: getMasterStats(),
         });
       } catch (err) {
@@ -465,17 +518,203 @@ export function startServer() {
       return;
     }
 
+    if (reqUrl.pathname === '/api/plans') {
+      sendJson(res, 200, {
+        stripeEnabled: isStripeConfigured(),
+        plans: listPublicPaidPlans(),
+        allTiers: SAAS_PLANS,
+      });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/auth/register' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const resObj = registerAccount(body);
+      sendJson(res, resObj.ok ? 201 : 400, resObj);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/auth/login' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const resObj = loginWithEmailPassword(body);
+      sendJson(res, resObj.ok ? 200 : 401, resObj);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/auth/me') {
+      const actor = resolveRequestActor(req);
+      if (!actor.userRow && !actor.licCheck?.valid) {
+        sendJson(res, 401, { valid: false, error: 'Not authenticated' });
+        return;
+      }
+      sendJson(res, 200, {
+        valid: Boolean(actor.licCheck?.valid),
+        user: sanitizeUser(actor.userRow),
+        license: actor.licCheck,
+        role: actor.isSuperAdmin ? 'SUPERADMIN' : actor.isReseller ? 'RESELLER' : actor.userRow?.role || 'USER',
+      });
+      return;
+    }
+
     if (reqUrl.pathname === '/api/auth/verify' && (req.method === 'POST' || req.method === 'GET')) {
       const body = req.method === 'POST' ? await readJsonBody(req) : {};
       const key = String(body.key || extractLicenseHeader(req) || '').trim();
-      const check = verifyLicenseKey(key, { consumeLiveSearch: false });
-      sendJson(res, check.valid ? 200 : 401, check);
+      const check = verifyLicenseKey(key, { consumeSearch: false });
+      const actor = resolveRequestActor(req);
+      sendJson(res, check.valid ? 200 : 401, {
+        ...check,
+        role: check.valid && check.tier === 'ADMIN' ? 'SUPERADMIN' : actor.userRow?.role || 'USER',
+        user: sanitizeUser(actor.userRow),
+      });
+      return;
+    }
+
+    // Stripe Checkout AUD & Fulfillment
+    if (reqUrl.pathname === '/api/billing/checkout' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const actor = resolveRequestActor(req);
+        const hostOrigin =
+          req.headers.origin && /^https?:\/\//i.test(req.headers.origin)
+            ? req.headers.origin
+            : 'https://autoquote.digitalworldau.com';
+        const result = await createStripeCheckoutSession({
+          tier: body.tier,
+          email: body.email || actor.userRow?.email || '',
+          userId: actor.userRow?.id || '',
+          clientName: body.clientName || actor.userRow?.company_name || actor.userRow?.full_name || '',
+          resellerCode: body.resellerCode || actor.userRow?.reseller_code || '',
+          originUrl: hostOrigin,
+        });
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : 'Checkout creation failed' });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/billing/verify-session' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await verifyAndFulfillStripeSession(body.sessionId);
+        sendJson(res, result.paid ? 200 : 402, result);
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : 'Session verification failed' });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/billing/webhook' && req.method === 'POST') {
+      const rawBody = await readRawBody(req, 131_072);
+      const sig = req.headers['stripe-signature'];
+      if (!verifyStripeWebhookSignature(rawBody, sig)) {
+        sendJson(res, 400, { error: 'Invalid Stripe webhook signature' });
+        return;
+      }
+      try {
+        const event = JSON.parse(rawBody);
+        if (event.type === 'checkout.session.completed' && event.data?.object) {
+          fulfillPaidCheckoutRecord(event.data.object);
+        }
+        sendJson(res, 200, { received: true });
+      } catch {
+        sendJson(res, 400, { error: 'Invalid webhook payload' });
+      }
+      return;
+    }
+
+    // RBAC Manager / Superadmin & Reseller Console endpoints
+    if (reqUrl.pathname.startsWith('/api/admin/')) {
+      const actor = resolveRequestActor(req);
+      if (!actor.isSuperAdmin && !actor.isReseller) {
+        sendJson(res, 403, { error: 'Manager or Authorised Partner privileges required.' });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/admin/overview' && req.method === 'GET') {
+        const resellerScope = actor.isSuperAdmin ? '' : actor.userRow?.own_reseller_code || '__NONE__';
+        const licenses = listLicenses(resellerScope);
+        const billing = listPaymentsAndCommissions(resellerScope);
+        const users = actor.isSuperAdmin
+          ? listAllUsers()
+          : listAllUsers().filter(
+              (u) => resellerScope && u.resellerCode.toUpperCase() === resellerScope.toUpperCase()
+            );
+
+        sendJson(res, 200, {
+          role: actor.isSuperAdmin ? 'SUPERADMIN' : 'RESELLER',
+          ownResellerCode: actor.userRow?.own_reseller_code || (actor.isSuperAdmin ? 'DIGITALWORLD-AU' : ''),
+          masterDb: getMasterStats(),
+          plans: SAAS_PLANS,
+          users,
+          licenses,
+          payments: billing.payments,
+          revenueAudCents: billing.totalPaidAudCents,
+          resellerCommissionAudCents: billing.totalCommissionAudCents,
+          commissionRate: billing.commissionRate,
+        });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/admin/licenses/issue' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const requestedTier = String(body.tier || 'TRIAL').toUpperCase();
+        if (!actor.isSuperAdmin && requestedTier !== 'TRIAL') {
+          sendJson(res, 403, { error: 'Authorised Partners can only issue 2-hour TRIAL preview keys.' });
+          return;
+        }
+        const issued = issueLicenseKey({
+          client: body.client || 'Melbourne Assessor Client',
+          tier: actor.isSuperAdmin ? requestedTier : 'TRIAL',
+          hours: actor.isSuperAdmin ? body.hours : 2,
+          weeklyLimit: actor.isSuperAdmin ? body.weeklyLimit : 25,
+          activateOnFirstLogin: body.activateOnFirstLogin !== false,
+          resellerCode: actor.isSuperAdmin
+            ? body.resellerCode || ''
+            : actor.userRow?.own_reseller_code || '',
+        });
+        sendJson(res, 201, issued);
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/admin/licenses/update' && req.method === 'POST') {
+        if (!actor.isSuperAdmin) {
+          sendJson(res, 403, { error: 'Superadmin role required to modify licenses.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const updated = updateLicenseAdmin(body.id, body);
+        if (!updated) {
+          sendJson(res, 404, { error: 'License ID not found.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, license: updated });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/admin/users/update' && req.method === 'POST') {
+        if (!actor.isSuperAdmin) {
+          sendJson(res, 403, { error: 'Superadmin role required to modify users.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const updated = updateUserAdmin(body.userId, body);
+        if (!updated) {
+          sendJson(res, 404, { error: 'User not found.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, user: updated });
+        return;
+      }
+
+      sendJson(res, 404, { error: 'Unknown admin endpoint' });
       return;
     }
 
     // All remaining /api/* endpoints require a valid, non-expired, non-revoked license key
     if (reqUrl.pathname.startsWith('/api/')) {
-      const key = extractLicenseHeader(req);
+      const actor = resolveRequestActor(req);
+      const key = actor.rawLicense;
       const isCatalogLookup =
         reqUrl.pathname === '/api/parts/search' || reqUrl.pathname === '/api/catalog/search';
       const isLiveTextSearch =

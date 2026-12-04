@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getMasterDb } from './db.mjs';
+import { getPlanSpec } from './plans.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -10,8 +11,6 @@ const ENV_PATH = path.join(ROOT, '.env');
 
 const SEVEN_DAYS_SEC = 7 * 86400;
 const ONE_MIN_SEC = 60;
-const TRIAL_BURST_PER_MIN = 10;
-const PRO_BURST_PER_MIN = 30;
 
 function ensureSigningSecret() {
   if (process.env.LICENSE_SIGNING_SECRET && process.env.LICENSE_SIGNING_SECRET.length >= 32) {
@@ -64,16 +63,23 @@ export function issueLicenseKey({
   id,
   client = 'Melbourne Assessor Preview',
   tier = 'TRIAL',
-  hours = 2,
-  weeklyLimit = 25,
-  maxLiveSearches = 25,
+  hours,
+  weeklyLimit,
+  maxLiveSearches,
   activateOnFirstLogin = true,
   activationWindowDays = 7,
+  resellerCode = '',
+  userId = '',
 }) {
   const nowSec = Math.floor(Date.now() / 1000);
-  const tierUp = String(tier).toUpperCase();
-  const durSec = Math.max(60, Math.round(Number(hours) * 3600));
-  const useFirstLogin = Boolean(activateOnFirstLogin) && tierUp !== 'ADMIN';
+  const plan = getPlanSpec(tier);
+  const tierUp = plan.tier;
+  const resolvedHours = hours !== undefined && hours !== null ? Number(hours) : plan.durationHours;
+  const resolvedWeekly =
+    weeklyLimit !== undefined && weeklyLimit !== null ? Number(weeklyLimit) : plan.weeklyLimit;
+
+  const durSec = Math.max(60, Math.round(resolvedHours * 3600));
+  const useFirstLogin = Boolean(activateOnFirstLogin) && tierUp === 'TRIAL';
   const expSec = useFirstLogin
     ? nowSec + Math.max(1, Number(activationWindowDays) || 7) * 86400
     : nowSec + durSec;
@@ -82,8 +88,12 @@ export function issueLicenseKey({
     id ||
     `${tierUp}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-  const safeWeekly = tierUp === 'ADMIN' ? 0 : Math.max(0, Math.trunc(Number(weeklyLimit) || 0));
-  const safeLive = tierUp === 'ADMIN' ? 0 : Math.max(0, Math.trunc(Number(maxLiveSearches) || safeWeekly));
+  const safeWeekly = tierUp === 'ADMIN' ? 0 : Math.max(0, Math.trunc(resolvedWeekly || 0));
+  const safeLive =
+    tierUp === 'ADMIN'
+      ? 0
+      : Math.max(0, Math.trunc(Number(maxLiveSearches !== undefined ? maxLiveSearches : safeWeekly * 4) || 0));
+  const cleanReseller = String(resellerCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 
   const payload = {
     id: cleanId,
@@ -94,6 +104,7 @@ export function issueLicenseKey({
     dur: useFirstLogin ? durSec : 0,
     wkl: safeWeekly,
     max: safeLive,
+    rsl: cleanReseller || undefined,
   };
 
   const payloadB64 = toBase64Url(JSON.stringify(payload));
@@ -104,9 +115,9 @@ export function issueLicenseKey({
   db.prepare(`
     INSERT INTO licenses (
       id, client, tier, issued_at, expires_at, duration_seconds, activated_at,
-      max_live_searches, used_live_searches, weekly_limit, revoked, last_seen_at
+      max_live_searches, used_live_searches, weekly_limit, reseller_code, user_id, license_key, revoked, last_seen_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, ?, 0, '')
+    VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, ?, ?, ?, ?, 0, '')
     ON CONFLICT(id) DO UPDATE SET
       client = excluded.client,
       tier = excluded.tier,
@@ -116,6 +127,9 @@ export function issueLicenseKey({
       max_live_searches = excluded.max_live_searches,
       used_live_searches = 0,
       weekly_limit = excluded.weekly_limit,
+      reseller_code = excluded.reseller_code,
+      user_id = CASE WHEN excluded.user_id != '' THEN excluded.user_id ELSE licenses.user_id END,
+      license_key = excluded.license_key,
       revoked = 0
   `).run(
     payload.id,
@@ -125,7 +139,10 @@ export function issueLicenseKey({
     new Date(expSec * 1000).toISOString(),
     payload.dur,
     payload.max,
-    payload.wkl
+    payload.wkl,
+    cleanReseller,
+    String(userId || ''),
+    key
   );
 
   return {
@@ -133,21 +150,19 @@ export function issueLicenseKey({
     id: payload.id,
     client: payload.client,
     tier: payload.tier,
-    hours: Number(hours),
+    hours: resolvedHours,
     activateOnFirstLogin: useFirstLogin,
     durationSeconds: payload.dur,
     issuedAt: new Date(nowSec * 1000).toISOString(),
     expiresAt: new Date(expSec * 1000).toISOString(),
     weeklyLimit: payload.wkl,
     maxLiveSearches: payload.max,
+    resellerCode: cleanReseller,
   };
 }
 
 export function getMaxResultsCapForTier(tier) {
-  const up = String(tier || 'TRIAL').toUpperCase();
-  if (up === 'ADMIN') return 60;
-  if (up === 'PRO') return 35;
-  return 12; // Anti-dump cap for TRIAL previews
+  return getPlanSpec(tier).maxResultsPerQuery;
 }
 
 export function verifyLicenseKey(
@@ -186,18 +201,6 @@ export function verifyLicenseKey(
   const nowSec = Math.floor(nowMs / 1000);
   const nowIso = new Date(nowMs).toISOString();
 
-  if (nowSec >= Number(payload.exp || 0)) {
-    return {
-      valid: false,
-      code: 'LICENSE_EXPIRED',
-      message: 'This preview license has expired. Contact DigitalWorld AU to activate your full license.',
-      id: payload.id,
-      client: payload.client,
-      tier: payload.tier,
-      expiresAt: new Date(payload.exp * 1000).toISOString(),
-    };
-  }
-
   const db = getMasterDb();
   const row = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(payload.id);
 
@@ -211,8 +214,8 @@ export function verifyLicenseKey(
   }
 
   const tierUp = String(row?.tier || payload.tier || 'TRIAL').toUpperCase();
-  const durSec = Number(row?.duration_seconds || payload.dur || 0);
-  let effectiveExpMs = Number(payload.exp) * 1000;
+  const durSec = row ? Number(row.duration_seconds || 0) : Number(payload.dur || 0);
+  let effectiveExpMs = Number(payload.exp || 0) * 1000;
   let activatedAt = row?.activated_at || '';
 
   if (durSec > 0) {
@@ -224,7 +227,10 @@ export function verifyLicenseKey(
       effectiveExpMs = Math.min(effectiveExpMs, actMs + durSec * 1000);
     }
   } else if (row?.expires_at) {
-    effectiveExpMs = Math.min(effectiveExpMs, Date.parse(row.expires_at));
+    const dbExpMs = Date.parse(row.expires_at);
+    if (!Number.isNaN(dbExpMs)) {
+      effectiveExpMs = dbExpMs;
+    }
   }
 
   const remainingSeconds = Math.max(0, Math.floor((effectiveExpMs - nowMs) / 1000));
@@ -232,7 +238,10 @@ export function verifyLicenseKey(
     return {
       valid: false,
       code: 'LICENSE_EXPIRED',
-      message: 'Your 2-hour preview session has ended. Contact DigitalWorld AU to activate your workshop license.',
+      message:
+        tierUp === 'TRIAL'
+          ? 'Your 2-hour preview session has ended. Upgrade to a monthly plan or contact DigitalWorld AU.'
+          : 'This license has expired. Renew your plan in Billing or contact DigitalWorld AU.',
       id: payload.id,
       client: payload.client,
       tier: tierUp,
@@ -264,7 +273,7 @@ export function verifyLicenseKey(
 
   const shouldCountSearch = Boolean(consumeSearch || consumeLiveSearch);
   if (shouldCountSearch && tierUp !== 'ADMIN') {
-    const burstCap = tierUp === 'PRO' ? PRO_BURST_PER_MIN : TRIAL_BURST_PER_MIN;
+    const burstCap = getPlanSpec(tierUp).burstPerMinute;
     if (recentMinuteCount >= burstCap) {
       return {
         valid: false,
@@ -380,10 +389,47 @@ export function revokeLicenseById(id) {
   return info.changes > 0;
 }
 
-export function listLicenses() {
+export function updateLicenseAdmin(id, { tier, weeklyLimit, revoked, extendHours, resellerCode }) {
+  const db = getMasterDb();
+  const existing = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(String(id).trim());
+  if (!existing) return null;
+
+  const nextTier = tier ? getPlanSpec(tier).tier : existing.tier;
+  const nextWeekly =
+    weeklyLimit !== undefined && weeklyLimit !== null
+      ? Math.max(0, Math.trunc(Number(weeklyLimit)))
+      : existing.weekly_limit;
+  const nextRevoked = revoked !== undefined ? (revoked ? 1 : 0) : existing.revoked;
+  const nextReseller =
+    resellerCode !== undefined
+      ? String(resellerCode).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+      : existing.reseller_code;
+
+  let nextExp = existing.expires_at;
+  let nextDur = existing.duration_seconds;
+  if (extendHours && Number(extendHours) > 0) {
+    const baseMs = Math.max(Date.now(), Date.parse(existing.expires_at) || Date.now());
+    nextExp = new Date(baseMs + Number(extendHours) * 3600 * 1000).toISOString();
+    nextDur = 0; // Explicit extension switches off the fixed first-login countdown cap
+  }
+
+  db.prepare(`
+    UPDATE licenses
+    SET tier = ?, weekly_limit = ?, revoked = ?, expires_at = ?, duration_seconds = ?, reseller_code = ?
+    WHERE id = ?
+  `).run(nextTier, nextWeekly, nextRevoked, nextExp, nextDur, nextReseller, existing.id);
+
+  return db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(existing.id);
+}
+
+export function listLicenses(filterResellerCode = '') {
   const db = getMasterDb();
   const nowSec = Math.floor(Date.now() / 1000);
-  const rows = db.prepare(`SELECT * FROM licenses ORDER BY issued_at DESC`).all();
+  const rows = filterResellerCode
+    ? db
+        .prepare(`SELECT * FROM licenses WHERE upper(reseller_code) = upper(?) ORDER BY issued_at DESC`)
+        .all(filterResellerCode)
+    : db.prepare(`SELECT * FROM licenses ORDER BY issued_at DESC`).all();
   return rows.map((r) => {
     const weeklyUsed = db
       .prepare(

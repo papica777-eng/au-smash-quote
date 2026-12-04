@@ -74,8 +74,17 @@ async function main() {
   }
 
   let sdl = fs.readFileSync(SDL_TEMPLATE_PATH, 'utf8');
-  for (const k of ['EBAY_PRD_APP_ID', 'EBAY_PRD_CERT_ID', 'LICENSE_SIGNING_SECRET', 'CF_TUNNEL_TOKEN']) {
-    sdl = sdl.replaceAll(`\${${k}}`, process.env[k]);
+  for (const k of [
+    'EBAY_PRD_APP_ID',
+    'EBAY_PRD_CERT_ID',
+    'LICENSE_SIGNING_SECRET',
+    'CF_TUNNEL_TOKEN',
+    'STRIPE_SECRET_KEY',
+    'STRIPE_WEBHOOK_SECRET',
+    'ADMIN_EMAIL',
+    'ADMIN_PASSWORD',
+  ]) {
+    sdl = sdl.replaceAll(`\${${k}}`, process.env[k] || '');
   }
 
   console.log('[Akash Deploy] Submitting AutoQuote AU SDL to Akash Console API...');

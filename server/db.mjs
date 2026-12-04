@@ -79,6 +79,9 @@ export function getMasterDb() {
       max_live_searches INTEGER NOT NULL DEFAULT 150,
       used_live_searches INTEGER NOT NULL DEFAULT 0,
       weekly_limit INTEGER NOT NULL DEFAULT 25,
+      reseller_code TEXT NOT NULL DEFAULT '',
+      user_id TEXT NOT NULL DEFAULT '',
+      license_key TEXT NOT NULL DEFAULT '',
       revoked INTEGER NOT NULL DEFAULT 0,
       last_seen_at TEXT NOT NULL DEFAULT ''
     );
@@ -92,11 +95,55 @@ export function getMasterDb() {
 
     CREATE INDEX IF NOT EXISTS idx_search_log_lic_ts
       ON license_search_log(license_id, created_at_sec);
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      full_name TEXT NOT NULL,
+      company_name TEXT NOT NULL DEFAULT '',
+      abn TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'USER',
+      reseller_code TEXT NOT NULL DEFAULT '',
+      own_reseller_code TEXT NOT NULL DEFAULT '',
+      license_id TEXT NOT NULL DEFAULT '',
+      license_key TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      last_login_at TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      plan_tier TEXT NOT NULL,
+      amount_aud_cents INTEGER NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      status TEXT NOT NULL DEFAULT 'pending',
+      stripe_session_id TEXT NOT NULL DEFAULT '',
+      issued_license_id TEXT NOT NULL DEFAULT '',
+      issued_license_key TEXT NOT NULL DEFAULT '',
+      reseller_code TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      paid_at TEXT NOT NULL DEFAULT ''
+    );
   `);
   // Safe additive migration for existing SQLite files
   try { db.exec(`ALTER TABLE licenses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
   try { db.exec(`ALTER TABLE licenses ADD COLUMN activated_at TEXT NOT NULL DEFAULT ''`); } catch { /* already exists */ }
   try { db.exec(`ALTER TABLE licenses ADD COLUMN weekly_limit INTEGER NOT NULL DEFAULT 25`); } catch { /* already exists */ }
+  try { db.exec(`ALTER TABLE licenses ADD COLUMN reseller_code TEXT NOT NULL DEFAULT ''`); } catch { /* already exists */ }
+  try { db.exec(`ALTER TABLE licenses ADD COLUMN user_id TEXT NOT NULL DEFAULT ''`); } catch { /* already exists */ }
+  try { db.exec(`ALTER TABLE licenses ADD COLUMN license_key TEXT NOT NULL DEFAULT ''`); } catch { /* already exists */ }
   singletonDb = db;
   return db;
 }

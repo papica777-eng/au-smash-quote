@@ -1,4 +1,23 @@
 const LICENSE_STORAGE_KEY = 'au_smash_quote_license_key_v1';
+const SESSION_STORAGE_KEY = 'au_smash_quote_session_v1';
+
+export type UserRole = 'USER' | 'RESELLER' | 'SUPERADMIN';
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  fullName: string;
+  companyName: string;
+  abn: string;
+  phone: string;
+  role: UserRole;
+  resellerCode: string;
+  ownResellerCode: string;
+  licenseId: string;
+  status: 'active' | 'suspended';
+  createdAt: string;
+  lastLoginAt: string;
+}
 
 export interface LicenseSession {
   valid: boolean;
@@ -8,6 +27,7 @@ export interface LicenseSession {
   client?: string;
   tier?: string;
   issuedAt?: string;
+  activatedAt?: string;
   expiresAt?: string;
   remainingSeconds?: number;
   weeklyLimit?: number;
@@ -16,6 +36,112 @@ export interface LicenseSession {
   maxResultsPerQuery?: number;
   usedLiveSearches?: number;
   maxLiveSearches?: number;
+  role?: UserRole;
+  user?: UserAccount | null;
+}
+
+export interface SaasPlan {
+  tier: string;
+  label: string;
+  priceAudCents: number;
+  durationHours: number;
+  weeklyLimit: number;
+  maxResultsPerQuery: number;
+  burstPerMinute: number;
+  maxSeats: number;
+  features: string[];
+}
+
+export interface AuthActionResult {
+  ok: boolean;
+  error?: string;
+  user?: UserAccount;
+  sessionToken?: string;
+  licenseKey?: string;
+  license?: LicenseSession;
+}
+
+export interface AuthMeResult {
+  valid: boolean;
+  error?: string;
+  user: UserAccount | null;
+  license: LicenseSession | null;
+  role: UserRole;
+}
+
+export interface AdminUserRow extends UserAccount {
+  licenseTier: string;
+  licenseExpiresAt: string;
+  licenseWeeklyLimit: number;
+  licenseRevoked: boolean;
+}
+
+export interface AdminLicenseRow {
+  id: string;
+  client: string;
+  tier: string;
+  issued_at: string;
+  expires_at: string;
+  duration_seconds: number;
+  activated_at: string;
+  max_live_searches: number;
+  used_live_searches: number;
+  weekly_limit: number;
+  weekly_used: number;
+  reseller_code: string;
+  user_id: string;
+  license_key: string;
+  revoked: number;
+  last_seen_at: string;
+}
+
+export interface AdminPaymentRow {
+  id: string;
+  user_id: string;
+  email: string;
+  plan_tier: string;
+  amount_aud_cents: number;
+  currency: string;
+  status: string;
+  stripe_session_id: string;
+  issued_license_id: string;
+  issued_license_key: string;
+  reseller_code: string;
+  created_at: string;
+  paid_at: string;
+}
+
+export interface AdminOverviewData {
+  role: 'SUPERADMIN' | 'RESELLER';
+  ownResellerCode: string;
+  masterDb: {
+    makesCount: number;
+    modelsCount: number;
+    partsCount: number;
+    lastUpdated?: string;
+  };
+  plans: Record<string, SaasPlan>;
+  users: AdminUserRow[];
+  licenses: AdminLicenseRow[];
+  payments: AdminPaymentRow[];
+  revenueAudCents: number;
+  resellerCommissionAudCents: number;
+  commissionRate: number;
+}
+
+export interface IssuedLicenseResponse {
+  key: string;
+  id: string;
+  client: string;
+  tier: string;
+  hours: number;
+  activateOnFirstLogin: boolean;
+  durationSeconds: number;
+  issuedAt: string;
+  expiresAt: string;
+  weeklyLimit: number;
+  maxLiveSearches: number;
+  resellerCode: string;
 }
 
 /**
@@ -64,11 +190,47 @@ export function clearStoredLicenseKey(): void {
   }
 }
 
+export function getStoredSessionToken(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(SESSION_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredSessionToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, token.trim());
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearStoredSessionToken(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearAllAuthStorage(): void {
+  clearStoredLicenseKey();
+  clearStoredSessionToken();
+}
+
 export function apiFetch(apiPath: string, init: RequestInit = {}): Promise<Response> {
   const key = getStoredLicenseKey();
+  const session = getStoredSessionToken();
   const headers = new Headers(init.headers || {});
   if (key) {
     headers.set('X-AutoQuote-License', key);
+  }
+  if (session) {
+    headers.set('X-AutoQuote-Session', session);
   }
   return fetch(buildApiUrl(apiPath), { ...init, headers });
 }
@@ -79,16 +241,19 @@ export async function verifyLicenseWithServer(key: string): Promise<LicenseSessi
     return { valid: false, code: 'EMPTY', message: 'Please enter your AutoQuote AU license key.' };
   }
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-AutoQuote-License': cleaned,
+    };
+    const sess = getStoredSessionToken();
+    if (sess) headers['X-AutoQuote-Session'] = sess;
+
     const res = await fetch(buildApiUrl('/api/auth/verify'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-AutoQuote-License': cleaned,
-      },
+      headers,
       body: JSON.stringify({ key: cleaned }),
     });
-    const data = (await res.json()) as LicenseSession;
-    return data;
+    return (await res.json()) as LicenseSession;
   } catch {
     return {
       valid: false,
@@ -96,6 +261,192 @@ export async function verifyLicenseWithServer(key: string): Promise<LicenseSessi
       message: 'Cannot reach the AutoQuote AU licensing server. Please try again in a moment.',
     };
   }
+}
+
+export async function fetchAuthMe(): Promise<AuthMeResult> {
+  try {
+    const res = await apiFetch('/api/auth/me');
+    const data = (await res.json()) as AuthMeResult;
+    if (!res.ok) {
+      return { valid: false, error: data.error || 'Not authenticated', user: null, license: null, role: 'USER' };
+    }
+    return data;
+  } catch {
+    return { valid: false, error: 'Server unreachable', user: null, license: null, role: 'USER' };
+  }
+}
+
+export async function registerAccountWithServer(payload: {
+  email: string;
+  password: string;
+  fullName: string;
+  companyName?: string;
+  abn?: string;
+  phone?: string;
+  resellerCode?: string;
+}): Promise<AuthActionResult> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/register'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return (await res.json()) as AuthActionResult;
+  } catch {
+    return { ok: false, error: 'Cannot reach AutoQuote AU server. Please try again.' };
+  }
+}
+
+export async function loginAccountWithServer(email: string, password: string): Promise<AuthActionResult> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    return (await res.json()) as AuthActionResult;
+  } catch {
+    return { ok: false, error: 'Cannot reach AutoQuote AU server. Please try again.' };
+  }
+}
+
+export async function fetchSaasPlans(): Promise<{
+  stripeEnabled: boolean;
+  plans: SaasPlan[];
+  allTiers: Record<string, SaasPlan>;
+}> {
+  const res = await fetch(buildApiUrl('/api/plans'));
+  if (!res.ok) throw new Error('Failed to load subscription plans');
+  return (await res.json()) as {
+    stripeEnabled: boolean;
+    plans: SaasPlan[];
+    allTiers: Record<string, SaasPlan>;
+  };
+}
+
+export async function createStripeCheckout(payload: {
+  tier: string;
+  email?: string;
+  clientName?: string;
+  resellerCode?: string;
+}): Promise<{ checkoutUrl: string; sessionId: string; paymentId: string; amountAudCents: number; tier: string }> {
+  const res = await apiFetch('/api/billing/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as {
+    checkoutUrl?: string;
+    sessionId?: string;
+    paymentId?: string;
+    amountAudCents?: number;
+    tier?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.checkoutUrl) {
+    throw new Error(data.error || 'Could not start Stripe checkout.');
+  }
+  return {
+    checkoutUrl: data.checkoutUrl,
+    sessionId: data.sessionId || '',
+    paymentId: data.paymentId || '',
+    amountAudCents: data.amountAudCents || 0,
+    tier: data.tier || payload.tier,
+  };
+}
+
+export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
+  paid: boolean;
+  alreadyFulfilled?: boolean;
+  tier?: string;
+  licenseId?: string;
+  licenseKey?: string;
+  expiresAt?: string;
+  weeklyLimit?: number;
+  error?: string;
+}> {
+  const res = await apiFetch('/api/billing/verify-session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId }),
+  });
+  return (await res.json()) as {
+    paid: boolean;
+    alreadyFulfilled?: boolean;
+    tier?: string;
+    licenseId?: string;
+    licenseKey?: string;
+    expiresAt?: string;
+    weeklyLimit?: number;
+    error?: string;
+  };
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewData> {
+  const res = await apiFetch('/api/admin/overview');
+  const data = (await res.json()) as AdminOverviewData & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Access denied.');
+  }
+  return data;
+}
+
+export async function issueAdminLicense(payload: {
+  client: string;
+  tier: string;
+  hours?: number;
+  weeklyLimit?: number;
+  activateOnFirstLogin?: boolean;
+  resellerCode?: string;
+}): Promise<IssuedLicenseResponse> {
+  const res = await apiFetch('/api/admin/licenses/issue', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as IssuedLicenseResponse & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to issue license key.');
+  }
+  return data;
+}
+
+export async function updateAdminLicense(payload: {
+  id: string;
+  tier?: string;
+  weeklyLimit?: number;
+  revoked?: boolean;
+  extendHours?: number;
+  resellerCode?: string;
+}): Promise<{ ok: boolean; license?: AdminLicenseRow; error?: string }> {
+  const res = await apiFetch('/api/admin/licenses/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as { ok: boolean; license?: AdminLicenseRow; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to update license.');
+  }
+  return data;
+}
+
+export async function updateAdminUser(payload: {
+  userId: string;
+  role?: UserRole;
+  status?: 'active' | 'suspended';
+  ownResellerCode?: string;
+}): Promise<{ ok: boolean; user?: UserAccount; error?: string }> {
+  const res = await apiFetch('/api/admin/users/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as { ok: boolean; user?: UserAccount; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to update user.');
+  }
+  return data;
 }
 
 export function formatRemainingCountdown(totalSeconds: number): string {

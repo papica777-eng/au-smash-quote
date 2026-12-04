@@ -1,0 +1,233 @@
+import crypto from 'node:crypto';
+import { getMasterDb } from './db.mjs';
+import { assignLicenseToUser } from './auth.mjs';
+import { issueLicenseKey } from './license.mjs';
+import { getPlanSpec, RESELLER_COMMISSION_RATE } from './plans.mjs';
+
+const STRIPE_API = 'https://api.stripe.com/v1';
+
+function getStripeSecret() {
+  return (process.env.STRIPE_SECRET_KEY || '').trim();
+}
+
+export function isStripeConfigured() {
+  return Boolean(getStripeSecret().startsWith('sk_'));
+}
+
+async function stripeRequest(endpoint, { method = 'GET', formParams } = {}) {
+  const secret = getStripeSecret();
+  if (!secret) throw new Error('Stripe is not configured on this server.');
+
+  const headers = {
+    Authorization: `Bearer ${secret}`,
+    Accept: 'application/json',
+  };
+  let body;
+  if (formParams) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    body = new URLSearchParams(formParams).toString();
+  }
+
+  const resp = await fetch(`${STRIPE_API}${endpoint}`, { method, headers, body });
+  const data = await resp.json();
+  if (!resp.ok) {
+    throw new Error(data?.error?.message || `Stripe HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function createStripeCheckoutSession({
+  tier,
+  email,
+  userId = '',
+  clientName = '',
+  resellerCode = '',
+  originUrl = 'https://autoquote.digitalworldau.com',
+}) {
+  const plan = getPlanSpec(tier);
+  if (!plan || plan.priceAudCents <= 0) {
+    throw new Error('Select a paid plan: STARTER, PRO, or TEAM.');
+  }
+
+  const cleanOrigin = originUrl.replace(/\/+$/, '');
+  const paymentId = `PAY-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+
+  const formParams = {
+    mode: 'payment',
+    'line_items[0][quantity]': '1',
+    'line_items[0][price_data][currency]': 'aud',
+    'line_items[0][price_data][unit_amount]': String(plan.priceAudCents),
+    'line_items[0][price_data][product_data][name]': `AutoQuote AU — ${plan.label} (30-Day License)`,
+    'line_items[0][price_data][product_data][description]': `${plan.weeklyLimit} Australian parts lookups/week · 163 AU makes · 7,348+ crash parts · Live eBay AU API`,
+    success_url: `${cleanOrigin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${cleanOrigin}/?checkout=cancelled`,
+    'metadata[payment_id]': paymentId,
+    'metadata[plan_tier]': plan.tier,
+    'metadata[user_id]': userId,
+    'metadata[client_name]': clientName || email || 'AutoQuote AU Client',
+    'metadata[reseller_code]': resellerCode,
+  };
+
+  if (email) {
+    formParams.customer_email = email;
+  }
+
+  const session = await stripeRequest('/checkout/sessions', { method: 'POST', formParams });
+
+  const db = getMasterDb();
+  db.prepare(`
+    INSERT INTO payments (
+      id, user_id, email, plan_tier, amount_aud_cents, currency, status,
+      stripe_session_id, reseller_code, created_at
+    ) VALUES (?, ?, ?, ?, ?, 'AUD', 'pending', ?, ?, ?)
+  `).run(
+    paymentId,
+    userId,
+    email || '',
+    plan.tier,
+    plan.priceAudCents,
+    session.id,
+    resellerCode || '',
+    new Date().toISOString()
+  );
+
+  return {
+    paymentId,
+    sessionId: session.id,
+    checkoutUrl: session.url,
+    amountAudCents: plan.priceAudCents,
+    tier: plan.tier,
+  };
+}
+
+export function fulfillPaidCheckoutRecord(stripeSession) {
+  const db = getMasterDb();
+  const sessionId = String(stripeSession.id || '');
+  const meta = stripeSession.metadata || {};
+  const existing = db.prepare(`SELECT * FROM payments WHERE stripe_session_id = ?`).get(sessionId);
+
+  if (existing && existing.status === 'paid' && existing.issued_license_key) {
+    return {
+      alreadyFulfilled: true,
+      tier: existing.plan_tier,
+      licenseId: existing.issued_license_id,
+      licenseKey: existing.issued_license_key,
+    };
+  }
+
+  const tier = String(meta.plan_tier || existing?.plan_tier || 'STARTER').toUpperCase();
+  const plan = getPlanSpec(tier);
+  const userId = String(meta.user_id || existing?.user_id || '');
+  const email = String(stripeSession.customer_details?.email || stripeSession.customer_email || existing?.email || '');
+  const clientName = String(meta.client_name || email || 'AutoQuote AU Licensed Client');
+  const resellerCode = String(meta.reseller_code || existing?.reseller_code || '');
+
+  const issued = issueLicenseKey({
+    client: clientName,
+    tier: plan.tier,
+    hours: plan.durationHours,
+    weeklyLimit: plan.weeklyLimit,
+    maxLiveSearches: plan.weeklyLimit * 5,
+    activateOnFirstLogin: false,
+    resellerCode,
+    userId,
+  });
+
+  if (userId) {
+    assignLicenseToUser(userId, issued);
+  }
+
+  const now = new Date().toISOString();
+  if (existing) {
+    db.prepare(`
+      UPDATE payments
+      SET status = 'paid', email = ?, issued_license_id = ?, issued_license_key = ?, paid_at = ?
+      WHERE stripe_session_id = ?
+    `).run(email, issued.id, issued.key, now, sessionId);
+  } else {
+    db.prepare(`
+      INSERT INTO payments (
+        id, user_id, email, plan_tier, amount_aud_cents, currency, status,
+        stripe_session_id, issued_license_id, issued_license_key, reseller_code, created_at, paid_at
+      ) VALUES (?, ?, ?, ?, ?, 'AUD', 'paid', ?, ?, ?, ?, ?, ?)
+    `).run(
+      `PAY-${crypto.randomBytes(5).toString('hex').toUpperCase()}`,
+      userId,
+      email,
+      plan.tier,
+      Number(stripeSession.amount_total || plan.priceAudCents),
+      sessionId,
+      issued.id,
+      issued.key,
+      resellerCode,
+      now,
+      now
+    );
+  }
+
+  return {
+    alreadyFulfilled: false,
+    tier: plan.tier,
+    licenseId: issued.id,
+    licenseKey: issued.key,
+    expiresAt: issued.expiresAt,
+    weeklyLimit: issued.weeklyLimit,
+  };
+}
+
+export async function verifyAndFulfillStripeSession(sessionId) {
+  const cleanId = String(sessionId || '').trim();
+  if (!cleanId.startsWith('cs_')) {
+    throw new Error('Invalid Stripe checkout session ID.');
+  }
+  const session = await stripeRequest(`/checkout/sessions/${encodeURIComponent(cleanId)}`);
+  if (session.payment_status !== 'paid') {
+    return { paid: false, status: session.payment_status };
+  }
+  const fulfilled = fulfillPaidCheckoutRecord(session);
+  return { paid: true, ...fulfilled };
+}
+
+export function verifyStripeWebhookSignature(rawBody, sigHeader) {
+  const secret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  if (!secret || !sigHeader) return false;
+  const parts = Object.fromEntries(
+    String(sigHeader)
+      .split(',')
+      .map((p) => p.split('='))
+      .filter((kv) => kv.length === 2)
+  );
+  if (!parts.t || !parts.v1) return false;
+  const signed = `${parts.t}.${rawBody}`;
+  const expected = crypto.createHmac('sha256', secret).update(signed).digest('hex');
+  const a = Buffer.from(parts.v1);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function listPaymentsAndCommissions(filterResellerCode = '') {
+  const db = getMasterDb();
+  const rows = filterResellerCode
+    ? db
+        .prepare(`SELECT * FROM payments WHERE upper(reseller_code) = upper(?) ORDER BY created_at DESC`)
+        .all(filterResellerCode)
+    : db.prepare(`SELECT * FROM payments ORDER BY created_at DESC`).all();
+
+  let totalPaidAudCents = 0;
+  let totalCommissionAudCents = 0;
+  for (const r of rows) {
+    if (r.status === 'paid') {
+      totalPaidAudCents += Number(r.amount_aud_cents || 0);
+      if (r.reseller_code) {
+        totalCommissionAudCents += Math.round(Number(r.amount_aud_cents || 0) * RESELLER_COMMISSION_RATE);
+      }
+    }
+  }
+
+  return {
+    payments: rows,
+    totalPaidAudCents,
+    totalCommissionAudCents,
+    commissionRate: RESELLER_COMMISSION_RATE,
+  };
+}

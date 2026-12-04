@@ -6,12 +6,16 @@
     DEFAULT_WORKSHOP_PROFILE,
   } from '../data/demoEstimate107';
   import {
-    clearStoredLicenseKey,
+    clearAllAuthStorage,
+    fetchAuthMe,
     formatRemainingCountdown,
     getStoredLicenseKey,
+    getStoredSessionToken,
+    setStoredLicenseKey,
     verifyLicenseWithServer,
+    verifyStripeCheckoutSession,
   } from '../lib/apiClient';
-  import type { LicenseSession } from '../lib/apiClient';
+  import type { LicenseSession, UserAccount, UserRole } from '../lib/apiClient';
   import { PartsProviderRegistry } from '../lib/providers/providerRegistry';
   import { DEFAULT_REST_CONNECTORS } from '../lib/providers/restApiAdapter';
   import {
@@ -39,18 +43,31 @@
     loadSmashWasm,
   } from '../lib/wasmEngine';
   import type { SmashWasmEngine } from '../lib/wasmEngine';
+  import AdminPanel from './AdminPanel.svelte';
+  import BillingPanel from './BillingPanel.svelte';
   import DamagePhotosPanel from './DamagePhotosPanel.svelte';
   import EstimateEditor from './EstimateEditor.svelte';
   import EstimatePrintSheet from './EstimatePrintSheet.svelte';
   import IntegrationsPanel from './IntegrationsPanel.svelte';
   import LicenseGate from './LicenseGate.svelte';
+  import type { AuthSuccessPayload } from './LicenseGate.svelte';
   import PartsLookupPanel from './PartsLookupPanel.svelte';
   import SavedQuotesPanel from './SavedQuotesPanel.svelte';
 
-  type TabId = 'editor' | 'parts' | 'photos' | 'history' | 'integrations' | 'print';
+  type TabId =
+    | 'editor'
+    | 'parts'
+    | 'photos'
+    | 'history'
+    | 'integrations'
+    | 'print'
+    | 'billing'
+    | 'admin';
 
   let authChecking = $state(true);
   let licenseSession = $state<LicenseSession | null>(null);
+  let currentUser = $state<UserAccount | null>(null);
+  let currentRole = $state<UserRole>('USER');
   let licenseError = $state('');
   let remainingSeconds = $state(0);
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -75,12 +92,18 @@
 
   const totals = $derived(computeEstimateTotals(activeEstimate, engine));
 
+  const isManagerOrPartner = $derived(
+    currentRole === 'SUPERADMIN' || currentRole === 'RESELLER'
+  );
+
+  const hasValidLicense = $derived(Boolean(licenseSession?.valid));
+
   function showToast(msg: string) {
     toastMessage = msg;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastMessage = '';
-    }, 3400);
+    }, 4000);
   }
 
   function persistEstimates() {
@@ -100,7 +123,9 @@
       unitPriceCents: part.unitPriceCents,
     });
     persistEstimates();
-    showToast(`Added ${part.partNo} (${part.description}) ×${qty} to Estimate #${activeEstimate.header.estimateNo}`);
+    showToast(
+      `Added ${part.partNo} (${part.description}) ×${qty} to Estimate #${activeEstimate.header.estimateNo}`
+    );
   }
 
   function handleCreateBlank() {
@@ -245,34 +270,71 @@
 
   function lockPlatform(reason = '') {
     stopLicenseTimers();
-    clearStoredLicenseKey();
+    clearAllAuthStorage();
     licenseSession = null;
+    currentUser = null;
+    currentRole = 'USER';
     licenseError = reason;
   }
 
-  function startLicenseSession(session: LicenseSession) {
+  function startLicenseSession(
+    session: LicenseSession,
+    user: UserAccount | null = currentUser,
+    role: UserRole = currentRole
+  ) {
     licenseSession = session;
+    currentUser = user;
+    currentRole =
+      role === 'SUPERADMIN' || session.tier === 'ADMIN'
+        ? 'SUPERADMIN'
+        : role || user?.role || 'USER';
     licenseError = '';
     remainingSeconds = Math.max(0, Number(session.remainingSeconds || 0));
     stopLicenseTimers();
 
+    if (!session.valid) {
+      if (currentRole === 'USER') {
+        activeTab = 'billing';
+      }
+      return;
+    }
+
     countdownTimer = setInterval(() => {
       if (remainingSeconds > 0) {
         remainingSeconds -= 1;
+      } else if (currentUser) {
+        // Signed-in account stays in Billing tab so they can immediately upgrade via Stripe
+        licenseSession = {
+          ...(licenseSession || session),
+          valid: false,
+          code: 'LICENSE_EXPIRED',
+          remainingSeconds: 0,
+        };
+        activeTab = 'billing';
+        stopLicenseTimers();
+        showToast('Your preview license expired. Select a monthly AUD plan in Billing to continue.');
       } else {
         lockPlatform('Your preview license has expired. Contact DigitalWorld AU to activate your full license.');
       }
     }, 1000);
 
     recheckTimer = setInterval(async () => {
-      const stored = getStoredLicenseKey();
-      if (!stored) {
-        lockPlatform('Session ended. Please enter your license key.');
+      const storedKey = getStoredLicenseKey();
+      if (!storedKey) {
+        if (!getStoredSessionToken()) {
+          lockPlatform('Session ended. Please sign in or enter your license key.');
+        }
         return;
       }
-      const check = await verifyLicenseWithServer(stored);
+      const check = await verifyLicenseWithServer(storedKey);
       if (!check.valid) {
-        lockPlatform(check.message || 'License is no longer valid.');
+        if (currentUser) {
+          licenseSession = check;
+          remainingSeconds = 0;
+          if (!isManagerOrPartner) activeTab = 'billing';
+        } else {
+          lockPlatform(check.message || 'License is no longer valid.');
+        }
       } else {
         licenseSession = check;
         remainingSeconds = Math.max(0, Number(check.remainingSeconds || 0));
@@ -280,10 +342,23 @@
     }, 30_000);
   }
 
-  function handleAuthenticated(_key: string, session: LicenseSession) {
-    startLicenseSession(session);
+  function handleAuthenticated(payload: AuthSuccessPayload) {
+    const resolvedRole: UserRole =
+      payload.role ||
+      payload.user?.role ||
+      (payload.session.tier === 'ADMIN' ? 'SUPERADMIN' : 'USER');
+
+    startLicenseSession(payload.session, payload.user || null, resolvedRole);
     catalogRevision++;
-    showToast(`Welcome, ${session.client || 'Assessor'} (${session.tier}) — platform unlocked`);
+
+    if (!payload.session.valid && resolvedRole === 'USER') {
+      activeTab = 'billing';
+      showToast('Account signed in — activate a monthly AUD plan below to unlock lookups.');
+    } else {
+      showToast(
+        `Welcome, ${payload.user?.fullName || payload.session.client || 'Assessor'} (${payload.session.tier || resolvedRole})`
+      );
+    }
   }
 
   onDestroy(() => {
@@ -302,34 +377,112 @@
 
     engine = await loadSmashWasm();
 
-    const existingKey = getStoredLicenseKey();
-    if (existingKey) {
-      const check = await verifyLicenseWithServer(existingKey);
-      if (check.valid) {
-        startLicenseSession(check);
-      } else {
-        clearStoredLicenseKey();
-        licenseError = check.message || '';
+    // 1. Check for Stripe Checkout return (?checkout=success&session_id=cs_...)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const checkoutStatus = params.get('checkout');
+      const stripeSessionId = params.get('session_id');
+
+      if (checkoutStatus === 'success' && stripeSessionId) {
+        window.history.replaceState({}, '', window.location.pathname);
+        try {
+          const fulfillment = await verifyStripeCheckoutSession(stripeSessionId);
+          if (fulfillment.paid && fulfillment.licenseKey) {
+            setStoredLicenseKey(fulfillment.licenseKey);
+            const me = await fetchAuthMe();
+            const check = await verifyLicenseWithServer(fulfillment.licenseKey);
+            if (check.valid) {
+              startLicenseSession(
+                check,
+                me.user || check.user || null,
+                me.role || check.role || 'USER'
+              );
+              activeTab = 'billing';
+              showToast(
+                `Payment confirmed! Activated ${fulfillment.tier} license (${fulfillment.licenseId}) for 30 days.`
+              );
+              authChecking = false;
+              return;
+            }
+          }
+        } catch {
+          showToast('Payment received — verifying your new license key.');
+        }
+      } else if (checkoutStatus === 'cancelled') {
+        window.history.replaceState({}, '', window.location.pathname);
+        activeTab = 'billing';
       }
     }
+
+    // 2. Restore session via X-AutoQuote-Session or stored X-AutoQuote-License
+    const existingSession = getStoredSessionToken();
+    const existingKey = getStoredLicenseKey();
+
+    if (existingSession || existingKey) {
+      const me = await fetchAuthMe();
+      if (me.license?.valid) {
+        startLicenseSession(me.license, me.user, me.role);
+      } else if (me.user) {
+        // Valid logged-in user whose trial expired -> open Billing so they can upgrade
+        startLicenseSession(
+          me.license || {
+            valid: false,
+            code: 'LICENSE_EXPIRED',
+            tier: 'TRIAL',
+            client: me.user.fullName,
+            remainingSeconds: 0,
+          },
+          me.user,
+          me.role
+        );
+      } else if (existingKey) {
+        const check = await verifyLicenseWithServer(existingKey);
+        if (check.valid) {
+          startLicenseSession(
+            check,
+            check.user || null,
+            check.role || (check.tier === 'ADMIN' ? 'SUPERADMIN' : 'USER')
+          );
+        } else {
+          clearAllAuthStorage();
+          licenseError = check.message || '';
+        }
+      } else {
+        clearAllAuthStorage();
+      }
+    }
+
     authChecking = false;
   });
 
-  const NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
+  const BASE_NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
     { id: 'editor', label: 'Active Estimate' },
     { id: 'parts', label: 'OEM Parts Lookup', count: () => activeEstimate.parts.length },
     { id: 'photos', label: 'Damage Photos', count: () => activeEstimate.photos.length },
     { id: 'history', label: 'Saved Quotes', count: () => estimates.length },
     { id: 'integrations', label: 'Supplier APIs & CSV' },
     { id: 'print', label: 'A4 Print / Save PDF' },
+    { id: 'billing', label: 'Plans & Billing (AUD)' },
   ];
+
+  const visibleNavItems = $derived(
+    isManagerOrPartner
+      ? [
+          ...BASE_NAV_ITEMS,
+          {
+            id: 'admin' as TabId,
+            label: currentRole === 'SUPERADMIN' ? 'Manager Console' : 'Partner Portal',
+          },
+        ]
+      : BASE_NAV_ITEMS
+  );
 </script>
 
 {#if authChecking}
   <div style="min-height:100vh;display:grid;place-items:center;background:#0b111c;color:#cbd5e1;font-family:Inter,sans-serif;">
     <div style="text-align:center;">
       <div style="font-weight:800;font-size:1.15rem;color:#fff;margin-bottom:0.4rem;">AutoQuote AU</div>
-      <div style="font-size:0.84rem;color:#94a3b8;">Verifying cryptographic license session...</div>
+      <div style="font-size:0.84rem;color:#94a3b8;">Verifying cryptographic license &amp; account session...</div>
     </div>
   </div>
 {:else if !licenseSession}
@@ -347,7 +500,7 @@
     </div>
 
     <nav class="rail-nav">
-      {#each NAV_ITEMS as item (item.id)}
+      {#each visibleNavItems as item (item.id)}
         <button
           type="button"
           class="rail-nav__btn"
@@ -408,20 +561,35 @@
       </div>
 
       <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
-        <span
-          class={licenseSession.tier === 'ADMIN' ? 'pill--emerald' : 'pill--aftermarket'}
-          title={`Licensed to ${licenseSession.client} (${licenseSession.id})`}
+        <button
+          type="button"
+          class={hasValidLicense ? (licenseSession.tier === 'ADMIN' ? 'pill--emerald' : 'pill--aftermarket') : 'pill--crimson'}
+          style="cursor:pointer;"
+          title={`Licensed to ${licenseSession.client || currentUser?.fullName || 'Client'} (${licenseSession.id || 'N/A'}) — click to view Plans & Billing`}
+          onclick={() => (activeTab = 'billing')}
         >
-          {licenseSession.tier}: {formatRemainingCountdown(remainingSeconds)} left{#if licenseSession.weeklyLimit && licenseSession.weeklyLimit > 0} · {licenseSession.weeklyRemaining ?? licenseSession.weeklyLimit}/{licenseSession.weeklyLimit} weekly searches{/if}
-        </span>
+          {#if hasValidLicense}
+            {licenseSession.tier}: {formatRemainingCountdown(remainingSeconds)} left{#if licenseSession.weeklyLimit && licenseSession.weeklyLimit > 0} · {licenseSession.weeklyRemaining ?? licenseSession.weeklyLimit}/{licenseSession.weeklyLimit} wk{/if}
+          {:else}
+            {licenseSession.tier || 'TRIAL'} EXPIRED · Upgrade
+          {/if}
+        </button>
+
+        {#if isManagerOrPartner}
+          <button
+            class="btn btn--sm btn--teal"
+            type="button"
+            onclick={() => (activeTab = 'admin')}
+          >
+            {currentRole === 'SUPERADMIN' ? 'Manager Console' : 'Partner Portal'}
+          </button>
+        {/if}
+
         <button class="btn btn--sm" type="button" onclick={handleCreateBlank}>
           + New Quote
         </button>
         <button class="btn btn--sm" type="button" onclick={handleExportActiveJson}>
           Export JSON
-        </button>
-        <button class="btn btn--sm" type="button" onclick={() => (activeTab = 'print')}>
-          A4 Preview
         </button>
         <button class="btn btn--sm btn--primary" type="button" onclick={triggerPrintPdf}>
           Print / Save PDF
@@ -429,15 +597,31 @@
         <button
           class="btn btn--sm btn--danger"
           type="button"
-          onclick={() => lockPlatform('Signed out. Enter a license key to unlock.')}
+          onclick={() => lockPlatform('Signed out. Sign in or enter a license key to unlock.')}
         >
-          Lock
+          Sign Out
         </button>
       </div>
     </header>
 
     <main class="workspace-body">
       <div class="no-print" style="display:flex;flex-direction:column;gap:1.15rem;">
+        {#if !hasValidLicense && activeTab !== 'billing' && activeTab !== 'admin'}
+          <div class="card">
+            <div class="card__body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+              <div>
+                <strong style="color:#b91c1c;">Your license has expired.</strong>
+                <div style="font-size:0.84rem;color:#475569;">
+                  Upgrade to Starter (A$149/mo), Pro (A$249/mo), or Team (A$449/mo) to immediately restore live Australian OEM parts lookups.
+                </div>
+              </div>
+              <button type="button" class="btn btn--primary" onclick={() => (activeTab = 'billing')}>
+                Open Plans &amp; Billing
+              </button>
+            </div>
+          </div>
+        {/if}
+
         {#if activeTab === 'editor'}
           <EstimateEditor
             estimate={activeEstimate}
@@ -502,6 +686,16 @@
             </button>
           </div>
           <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} />
+        {:else if activeTab === 'billing'}
+          <BillingPanel
+            {licenseSession}
+            {remainingSeconds}
+            user={currentUser}
+            role={currentRole}
+            onToast={showToast}
+          />
+        {:else if activeTab === 'admin' && isManagerOrPartner}
+          <AdminPanel onToast={showToast} />
         {/if}
       </div>
 

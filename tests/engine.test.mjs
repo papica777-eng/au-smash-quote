@@ -69,7 +69,7 @@ test('Astro production build outputs clean dist/ with Zero-Trust pre-auth shell 
   const html = fs.readFileSync(indexHtmlPath, 'utf8');
 
   assert.match(html, /AutoQuote AU/);
-  assert.match(html, /Verifying cryptographic license session/);
+  assert.match(html, /Verifying cryptographic license/);
   assert.doesNotMatch(html, /LYLE B JONES/, 'Pre-auth SSR HTML must not leak estimate owner PII');
   assert.doesNotMatch(html, /\b(TODO|FIXME)\b|lorem ipsum/i);
 
@@ -131,4 +131,105 @@ test('eBay AU proxy normalizes Australian smash-quote prefixes (MI-, TY-, MZ-) c
   assert.equal(normalizeOemQuery('TY-521190K992'), '521190K992');
   assert.equal(normalizeOemQuery('MZ-KB8A50221CBB'), 'KB8A50221CBB');
   assert.equal(normalizeOemQuery('2019 Outlander rear bumper'), '2019 Outlander rear bumper');
+});
+
+test('SaaS Auth, RBAC Admin Updates, and Stripe AUD Fulfillment with 25% Partner Commission', async () => {
+  const { getMasterDb } = await import('../server/db.mjs');
+  const { registerAccount, loginWithEmailPassword, resolveSessionUser, updateUserAdmin } = await import('../server/auth.mjs');
+  const { updateLicenseAdmin, verifyLicenseKey } = await import('../server/license.mjs');
+  const { fulfillPaidCheckoutRecord, listPaymentsAndCommissions } = await import('../server/stripe.mjs');
+
+  const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const email = `test.assessor.${unique}@digitalworldau.test`;
+  const partnerCode = `PARTNER_${unique.toUpperCase()}`;
+  const fakeStripeSessionId = `cs_test_${unique}`;
+  let createdUserId = '';
+  let createdLicIds = [];
+
+  try {
+    // 1. Register new assessor -> auto-issues 2h TRIAL + session token
+    const reg = registerAccount({
+      email,
+      password: 'SecurePassword2026!',
+      fullName: 'Test Melbourne Assessor',
+      companyName: 'Melbourne Crash Assessments',
+      abn: '12 345 678 901',
+      phone: '+61 400 000 000',
+      resellerCode: partnerCode,
+    });
+    assert.equal(reg.ok, true);
+    assert.ok(reg.sessionToken.startsWith('aqses_'));
+    assert.ok(reg.licenseKey.startsWith('AQAU-'));
+    assert.equal(reg.license.tier, 'TRIAL');
+    assert.equal(reg.license.weeklyLimit, 25);
+    createdUserId = reg.user.id;
+    createdLicIds.push(reg.license.id);
+
+    // 2. Duplicate registration rejected
+    const dup = registerAccount({ email, password: 'SecurePassword2026!', fullName: 'Dup User' });
+    assert.equal(dup.ok, false);
+
+    // 3. Login verification & session resolution
+    const badLogin = loginWithEmailPassword({ email, password: 'WrongPassword!' });
+    assert.equal(badLogin.ok, false);
+    const okLogin = loginWithEmailPassword({ email, password: 'SecurePassword2026!' });
+    assert.equal(okLogin.ok, true);
+    const resolved = resolveSessionUser(okLogin.sessionToken);
+    assert.equal(resolved.email, email);
+
+    // 4. Superadmin promotes user to RESELLER with own partner code
+    const promoted = updateUserAdmin(createdUserId, { role: 'RESELLER', ownResellerCode: 'JUSTIN_TEST' });
+    assert.equal(promoted.role, 'RESELLER');
+    assert.equal(promoted.ownResellerCode, 'JUSTIN_TEST');
+
+    // 5. Superadmin adjusts license tier, weekly limit, and extends +720h
+    const upgraded = updateLicenseAdmin(reg.license.id, {
+      tier: 'PRO',
+      weeklyLimit: 400,
+      extendHours: 720,
+    });
+    assert.equal(upgraded.tier, 'PRO');
+    assert.equal(upgraded.weekly_limit, 400);
+    const verifiedPro = verifyLicenseKey(reg.licenseKey);
+    assert.equal(verifiedPro.valid, true);
+    assert.equal(verifiedPro.tier, 'PRO');
+    assert.equal(verifiedPro.weeklyLimit, 400);
+    assert.ok(verifiedPro.remainingSeconds > 25 * 86400, 'Extended license should have >25 days remaining');
+
+    // 6. Stripe AUD Checkout fulfillment (idempotent) + 25% partner commission
+    const fulfilled1 = fulfillPaidCheckoutRecord({
+      id: fakeStripeSessionId,
+      amount_total: 24900,
+      customer_email: email,
+      metadata: {
+        plan_tier: 'PRO',
+        user_id: createdUserId,
+        client_name: 'Melbourne Crash Assessments',
+        reseller_code: partnerCode,
+      },
+    });
+    assert.equal(fulfilled1.alreadyFulfilled, false);
+    assert.equal(fulfilled1.tier, 'PRO');
+    assert.ok(fulfilled1.licenseKey.startsWith('AQAU-'));
+    createdLicIds.push(fulfilled1.licenseId);
+
+    const fulfilled2 = fulfillPaidCheckoutRecord({ id: fakeStripeSessionId, metadata: {} });
+    assert.equal(fulfilled2.alreadyFulfilled, true);
+    assert.equal(fulfilled2.licenseKey, fulfilled1.licenseKey);
+
+    const commReport = listPaymentsAndCommissions(partnerCode);
+    assert.equal(commReport.totalPaidAudCents, 24900);
+    assert.equal(commReport.totalCommissionAudCents, Math.round(24900 * 0.25));
+  } finally {
+    const db = getMasterDb();
+    if (createdUserId) {
+      db.prepare(`DELETE FROM user_sessions WHERE user_id = ?`).run(createdUserId);
+      db.prepare(`DELETE FROM users WHERE id = ?`).run(createdUserId);
+    }
+    db.prepare(`DELETE FROM payments WHERE stripe_session_id = ?`).run(fakeStripeSessionId);
+    for (const lid of createdLicIds) {
+      db.prepare(`DELETE FROM license_search_log WHERE license_id = ?`).run(lid);
+      db.prepare(`DELETE FROM licenses WHERE id = ?`).run(lid);
+    }
+  }
 });
