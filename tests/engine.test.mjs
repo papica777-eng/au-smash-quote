@@ -123,6 +123,33 @@ test('HMAC-SHA256 license engine issues, verifies, rejects tampered, and revokes
   assert.equal(q2.weeklyRemaining, 0);
   assert.equal(q3.valid, false);
   assert.equal(q3.code, 'WEEKLY_QUOTA_REACHED');
+
+  // First-login timer activation works for paid monthly tiers too (e.g. PRO 720h = 30 days)
+  const { getMasterDb } = await import('../server/db.mjs');
+  const proFirstLogin = issueLicenseKey({
+    id: `TEST-PRO-FIRST-${Date.now()}`,
+    client: 'First Login PRO Client',
+    tier: 'PRO',
+    hours: 720,
+    weeklyLimit: 400,
+    activateOnFirstLogin: true,
+  });
+  try {
+    const db = getMasterDb();
+    const beforeRow = db.prepare(`SELECT activated_at, duration_seconds FROM licenses WHERE id = ?`).get(proFirstLogin.id);
+    assert.equal(beforeRow.activated_at, '', 'Key must remain unactivated before first login');
+    assert.equal(beforeRow.duration_seconds, 720 * 3600);
+
+    const firstUse = verifyLicenseKey(proFirstLogin.key);
+    assert.equal(firstUse.valid, true);
+    assert.ok(firstUse.remainingSeconds > 29 * 86400 && firstUse.remainingSeconds <= 30 * 86400);
+
+    const afterRow = db.prepare(`SELECT activated_at FROM licenses WHERE id = ?`).get(proFirstLogin.id);
+    assert.ok(afterRow.activated_at.length > 10, 'First login must stamp activated_at');
+  } finally {
+    const db = getMasterDb();
+    db.prepare(`DELETE FROM licenses WHERE id = ?`).run(proFirstLogin.id);
+  }
 });
 
 test('eBay AU proxy normalizes Australian smash-quote prefixes (MI-, TY-, MZ-) cleanly', async () => {

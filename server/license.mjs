@@ -79,10 +79,9 @@ export function issueLicenseKey({
     weeklyLimit !== undefined && weeklyLimit !== null ? Number(weeklyLimit) : plan.weeklyLimit;
 
   const durSec = Math.max(60, Math.round(resolvedHours * 3600));
-  const useFirstLogin = Boolean(activateOnFirstLogin) && tierUp === 'TRIAL';
-  const expSec = useFirstLogin
-    ? nowSec + Math.max(1, Number(activationWindowDays) || 7) * 86400
-    : nowSec + durSec;
+  const useFirstLogin = Boolean(activateOnFirstLogin) && tierUp !== 'ADMIN';
+  const activationWindowSec = Math.max(7, Number(activationWindowDays) || 30) * 86400;
+  const expSec = useFirstLogin ? nowSec + activationWindowSec + durSec : nowSec + durSec;
 
   const cleanId =
     id ||

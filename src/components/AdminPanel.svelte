@@ -83,7 +83,7 @@
     if (plan) {
       genHours = plan.durationHours;
       genWeeklyLimit = plan.weeklyLimit;
-      genFirstLogin = nextTier === 'TRIAL';
+      genFirstLogin = nextTier !== 'ADMIN';
     }
   }
 
@@ -123,13 +123,19 @@
     }
   }
 
+  function formatDurationLabel(hours: number): string {
+    if (hours >= 48 && hours % 24 === 0) return `${hours / 24} days`;
+    return `${hours}h`;
+  }
+
   function buildWhatsAppInvite(lic: IssuedLicenseResponse): string {
     const directLink = `https://autoquote.digitalworldau.com/?key=${encodeURIComponent(lic.key)}`;
     const limitLabel = lic.weeklyLimit > 0 ? `${lic.weeklyLimit} lookups/week` : 'Unlimited lookups';
+    const durLabel = formatDurationLabel(lic.hours);
     return [
       `Hi ${lic.client}, here is your AutoQuote AU (${lic.tier}) access:`,
       `1-Click Portal Link: ${directLink}`,
-      `Allowance: ${lic.activateOnFirstLogin ? `${lic.hours}h timer starts on first login` : `${lic.hours}h valid`} · ${limitLabel}`,
+      `Allowance: ${lic.activateOnFirstLogin ? `${durLabel} timer starts automatically on your first login` : `${durLabel} valid`} · ${limitLabel}`,
       `License Key: ${lic.key}`,
     ].join('\n');
   }
@@ -296,7 +302,7 @@
           </label>
 
           <div class="gen-form__actions">
-            {#if genTier === 'TRIAL'}
+            {#if genTier !== 'ADMIN'}
               <label class="checkbox-label">
                 <input type="checkbox" bind:checked={genFirstLogin} />
                 <span>Start timer on first login</span>
@@ -319,6 +325,18 @@
                   onclick={() => lastIssued && copyText(lastIssued.key, 'License Key')}
                 >
                   Copy Key
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--sm"
+                  onclick={() =>
+                    lastIssued &&
+                    copyText(
+                      `https://autoquote.digitalworldau.com/?key=${encodeURIComponent(lastIssued.key)}`,
+                      '1-Click Portal Link'
+                    )}
+                >
+                  Copy 1-Click Link
                 </button>
                 <button
                   type="button"
@@ -434,7 +452,7 @@
                     {#if lic.revoked}
                       <span class="pill--crimson">Revoked</span>
                     {:else if lic.duration_seconds > 0 && !lic.activated_at}
-                      <span class="pill--aftermarket">Unactivated ({Math.round(lic.duration_seconds / 3600)}h)</span>
+                      <span class="pill--aftermarket">Waiting 1st Login ({formatDurationLabel(Math.round(lic.duration_seconds / 3600))})</span>
                     {:else if Date.parse(lic.expires_at) <= Date.now()}
                       <span class="pill--crimson">Expired</span>
                     {:else}
