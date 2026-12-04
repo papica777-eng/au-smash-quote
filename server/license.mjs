@@ -400,6 +400,8 @@ export function verifyLicenseKey(
     );
   }
 
+  const featureUsage = getLicenseFeatureUsage(payload.id);
+
   return {
     valid: true,
     code: 'OK',
@@ -418,6 +420,125 @@ export function verifyLicenseKey(
     maxLiveSearches: maxSearches,
     boundDevices: boundDevicesCount,
     maxSeats,
+    entitlements: planSpec.entitlements,
+    featureUsage,
+  };
+}
+
+export function getLicenseFeatureUsage(licenseId) {
+  const db = getMasterDb();
+  const rows = db
+    .prepare(`SELECT feature_key, used_count FROM license_feature_usage WHERE license_id = ?`)
+    .all(String(licenseId || '').trim());
+  const map = {
+    pdfAuditor: 0,
+    bulkAudit: 0,
+    insurerRules: 0,
+    xeroTaxInvoice: 0,
+    restApiConnectors: 0,
+  };
+  for (const r of rows) {
+    map[r.feature_key] = Number(r.used_count || 0);
+  }
+  return map;
+}
+
+const FEATURE_META = {
+  pdfAuditor: {
+    label: '1-Click PDF Quote Auditor',
+    requiredTier: 'PRO',
+    upgradeHint: 'Upgrade to PRO (A$449/mo) or TEAM (A$799/mo) for unlimited PDF quote auditing & live overquote detection.',
+  },
+  bulkAudit: {
+    label: '1-Click Bulk eBay AU Parts Audit',
+    requiredTier: 'PRO',
+    upgradeHint: 'Upgrade to PRO (A$449/mo) or TEAM (A$799/mo) for unlimited 1-click bulk market audits.',
+  },
+  insurerRules: {
+    label: '.soul Insurer Write-Off & Compliance Engine',
+    requiredTier: 'PRO',
+    upgradeHint: 'Upgrade to PRO (A$449/mo) or TEAM (A$799/mo) for unlimited insurer policy audits.',
+  },
+  xeroTaxInvoice: {
+    label: 'ATO Tax Invoice PDF & Xero CSV Export',
+    requiredTier: 'STARTER',
+    upgradeHint: 'Upgrade to STARTER (A$299/mo) or PRO (A$449/mo) for unlimited ATO Tax Invoices & Xero exports.',
+  },
+  restApiConnectors: {
+    label: 'Custom B2B Supplier REST API Connectors',
+    requiredTier: 'PRO',
+    upgradeHint: 'Upgrade to PRO (A$449/mo) or TEAM (A$799/mo) to connect live B2B supplier APIs.',
+  },
+};
+
+/**
+ * Checks and atomically consumes a gated premium feature entitlement for a license.
+ * - Limit `-1` = Unlimited (always allowed)
+ * - Limit `0` = Locked for this tier
+ * - Limit `> 0` (e.g. `1`) = 1 Free Trial Taste, then locked with upgrade prompt!
+ */
+export function consumeLicenseFeature(licenseId, tier, featureKey) {
+  const cleanId = String(licenseId || '').trim();
+  const plan = getPlanSpec(tier);
+  const entitlements = plan.entitlements || {};
+  const meta = FEATURE_META[featureKey];
+  if (!meta) {
+    return { allowed: false, code: 'UNKNOWN_FEATURE', message: 'Unknown feature key.' };
+  }
+
+  const limit = Number(entitlements[featureKey] ?? 0);
+  const usage = getLicenseFeatureUsage(cleanId);
+  const used = Number(usage[featureKey] || 0);
+
+  if (limit === -1 || plan.tier === 'ADMIN') {
+    return {
+      allowed: true,
+      unlimited: true,
+      featureKey,
+      used,
+      limit: -1,
+      remaining: null,
+      featureUsage: usage,
+    };
+  }
+
+  if (limit <= 0 || used >= limit) {
+    return {
+      allowed: false,
+      code: 'FEATURE_UPGRADE_REQUIRED',
+      featureKey,
+      requiredTier: meta.requiredTier,
+      used,
+      limit,
+      remaining: 0,
+      message:
+        limit > 0
+          ? `You have used your ${limit} free preview of ${meta.label}. ${meta.upgradeHint}`
+          : `${meta.label} is locked on your ${plan.tier} plan. ${meta.upgradeHint}`,
+      featureUsage: usage,
+    };
+  }
+
+  const db = getMasterDb();
+  const nextUsed = used + 1;
+  db.prepare(`
+    INSERT INTO license_feature_usage (license_id, feature_key, used_count, last_used_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(license_id, feature_key) DO UPDATE SET
+      used_count = excluded.used_count,
+      last_used_at = excluded.last_used_at
+  `).run(cleanId, featureKey, nextUsed, new Date().toISOString());
+
+  usage[featureKey] = nextUsed;
+  return {
+    allowed: true,
+    unlimited: false,
+    wasFreeTaste: true,
+    featureKey,
+    used: nextUsed,
+    limit,
+    remaining: Math.max(0, limit - nextUsed),
+    featureUsage: usage,
   };
 }
 

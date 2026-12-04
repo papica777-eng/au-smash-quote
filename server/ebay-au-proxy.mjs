@@ -31,6 +31,7 @@ import {
   updateUserAdmin,
 } from './auth.mjs';
 import {
+  consumeLicenseFeature,
   getMaxResultsCapForTier,
   issueLicenseKey,
   listLicenses,
@@ -772,7 +773,19 @@ export function startServer() {
 
       const maxCap = getMaxResultsCapForTier(authCheck.tier);
 
+      if (reqUrl.pathname === '/api/features/consume' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const result = consumeLicenseFeature(authCheck.id, authCheck.tier, String(body.featureKey || ''));
+        sendJson(res, result.allowed ? 200 : 402, result);
+        return;
+      }
+
       if (reqUrl.pathname === '/api/quotes/parse-pdf' && req.method === 'POST') {
+        const entitlementCheck = consumeLicenseFeature(authCheck.id, authCheck.tier, 'pdfAuditor');
+        if (!entitlementCheck.allowed) {
+          sendJson(res, 402, entitlementCheck);
+          return;
+        }
         try {
           const chunks = [];
           let totalBytes = 0;
@@ -808,7 +821,11 @@ export function startServer() {
           }
 
           const parsedQuote = await parseAustralianQuotePdf(pdfBytes);
-          sendJson(res, 200, { ok: true, ...parsedQuote });
+          sendJson(res, 200, {
+            ok: true,
+            ...parsedQuote,
+            entitlement: entitlementCheck,
+          });
         } catch (err) {
           sendJson(res, 400, {
             error: err instanceof Error ? err.message : 'Failed to parse Australian quote PDF.',

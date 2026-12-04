@@ -105,6 +105,14 @@ export function getMasterDb() {
       PRIMARY KEY (license_id, device_id)
     );
 
+    CREATE TABLE IF NOT EXISTS license_feature_usage (
+      license_id TEXT NOT NULL,
+      feature_key TEXT NOT NULL,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (license_id, feature_key)
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL UNIQUE,

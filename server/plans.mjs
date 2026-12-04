@@ -1,5 +1,10 @@
 /**
- * Canonical AutoQuote AU SaaS Plan & Permission Matrix (AUD)
+ * Canonical AutoQuote AU SaaS Plan & Feature Entitlement Matrix (AUD)
+ *
+ * Entitlement values:
+ *   -1 = Unlimited
+ *    0 = Locked on this tier (Upgrade required)
+ *    1 = 1 Free Preview Taste (to demonstrate ROI and convert to PRO/TEAM)
  */
 
 export const SAAS_PLANS = {
@@ -12,62 +17,90 @@ export const SAAS_PLANS = {
     maxResultsPerQuery: 12,
     burstPerMinute: 10,
     maxSeats: 1,
+    entitlements: {
+      pdfAuditor: 1,
+      bulkAudit: 1,
+      insurerRules: 1,
+      xeroTaxInvoice: 1,
+      restApiConnectors: 0,
+    },
     features: [
-      '2-hour active preview from first login',
-      '25 part lookups (7-day rolling cap)',
-      'Max 12 results per lookup',
-      'Full Quote Builder + 1:1 A4 PDF Export',
-      'Live eBay Australia Pricing & VIN Validator',
+      '2-hour active preview of core estimating from first login',
+      '25 part lookups (7-day rolling cap · max 12 results/query)',
+      '1 FREE taste of PDF Quote Auditor & .soul Insurer Write-Off',
+      '1 FREE taste of Bulk eBay AU Audit & ATO Tax Invoice / Xero CSV',
+      'Full Quote Builder, Rego/VIN Check & 42 AU Labour Times',
     ],
   },
   STARTER: {
     tier: 'STARTER',
     label: 'Solo Assessor (Starter)',
-    priceAudCents: 29900, // A$299.00 / month
-    durationHours: 720, // 30 days
+    priceAudCents: 29900, // A$299.00 / 30 days
+    durationHours: 720,
     weeklyLimit: 150,
     maxResultsPerQuery: 25,
     burstPerMinute: 20,
     maxSeats: 1,
+    entitlements: {
+      pdfAuditor: 1,        // 1 free taste -> converts to PRO
+      bulkAudit: 1,         // 1 free taste -> converts to PRO
+      insurerRules: 1,      // 1 free taste -> converts to PRO
+      xeroTaxInvoice: -1,   // Unlimited
+      restApiConnectors: 0, // Locked -> PRO / TEAM
+    },
     features: [
-      '150 part lookups per week (rolling 7 days)',
-      '1 Hardware-Bound Windows Desktop App / Browser Seat',
+      '150 part lookups per week (rolling 7 days · 1 bound PC)',
       'Full 163 AU makes · 2,047 models · 7,348+ crash parts',
-      'Live eBay Australia API + Market Benchmarks + AU Labour Matrix',
-      'White-Label A4 Estimate / ATO Tax Invoice PDF + Xero CSV',
+      'Live eBay Australia API + Market Benchmarks + 42 AU Labour Times',
+      'Unlimited White-Label A4 Estimate / ATO Tax Invoice + Xero CSV',
+      'Dealer CSV / JSON Pricebook Importer + 1 FREE PDF Auditor taste',
     ],
   },
   PRO: {
     tier: 'PRO',
     label: 'High-Volume Assessor (Pro)',
-    priceAudCents: 44900, // A$449.00 / month
+    priceAudCents: 44900, // A$449.00 / 30 days
     durationHours: 720,
     weeklyLimit: 400,
     maxResultsPerQuery: 40,
     burstPerMinute: 35,
     maxSeats: 2,
+    entitlements: {
+      pdfAuditor: -1,
+      bulkAudit: -1,
+      insurerRules: -1,
+      xeroTaxInvoice: -1,
+      restApiConnectors: 1,
+    },
     features: [
-      '400 part lookups per week (rolling 7 days)',
-      '1-Click PDF Quote Auditor (flags overquoted parts + exact AUD savings)',
-      '.soul Insurer Write-Off & Compliance Engine (IAG/NRMA, Suncorp, Allianz)',
-      'Custom B2B REST API & Dealer CSV Pricebook Connectors',
-      'Up to 2 Hardware-Bound Assessor Computers',
+      '400 part lookups per week (rolling 7 days · 2 bound PCs)',
+      'UNLIMITED 1-Click PDF Quote Auditor (flags overquotes + AUD savings)',
+      'UNLIMITED .soul Insurer Write-Off Engine (IAG/NRMA, Suncorp, Allianz)',
+      'UNLIMITED 1-Click Bulk eBay AU Parts Audit & Xero CSV',
+      'Custom B2B Supplier REST API & Dealer CSV Pricebook Connectors',
     ],
   },
   TEAM: {
     tier: 'TEAM',
     label: 'Workshop & Assessing Team',
-    priceAudCents: 79900, // A$799.00 / month
+    priceAudCents: 79900, // A$799.00 / 30 days
     durationHours: 720,
     weeklyLimit: 1000,
     maxResultsPerQuery: 50,
     burstPerMinute: 50,
     maxSeats: 5,
+    entitlements: {
+      pdfAuditor: -1,
+      bulkAudit: -1,
+      insurerRules: -1,
+      xeroTaxInvoice: -1,
+      restApiConnectors: -1,
+    },
     features: [
-      '1,000 part lookups per week (rolling 7 days)',
-      'Up to 5 Hardware-Bound Team Assessors / Estimators',
-      'Full PDF Quote Auditor + White-Label ATO Tax Invoice & Xero CSV',
-      'All B2B Supplier API & Dealer CSV Slots Unlocked',
+      '1,000 part lookups per week (rolling 7 days · up to 5 bound PCs)',
+      'UNLIMITED PDF Quote Auditor, .soul Insurer Engine & Bulk AU Audit',
+      'UNLIMITED White-Label ATO Tax Invoices & Xero Australia CSV',
+      'UNLIMITED Custom B2B Supplier REST API & CSV Slots',
       'Priority Melbourne Support & Partner Onboarding',
     ],
   },
@@ -76,19 +109,26 @@ export const SAAS_PLANS = {
     label: 'Superadmin / Platform Owner',
     priceAudCents: 0,
     durationHours: 8760,
-    weeklyLimit: 0, // Unlimited
+    weeklyLimit: 0,
     maxResultsPerQuery: 60,
     burstPerMinute: 9999,
     maxSeats: 999,
+    entitlements: {
+      pdfAuditor: -1,
+      bulkAudit: -1,
+      insurerRules: -1,
+      xeroTaxInvoice: -1,
+      restApiConnectors: -1,
+    },
     features: [
       'Unlimited Australian Master DB & Live eBay AU Lookups',
-      'Full Manager / Admin Console (Users, Keys, Plans, Revoke)',
-      'Reseller / Distributor Commission Tracking',
+      'Full Manager Console (Users, Keys, Plans, HWID Reset, Revoke)',
+      'Reseller / Distributor 25% Commission Tracking',
     ],
   },
 };
 
-export const RESELLER_COMMISSION_RATE = 0.25; // 25% recurring commission for authorised AU partners
+export const RESELLER_COMMISSION_RATE = 0.25;
 
 export function getPlanSpec(tier) {
   const up = String(tier || 'TRIAL').toUpperCase();

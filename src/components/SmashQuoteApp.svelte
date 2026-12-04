@@ -7,15 +7,17 @@
   } from '../data/demoEstimate107';
   import {
     clearAllAuthStorage,
+    consumeFeatureWithServer,
     fetchAuthMe,
     formatRemainingCountdown,
+    getFeatureAccess,
     getStoredLicenseKey,
     getStoredSessionToken,
     setStoredLicenseKey,
     verifyLicenseWithServer,
     verifyStripeCheckoutSession,
   } from '../lib/apiClient';
-  import type { LicenseSession, UserAccount, UserRole } from '../lib/apiClient';
+  import type { FeatureUsage, LicenseSession, UserAccount, UserRole } from '../lib/apiClient';
   import { PartsProviderRegistry } from '../lib/providers/providerRegistry';
   import { DEFAULT_REST_CONNECTORS } from '../lib/providers/restApiAdapter';
   import {
@@ -196,10 +198,38 @@
     showToast(`Exported Estimate #${activeEstimate.header.estimateNo} JSON`);
   }
 
-  function handleExportXeroCsv() {
+  function handleFeatureUsageUpdate(usage: FeatureUsage) {
+    if (licenseSession) {
+      licenseSession = { ...licenseSession, featureUsage: { ...usage } };
+    }
+  }
+
+  async function requireXeroTaxInvoiceAccess(): Promise<boolean> {
+    const acc = getFeatureAccess(licenseSession, 'xeroTaxInvoice');
+    if (acc.unlimited) return true;
+    const gate = await consumeFeatureWithServer('xeroTaxInvoice');
+    if (gate.featureUsage) handleFeatureUsageUpdate(gate.featureUsage);
+    if (!gate.allowed) {
+      showToast(gate.message || '1 Free preview used — upgrade to STARTER (A$299/mo) or PRO (A$449/mo) for unlimited ATO Tax Invoices & Xero CSV.');
+      activeTab = 'billing';
+      return false;
+    }
+    if (gate.wasFreeTaste) {
+      showToast('Using your 1 FREE preview of ATO Tax Invoice / Xero CSV (unlimited on STARTER & PRO).');
+    }
+    return true;
+  }
+
+  async function handleExportXeroCsv() {
+    if (!(await requireXeroTaxInvoiceAccess())) return;
     const csv = buildXeroInvoiceCsv(activeEstimate, totals, workshop);
     triggerCsvDownload(`xero-invoice-${activeEstimate.header.estimateNo || 'draft'}.csv`, csv);
     showToast(`Exported Xero Australia Sales Invoice CSV (#${activeEstimate.header.estimateNo})`);
+  }
+
+  async function handleSwitchToTaxInvoice() {
+    if (!(await requireXeroTaxInvoiceAccess())) return;
+    printDocMode = 'tax-invoice';
   }
 
   function handleImportParsedEstimate(est: Estimate) {
@@ -476,9 +506,25 @@
     authChecking = false;
   });
 
-  const WORKFLOW_NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
+  const pdfAuditorAccess = $derived(getFeatureAccess(licenseSession, 'pdfAuditor'));
+
+  const WORKFLOW_NAV_ITEMS: Array<{
+    id: TabId;
+    label: string;
+    count?: () => number;
+    tag?: () => string;
+  }> = [
     { id: 'editor', label: '1. Vehicle & Estimate' },
-    { id: 'auditor', label: '2. PDF Quote Auditor' },
+    {
+      id: 'auditor',
+      label: '2. PDF Quote Auditor',
+      tag: () =>
+        pdfAuditorAccess.unlimited
+          ? ''
+          : pdfAuditorAccess.remaining > 0
+            ? '1 FREE'
+            : 'PRO',
+    },
     { id: 'parts', label: '3. OEM Parts Lookup', count: () => activeEstimate.parts.length },
     { id: 'photos', label: '4. Damage Photos', count: () => activeEstimate.photos.length },
     { id: 'print', label: '5. A4 Estimate / Invoice' },
@@ -533,7 +579,9 @@
           onclick={() => (activeTab = item.id)}
         >
           <span>{item.label}</span>
-          {#if item.count}
+          {#if item.tag && item.tag()}
+            <span class="rail-nav__badge" style="background:rgba(185,28,28,0.85);color:#fff;">{item.tag()}</span>
+          {:else if item.count}
             <span class="rail-nav__badge">{item.count()}</span>
           {/if}
         </button>
@@ -692,6 +740,9 @@
             {workshop}
             {totals}
             {engine}
+            {licenseSession}
+            onFeatureUsageUpdate={handleFeatureUsageUpdate}
+            onOpenBilling={() => (activeTab = 'billing')}
             onMutate={persistEstimates}
             onOpenPartsLookup={() => (activeTab = 'parts')}
             onToast={showToast}
@@ -701,6 +752,9 @@
             {activeEstimate}
             {workshop}
             {engine}
+            {licenseSession}
+            onFeatureUsageUpdate={handleFeatureUsageUpdate}
+            onOpenBilling={() => (activeTab = 'billing')}
             onImportParsedEstimate={handleImportParsedEstimate}
             onToast={showToast}
           />
@@ -767,7 +821,7 @@
               <button
                 type="button"
                 class={printDocMode === 'tax-invoice' ? 'btn btn--sm btn--teal' : 'btn btn--sm'}
-                onclick={() => (printDocMode = 'tax-invoice')}
+                onclick={handleSwitchToTaxInvoice}
               >
                 ATO Tax Invoice
               </button>

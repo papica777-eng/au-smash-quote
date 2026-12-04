@@ -34,6 +34,16 @@ export interface UserAccount {
   lastLoginAt: string;
 }
 
+export type FeatureKey =
+  | 'pdfAuditor'
+  | 'bulkAudit'
+  | 'insurerRules'
+  | 'xeroTaxInvoice'
+  | 'restApiConnectors';
+
+export type FeatureEntitlements = Record<FeatureKey, number>;
+export type FeatureUsage = Record<FeatureKey, number>;
+
 export interface LicenseSession {
   valid: boolean;
   code: string;
@@ -51,6 +61,10 @@ export interface LicenseSession {
   maxResultsPerQuery?: number;
   usedLiveSearches?: number;
   maxLiveSearches?: number;
+  boundDevices?: number;
+  maxSeats?: number;
+  entitlements?: FeatureEntitlements;
+  featureUsage?: FeatureUsage;
   role?: UserRole;
   user?: UserAccount | null;
 }
@@ -572,6 +586,59 @@ export interface ParsedPdfQuoteResponse {
     quotedGrandTotalCents: number;
   };
   error?: string;
+  code?: string;
+  requiredTier?: string;
+  message?: string;
+  entitlement?: {
+    allowed: boolean;
+    unlimited?: boolean;
+    wasFreeTaste?: boolean;
+    used?: number;
+    limit?: number;
+    remaining?: number | null;
+    featureUsage?: FeatureUsage;
+  };
+}
+
+export interface FeatureConsumeResult {
+  allowed: boolean;
+  unlimited?: boolean;
+  wasFreeTaste?: boolean;
+  code?: string;
+  requiredTier?: string;
+  message?: string;
+  used?: number;
+  limit?: number;
+  remaining?: number | null;
+  featureUsage?: FeatureUsage;
+}
+
+export function getFeatureAccess(
+  session: LicenseSession | null | undefined,
+  featureKey: FeatureKey
+): { unlimited: boolean; locked: boolean; limit: number; used: number; remaining: number } {
+  if (!session || !session.valid) {
+    return { unlimited: false, locked: true, limit: 0, used: 0, remaining: 0 };
+  }
+  if (session.tier === 'ADMIN') {
+    return { unlimited: true, locked: false, limit: -1, used: 0, remaining: 999 };
+  }
+  const limit = session.entitlements?.[featureKey] ?? 0;
+  const used = session.featureUsage?.[featureKey] ?? 0;
+  if (limit === -1) {
+    return { unlimited: true, locked: false, limit: -1, used, remaining: 999 };
+  }
+  const remaining = Math.max(0, limit - used);
+  return { unlimited: false, locked: remaining <= 0, limit, used, remaining };
+}
+
+export async function consumeFeatureWithServer(featureKey: FeatureKey): Promise<FeatureConsumeResult> {
+  const res = await apiFetch('/api/features/consume', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ featureKey }),
+  });
+  return (await res.json()) as FeatureConsumeResult;
 }
 
 export async function parsePdfQuoteWithServer(file: File): Promise<ParsedPdfQuoteResponse> {
@@ -583,7 +650,13 @@ export async function parsePdfQuoteWithServer(file: File): Promise<ParsedPdfQuot
   });
   const data = (await res.json()) as ParsedPdfQuoteResponse;
   if (!res.ok || !data.ok) {
-    throw new Error(data.error || 'Could not parse PDF quote.');
+    const err = new Error(data.message || data.error || 'Could not parse PDF quote.') as Error & {
+      code?: string;
+      requiredTier?: string;
+    };
+    err.code = data.code;
+    err.requiredTier = data.requiredTier;
+    throw err;
   }
   return data;
 }

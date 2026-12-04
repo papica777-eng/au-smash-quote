@@ -3,8 +3,17 @@
     AU_INSURER_PROFILES,
     evaluateInsurerCompliance,
   } from '../data/auInsurerRules';
-  import { apiFetch, parsePdfQuoteWithServer } from '../lib/apiClient';
-  import type { ParsedPdfQuoteResponse } from '../lib/apiClient';
+  import {
+    apiFetch,
+    consumeFeatureWithServer,
+    getFeatureAccess,
+    parsePdfQuoteWithServer,
+  } from '../lib/apiClient';
+  import type {
+    FeatureUsage,
+    LicenseSession,
+    ParsedPdfQuoteResponse,
+  } from '../lib/apiClient';
   import { buildXeroInvoiceCsv, triggerCsvDownload } from '../lib/accountingExport';
   import { decodeVinDetails } from '../lib/auRegoLookup';
   import type { Estimate, QuoteTotals, WorkshopProfile } from '../lib/types';
@@ -19,11 +28,26 @@
     activeEstimate: Estimate;
     workshop: WorkshopProfile;
     engine: SmashWasmEngine;
+    licenseSession: LicenseSession;
+    onFeatureUsageUpdate: (usage: FeatureUsage) => void;
+    onOpenBilling: () => void;
     onImportParsedEstimate: (est: Estimate) => void;
     onToast: (msg: string) => void;
   }
 
-  let { activeEstimate, workshop, engine, onImportParsedEstimate, onToast }: Props = $props();
+  let {
+    activeEstimate,
+    workshop,
+    engine,
+    licenseSession,
+    onFeatureUsageUpdate,
+    onOpenBilling,
+    onImportParsedEstimate,
+    onToast,
+  }: Props = $props();
+
+  const pdfAccess = $derived(getFeatureAccess(licenseSession, 'pdfAuditor'));
+  const xeroAccess = $derived(getFeatureAccess(licenseSession, 'xeroTaxInvoice'));
 
   interface AuditedPartRow {
     description: string;
@@ -231,11 +255,16 @@
     errorMsg = '';
     try {
       const res = await parsePdfQuoteWithServer(file);
+      if (res.entitlement?.featureUsage) {
+        onFeatureUsageUpdate(res.entitlement.featureUsage);
+      }
       parsedPdf = res;
       sourceFileName = file.name;
       loadRowsFromParsed(res);
       onToast(
-        `Parsed ${file.name}: ${res.summary.partsCount} OEM parts · ${res.summary.rrCount + res.summary.repairCount + res.summary.paintCount} labour lines`
+        res.entitlement?.wasFreeTaste
+          ? `1 Free PDF Audit Preview used! Extracted ${res.summary.partsCount} OEM parts — upgrade to PRO for unlimited audits.`
+          : `Parsed ${file.name}: ${res.summary.partsCount} OEM parts · ${res.summary.rrCount + res.summary.repairCount + res.summary.paintCount} labour lines`
       );
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : 'PDF parsing failed.';
@@ -313,7 +342,16 @@
     onImportParsedEstimate(est);
   }
 
-  function handleExportXero() {
+  async function handleExportXero() {
+    if (!xeroAccess.unlimited) {
+      const check = await consumeFeatureWithServer('xeroTaxInvoice');
+      if (check.featureUsage) onFeatureUsageUpdate(check.featureUsage);
+      if (!check.allowed) {
+        errorMsg = check.message || 'Upgrade to STARTER or PRO for unlimited Xero CSV exports.';
+        onToast('Xero CSV limit reached — upgrade to STARTER (A$299/mo) or PRO (A$449/mo).');
+        return;
+      }
+    }
     const csv = buildXeroInvoiceCsv(workingEstimate, workingTotals, workshop);
     triggerCsvDownload(`xero-invoice-${workingEstimate.header.estimateNo || 'audit'}.csv`, csv);
     onToast(`Exported Xero Australia Sales Invoice CSV (${workingEstimate.header.estimateNo})`);
@@ -327,7 +365,13 @@
       <div>
         <div class="card__title">
           <span>1-Click Australian PDF Quote Auditor &amp; .soul Insurer Compliance</span>
-          <span class="pill--crimson">Assessor Exclusive</span>
+          {#if pdfAccess.unlimited}
+            <span class="pill--emerald">PRO Unlocked</span>
+          {:else if pdfAccess.remaining > 0}
+            <span class="pill--aftermarket">PRO Feature · {pdfAccess.remaining} Free Preview Left</span>
+          {:else}
+            <span class="pill--crimson">PRO Plan Required (A$449/mo)</span>
+          {/if}
         </div>
         <small style="color:#64748b;">
           Drop any Australian smash repair shop PDF quote (QuotePlus, iBodyshop, Estimage, Crashzone) to extract every OEM Part No., benchmark against live AU pricing, and calculate exact savings.
@@ -344,9 +388,23 @@
     </div>
 
     <div class="card__body">
+      {#if !pdfAccess.unlimited && pdfAccess.locked}
+        <div class="upgrade-banner">
+          <div>
+            <strong>Your 1 Free PDF Quote Auditor Preview Has Been Used</strong>
+            <div style="font-size:0.82rem;color:#475569;margin-top:0.15rem;">
+              Unlock <strong>unlimited PDF shop quote uploads</strong>, live AU overquote flagging, and <strong>.soul Insurer Write-Off auditing</strong> with <strong>PRO (A$449/mo · 2 PCs)</strong> or <strong>TEAM (A$799/mo · 5 PCs)</strong>.
+            </div>
+          </div>
+          <button type="button" class="btn btn--primary" onclick={onOpenBilling}>
+            Upgrade to PRO (A$449/mo) →
+          </button>
+        </div>
+      {/if}
+
       <div class="upload-zone">
-        <label class="upload-drop">
-          <input type="file" accept=".pdf,application/pdf" onchange={handleFileSelect} disabled={uploading} />
+        <label class="upload-drop" style={!pdfAccess.unlimited && pdfAccess.locked ? 'opacity:0.55;pointer-events:none;' : ''}>
+          <input type="file" accept=".pdf,application/pdf" onchange={handleFileSelect} disabled={uploading || (!pdfAccess.unlimited && pdfAccess.locked)} />
           <div class="upload-drop__title">
             {uploading ? 'Extracting PDF text & OEM part numbers...' : 'Click or Drop Any Australian Shop Quote PDF Here'}
           </div>
@@ -629,6 +687,19 @@
     color: #b91c1c;
     font-size: 0.83rem;
     font-weight: 600;
+  }
+
+  .upgrade-banner {
+    margin-bottom: 0.9rem;
+    padding: 0.9rem 1.05rem;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #fff5f5 0%, #fffbeb 100%);
+    border: 1px solid rgba(185, 28, 28, 0.35);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .inline-ctrl {

@@ -15,7 +15,8 @@
     getStatePortal,
   } from '../lib/auRegoLookup';
   import type { AuStateCode } from '../lib/auRegoLookup';
-  import { apiFetch } from '../lib/apiClient';
+  import { apiFetch, consumeFeatureWithServer, getFeatureAccess } from '../lib/apiClient';
+  import type { FeatureUsage, LicenseSession } from '../lib/apiClient';
   import type {
     Estimate,
     EstimateStatus,
@@ -39,6 +40,9 @@
     workshop: WorkshopProfile;
     totals: QuoteTotals;
     engine: SmashWasmEngine;
+    licenseSession?: LicenseSession | null;
+    onFeatureUsageUpdate?: (usage: FeatureUsage) => void;
+    onOpenBilling?: () => void;
     onMutate: () => void;
     onOpenPartsLookup: () => void;
     onToast: (msg: string) => void;
@@ -49,10 +53,15 @@
     workshop,
     totals,
     engine,
+    licenseSession = null,
+    onFeatureUsageUpdate,
+    onOpenBilling,
     onMutate,
     onOpenPartsLookup,
     onToast,
   }: Props = $props();
+
+  const bulkAuditAccess = $derived(getFeatureAccess(licenseSession, 'bulkAudit'));
 
   let headerOpen = $state(true);
   let activeQuickSection = $state<LabourSectionKey>('rr');
@@ -103,6 +112,18 @@
   let liveAuditMap = $state<Record<string, LivePartAudit | 'not-found' | 'offline'>>({});
 
   async function verifyAllPartsOnEbayAu() {
+    if (licenseSession && !bulkAuditAccess.unlimited) {
+      const gate = await consumeFeatureWithServer('bulkAudit');
+      if (gate.featureUsage) onFeatureUsageUpdate?.(gate.featureUsage);
+      if (!gate.allowed) {
+        onToast(gate.message || '1 Free Bulk Audit preview used — upgrade to PRO (A$449/mo) for unlimited bulk audits.');
+        onOpenBilling?.();
+        return;
+      }
+      if (gate.wasFreeTaste) {
+        onToast('Running your 1 FREE preview of Bulk eBay AU Parts Audit (unlimited on PRO A$449/mo)...');
+      }
+    }
     checkingLivePrices = true;
     let checked = 0;
     let matched = 0;

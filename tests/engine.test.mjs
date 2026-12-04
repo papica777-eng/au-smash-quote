@@ -161,15 +161,33 @@ test('HMAC-SHA256 license engine issues, verifies, rejects tampered, and revokes
     assert.equal(thirdPc.valid, false);
     assert.equal(thirdPc.code, 'DEVICE_LIMIT_REACHED');
 
-    const { resetLicenseDevices } = await import('../server/license.mjs');
+    const { resetLicenseDevices, consumeLicenseFeature } = await import('../server/license.mjs');
     assert.equal(resetLicenseDevices(proFirstLogin.id), 2);
     const afterReset = verifyLicenseKey(proFirstLogin.key, { deviceId: 'HWID-PC-3' });
     assert.equal(afterReset.valid, true);
+
+    // Tier feature gating: TRIAL gets 1 free taste of pdfAuditor, 2nd attempt requires PRO
+    const trialTaste1 = consumeLicenseFeature(quotaKey.id, 'TRIAL', 'pdfAuditor');
+    assert.equal(trialTaste1.allowed, true);
+    assert.equal(trialTaste1.wasFreeTaste, true);
+    assert.equal(trialTaste1.remaining, 0);
+    const trialTaste2 = consumeLicenseFeature(quotaKey.id, 'TRIAL', 'pdfAuditor');
+    assert.equal(trialTaste2.allowed, false);
+    assert.equal(trialTaste2.code, 'FEATURE_UPGRADE_REQUIRED');
+    assert.equal(trialTaste2.requiredTier, 'PRO');
+    // Locked on TRIAL: restApiConnectors -> 0 allowed
+    const trialRest = consumeLicenseFeature(quotaKey.id, 'TRIAL', 'restApiConnectors');
+    assert.equal(trialRest.allowed, false);
+    // Unlimited on PRO: pdfAuditor always allowed
+    const proAudit = consumeLicenseFeature(proFirstLogin.id, 'PRO', 'pdfAuditor');
+    assert.equal(proAudit.allowed, true);
+    assert.equal(proAudit.unlimited, true);
 
     const afterRow = db.prepare(`SELECT activated_at FROM licenses WHERE id = ?`).get(proFirstLogin.id);
     assert.ok(afterRow.activated_at.length > 10, 'First login must stamp activated_at');
   } finally {
     const db = getMasterDb();
+    db.prepare(`DELETE FROM license_feature_usage WHERE license_id IN (?, ?)`).run(proFirstLogin.id, quotaKey.id);
     db.prepare(`DELETE FROM license_devices WHERE license_id = ?`).run(proFirstLogin.id);
     db.prepare(`DELETE FROM licenses WHERE id = ?`).run(proFirstLogin.id);
   }
