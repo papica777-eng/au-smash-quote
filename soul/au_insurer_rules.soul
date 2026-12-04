@@ -1,0 +1,50 @@
+// AutoQuote AU — Australian Insurer Compliance & Audit Policy (.soul)
+// Compiled into Deterministic Rust/Wasm Kernel (smash_quote_engine.wasm)
+// Zero-Entropy Integer-Cent Basis Points (10000 bps = 100.00%)
+
+SOUL AU_INSURER_COMPLIANCE_MATRIX {
+  authority: "DigitalWorld AU / AutoQuote AU";
+  jurisdiction: "AUSTRALIA_FEDERAL_VIC_NSW_QLD_WA_SA";
+  currency: "AUD_CENTS_INT64";
+  gst_rate_bps: 1000;
+
+  INSURER IAG_NRMA_CGU_SGIO {
+    label: "IAG / NRMA / CGU / SGIO / RACV";
+    writeoff_threshold_bps: 6500;       // 65.00% of Pre-Accident Book Value (PABV)
+    borderline_margin_bps: 1000;        // Warn at >= 55.00% of PABV
+    new_car_oem_only_years: 3;          // Vehicles <= 3 yrs require Genuine OEM
+    max_parts_markup_bps: 1500;         // Max 15.00% parts handling markup
+    max_hourly_rate_cents: 12500;       // A$125.00/hr Ex-GST benchmark
+    overquote_flag_bps: 1500;           // Flag part if >= +15.00% above AU market median
+  }
+
+  INSURER SUNCORP_AAMI_GIO_APIA {
+    label: "Suncorp / AAMI / GIO / Apia / Shannons";
+    writeoff_threshold_bps: 6800;       // 68.00% of PABV
+    borderline_margin_bps: 1000;        // Warn at >= 58.00%
+    new_car_oem_only_years: 2;          // Vehicles <= 2 yrs require Genuine OEM
+    max_parts_markup_bps: 1500;         // Max 15.00% markup
+    max_hourly_rate_cents: 12000;       // A$120.00/hr Ex-GST benchmark
+    overquote_flag_bps: 1500;
+  }
+
+  INSURER ALLIANZ_AU {
+    label: "Allianz Australia / Club Marine";
+    writeoff_threshold_bps: 6500;       // 65.00% of PABV
+    borderline_margin_bps: 1000;
+    new_car_oem_only_years: 3;
+    max_parts_markup_bps: 1800;         // Max 18.00% markup
+    max_hourly_rate_cents: 12800;       // A$128.00/hr Ex-GST benchmark
+    overquote_flag_bps: 1500;
+  }
+
+  INSURER YOUI_BUDGET_PRIVATE {
+    label: "Youi / Budget Direct / Private Fleet";
+    writeoff_threshold_bps: 7000;       // 70.00% of PABV
+    borderline_margin_bps: 1000;
+    new_car_oem_only_years: 2;
+    max_parts_markup_bps: 2000;         // Max 20.00% markup
+    max_hourly_rate_cents: 13500;       // A$135.00/hr Ex-GST benchmark
+    overquote_flag_bps: 1500;
+  }
+}

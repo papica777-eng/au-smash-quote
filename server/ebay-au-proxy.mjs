@@ -46,6 +46,7 @@ import {
   verifyAndFulfillStripeSession,
   verifyStripeWebhookSignature,
 } from './stripe.mjs';
+import { parseAustralianQuotePdf } from './pdf-parser.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -745,6 +746,51 @@ export function startServer() {
       }
 
       const maxCap = getMaxResultsCapForTier(authCheck.tier);
+
+      if (reqUrl.pathname === '/api/quotes/parse-pdf' && req.method === 'POST') {
+        try {
+          const chunks = [];
+          let totalBytes = 0;
+          const MAX_PDF_BYTES = 10 * 1024 * 1024;
+          await new Promise((resolve, reject) => {
+            req.on('data', (chunk) => {
+              totalBytes += chunk.length;
+              if (totalBytes > MAX_PDF_BYTES) {
+                reject(new Error('PDF file exceeds 10 MB limit.'));
+                req.destroy();
+                return;
+              }
+              chunks.push(chunk);
+            });
+            req.on('end', resolve);
+            req.on('error', reject);
+          });
+
+          const rawBuf = Buffer.concat(chunks);
+          let pdfBytes;
+          const ctype = String(req.headers['content-type'] || '').toLowerCase();
+          if (ctype.includes('application/json')) {
+            const parsedBody = JSON.parse(rawBuf.toString('utf8'));
+            const b64 = String(parsedBody.pdfBase64 || '').replace(/^data:[^;]+;base64,/, '');
+            pdfBytes = new Uint8Array(Buffer.from(b64, 'base64'));
+          } else {
+            pdfBytes = new Uint8Array(rawBuf);
+          }
+
+          if (!pdfBytes || pdfBytes.length < 32) {
+            sendJson(res, 400, { error: 'Empty or invalid PDF upload.' });
+            return;
+          }
+
+          const parsedQuote = await parseAustralianQuotePdf(pdfBytes);
+          sendJson(res, 200, { ok: true, ...parsedQuote });
+        } catch (err) {
+          sendJson(res, 400, {
+            error: err instanceof Error ? err.message : 'Failed to parse Australian quote PDF.',
+          });
+        }
+        return;
+      }
 
       if (reqUrl.pathname === '/api/catalog/stats') {
         sendJson(res, 200, getMasterStats());

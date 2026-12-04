@@ -449,6 +449,63 @@ export async function updateAdminUser(payload: {
   return data;
 }
 
+export interface ParsedPdfQuoteResponse {
+  ok: boolean;
+  totalPages: number;
+  header: {
+    shopName: string;
+    shopAbn: string;
+    estimateNo: string;
+    quoteDate: string;
+    owner: string;
+    ownerAddress: string;
+    vehicle: string;
+    regNo: string;
+    vin: string;
+    colour: string;
+    insurance: string;
+    claimNo: string;
+  };
+  rr: Array<{ description: string; amountCents: number }>;
+  repair: Array<{ description: string; amountCents: number }>;
+  paint: Array<{ description: string; amountCents: number }>;
+  parts: Array<{
+    description: string;
+    partNo: string;
+    qty: number;
+    unitPriceCents: number;
+    lineTotalCents: number;
+    supplyType: 'OEM' | 'Aftermarket' | 'Recycled';
+  }>;
+  other: Array<{ description: string; amountCents: number }>;
+  summary: {
+    rrCount: number;
+    repairCount: number;
+    paintCount: number;
+    partsCount: number;
+    otherCount: number;
+    partsQuotedTotalCents: number;
+    quotedExGstCents: number;
+    quotedGstCents: number;
+    quotedGrandTotalCents: number;
+  };
+  error?: string;
+}
+
+export async function parsePdfQuoteWithServer(file: File): Promise<ParsedPdfQuoteResponse> {
+  const bytes = await file.arrayBuffer();
+  const res = await apiFetch('/api/quotes/parse-pdf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: bytes,
+  });
+  const data = (await res.json()) as ParsedPdfQuoteResponse;
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Could not parse PDF quote.');
+  }
+  return data;
+}
+
 export function formatRemainingCountdown(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const days = Math.floor(safe / 86400);

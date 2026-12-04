@@ -23,6 +23,9 @@ export interface SmashWasmEngine {
     otherCents: number
   ) => number;
   calcNetInsurerCents: (grandTotalCents: number, excessCents: number) => number;
+  evalWriteoffRatioBps: (grandTotalCents: number, pabvCents: number) => number;
+  evalInsurerWriteoffStatus: (grandTotalCents: number, pabvCents: number, thresholdBps: number) => 0 | 1 | 2;
+  evalPriceVarianceBps: (quotedCents: number, benchmarkCents: number) => number;
   validateVinIso3779: (vin: string) => 0 | 1 | 2;
   fnv1aQuoteHashHex: (payload: string) => string;
   isWasmActive: boolean;
@@ -94,6 +97,28 @@ function fbCalcNetInsurerCents(grandTotalCents: number, excessCents: number): nu
   return Math.max(0, Math.max(0, Math.trunc(grandTotalCents)) - Math.max(0, Math.trunc(excessCents)));
 }
 
+function fbEvalWriteoffRatioBps(grandTotalCents: number, pabvCents: number): number {
+  if (grandTotalCents <= 0 || pabvCents <= 0) return 0;
+  return Math.round((Math.trunc(grandTotalCents) * 10000) / Math.trunc(pabvCents));
+}
+
+function fbEvalInsurerWriteoffStatus(
+  grandTotalCents: number,
+  pabvCents: number,
+  thresholdBps: number
+): 0 | 1 | 2 {
+  if (pabvCents <= 0 || thresholdBps <= 0) return 0;
+  const ratio = fbEvalWriteoffRatioBps(grandTotalCents, pabvCents);
+  if (ratio >= thresholdBps) return 2;
+  if (ratio >= Math.max(0, thresholdBps - 1000)) return 1;
+  return 0;
+}
+
+function fbEvalPriceVarianceBps(quotedCents: number, benchmarkCents: number): number {
+  if (quotedCents <= 0 || benchmarkCents <= 0) return 0;
+  return Math.round(((Math.trunc(quotedCents) - Math.trunc(benchmarkCents)) * 10000) / Math.trunc(benchmarkCents));
+}
+
 const VIN_MAP: Record<string, number> = {
   '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
   A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8,
@@ -137,6 +162,9 @@ export const fallbackEngine: SmashWasmEngine = {
   calcQuoteExGstCents: fbCalcQuoteExGstCents,
   calcQuoteGrandTotalCents: fbCalcQuoteGrandTotalCents,
   calcNetInsurerCents: fbCalcNetInsurerCents,
+  evalWriteoffRatioBps: fbEvalWriteoffRatioBps,
+  evalInsurerWriteoffStatus: fbEvalInsurerWriteoffStatus,
+  evalPriceVarianceBps: fbEvalPriceVarianceBps,
   validateVinIso3779: fbValidateVinIso3779,
   fnv1aQuoteHashHex: fbFnv1aQuoteHashHex,
   isWasmActive: false,
@@ -248,6 +276,18 @@ export function loadSmashWasm(): Promise<SmashWasmEngine> {
           ),
         calcNetInsurerCents: (gt, excess) =>
           Number((ex.calc_net_insurer_cents as Function)(BigInt(Math.max(0, Math.trunc(gt))), BigInt(Math.max(0, Math.trunc(excess))))),
+        evalWriteoffRatioBps: (gt, pabv) =>
+          typeof ex.eval_writeoff_ratio_bps === 'function'
+            ? Number((ex.eval_writeoff_ratio_bps as Function)(BigInt(Math.max(0, Math.trunc(gt))), BigInt(Math.max(0, Math.trunc(pabv)))))
+            : fbEvalWriteoffRatioBps(gt, pabv),
+        evalInsurerWriteoffStatus: (gt, pabv, thresh) =>
+          (typeof ex.eval_insurer_writeoff_status === 'function'
+            ? Number((ex.eval_insurer_writeoff_status as Function)(BigInt(Math.max(0, Math.trunc(gt))), BigInt(Math.max(0, Math.trunc(pabv))), Math.max(0, Math.trunc(thresh))))
+            : fbEvalInsurerWriteoffStatus(gt, pabv, thresh)) as 0 | 1 | 2,
+        evalPriceVarianceBps: (q, b) =>
+          typeof ex.eval_price_variance_bps === 'function'
+            ? Number((ex.eval_price_variance_bps as Function)(BigInt(Math.max(0, Math.trunc(q))), BigInt(Math.max(0, Math.trunc(b)))))
+            : fbEvalPriceVarianceBps(q, b),
         validateVinIso3779: (vin) => {
           const clean = vin.trim().toUpperCase();
           return withUtf8(clean, (ptr, len) => (ex.validate_vin_iso3779 as Function)(ptr, len)) as 0 | 1 | 2;

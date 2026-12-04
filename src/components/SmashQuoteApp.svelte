@@ -52,10 +52,13 @@
   import LicenseGate from './LicenseGate.svelte';
   import type { AuthSuccessPayload } from './LicenseGate.svelte';
   import PartsLookupPanel from './PartsLookupPanel.svelte';
+  import QuoteAuditorPanel from './QuoteAuditorPanel.svelte';
   import SavedQuotesPanel from './SavedQuotesPanel.svelte';
+  import { buildXeroInvoiceCsv, triggerCsvDownload } from '../lib/accountingExport';
 
   type TabId =
     | 'editor'
+    | 'auditor'
     | 'parts'
     | 'photos'
     | 'history'
@@ -187,6 +190,20 @@
     a.click();
     URL.revokeObjectURL(url);
     showToast(`Exported Estimate #${activeEstimate.header.estimateNo} JSON`);
+  }
+
+  function handleExportXeroCsv() {
+    const csv = buildXeroInvoiceCsv(activeEstimate, totals, workshop);
+    triggerCsvDownload(`xero-invoice-${activeEstimate.header.estimateNo || 'draft'}.csv`, csv);
+    showToast(`Exported Xero Australia Sales Invoice CSV (#${activeEstimate.header.estimateNo})`);
+  }
+
+  function handleImportParsedEstimate(est: Estimate) {
+    estimates = [est, ...estimates];
+    activeEstimateId = est.id;
+    saveEstimates(estimates);
+    activeTab = 'editor';
+    showToast(`Imported PDF Estimate #${est.header.estimateNo} (${est.parts.length} parts) into Editor`);
   }
 
   function handleExportAllJson() {
@@ -457,6 +474,7 @@
 
   const BASE_NAV_ITEMS: Array<{ id: TabId; label: string; count?: () => number }> = [
     { id: 'editor', label: 'Active Estimate' },
+    { id: 'auditor', label: 'PDF Quote Auditor' },
     { id: 'parts', label: 'OEM Parts Lookup', count: () => activeEstimate.parts.length },
     { id: 'photos', label: 'Damage Photos', count: () => activeEstimate.photos.length },
     { id: 'history', label: 'Saved Quotes', count: () => estimates.length },
@@ -588,6 +606,9 @@
         <button class="btn btn--sm" type="button" onclick={handleCreateBlank}>
           + New Quote
         </button>
+        <button class="btn btn--sm" type="button" onclick={handleExportXeroCsv}>
+          Xero CSV
+        </button>
         <button class="btn btn--sm" type="button" onclick={handleExportActiveJson}>
           Export JSON
         </button>
@@ -630,6 +651,14 @@
             {engine}
             onMutate={persistEstimates}
             onOpenPartsLookup={() => (activeTab = 'parts')}
+            onToast={showToast}
+          />
+        {:else if activeTab === 'auditor'}
+          <QuoteAuditorPanel
+            {activeEstimate}
+            {workshop}
+            {engine}
+            onImportParsedEstimate={handleImportParsedEstimate}
             onToast={showToast}
           />
         {:else if activeTab === 'parts'}

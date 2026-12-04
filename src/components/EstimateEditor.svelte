@@ -3,6 +3,18 @@
     QUICK_LABOUR_TEMPLATES,
     VEHICLE_REPAIR_PACKS,
   } from '../data/demoEstimate107';
+  import {
+    AU_LABOUR_TIMES,
+    AU_VEHICLE_CLASSES,
+    scaleLabourHours,
+  } from '../data/auLabourTimes';
+  import type { AuLabourTimeItem, LabourCategory } from '../data/auLabourTimes';
+  import {
+    AU_PPSR_URL,
+    AU_STATE_REGO_PORTALS,
+    getStatePortal,
+  } from '../lib/auRegoLookup';
+  import type { AuStateCode } from '../lib/auRegoLookup';
   import { apiFetch } from '../lib/apiClient';
   import type {
     Estimate,
@@ -45,6 +57,41 @@
   let headerOpen = $state(true);
   let activeQuickSection = $state<LabourSectionKey>('rr');
   let checkingLivePrices = $state(false);
+  let selectedAuState = $state<AuStateCode>('VIC');
+  let labourMatrixOpen = $state(false);
+  let labourMatrixCat = $state<LabourCategory>('Front End');
+  let vehicleClassId = $state<'sedan' | 'suv' | 'ute' | 'prestige'>('suv');
+
+  const activeStatePortal = $derived(getStatePortal(selectedAuState));
+  const activeVehicleClass = $derived(
+    AU_VEHICLE_CLASSES.find((c) => c.id === vehicleClassId) || AU_VEHICLE_CLASSES[0]
+  );
+
+  function insertStandardLabourItem(item: AuLabourTimeItem) {
+    const mult = activeVehicleClass.multiplier;
+    const rate = workshop.defaultLabourRateCents || 11000;
+    const addedParts: string[] = [];
+
+    if (item.rrHours > 0) {
+      const h = scaleLabourHours(item.rrHours, mult);
+      const hh = Math.round(h * 100);
+      addLabourRow('rr', item.description, engine.calcLabourLineCents(hh, rate), hh);
+      addedParts.push(`RR ${h}h`);
+    }
+    if (item.repairHours > 0) {
+      const h = scaleLabourHours(item.repairHours, mult);
+      const hh = Math.round(h * 100);
+      addLabourRow('repair', item.description, engine.calcLabourLineCents(hh, rate), hh);
+      addedParts.push(`Repair ${h}h`);
+    }
+    if (item.paintHours > 0) {
+      const h = scaleLabourHours(item.paintHours, mult);
+      const hh = Math.round(h * 100);
+      addLabourRow('paint', item.description, engine.calcLabourLineCents(hh, rate), hh);
+      addedParts.push(`Paint ${h}h`);
+    }
+    onToast(`Added AU Standard Labour: ${item.description} (${addedParts.join(' · ')})`);
+  }
 
   interface LivePartAudit {
     count: number;
@@ -317,8 +364,42 @@
           <input class="field__input field__input--mono" bind:value={estimate.header.quoteDate} oninput={onMutate} />
         </label>
         <label class="field">
-          <span class="field__label">Reg No (Rego)</span>
-          <input class="field__input field__input--mono" style="text-transform:uppercase;" bind:value={estimate.header.regNo} oninput={onMutate} />
+          <span class="field__label">Reg No (Rego) &amp; AU State</span>
+          <div style="display:flex;gap:0.35rem;">
+            <input class="field__input field__input--mono" style="text-transform:uppercase;" bind:value={estimate.header.regNo} oninput={onMutate} placeholder="e.g. BCC298" />
+            <select
+              class="field__select"
+              style="width:78px;padding:0.4rem 0.35rem;font-weight:700;"
+              bind:value={selectedAuState}
+              aria-label="Australian State"
+            >
+              {#each AU_STATE_REGO_PORTALS as st (st.state)}
+                <option value={st.state}>{st.state}</option>
+              {/each}
+            </select>
+          </div>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.2rem;font-size:0.7rem;">
+            <a
+              href={activeStatePortal.checkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pill--oem"
+              style="text-decoration:none;"
+              title={activeStatePortal.agency}
+            >
+              {activeStatePortal.state} Rego Check ↗
+            </a>
+            <a
+              href={AU_PPSR_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pill--aftermarket"
+              style="text-decoration:none;"
+              title="Official Australian Government PPSR Written-Off Vehicle Search"
+            >
+              PPSR Write-Off ↗
+            </a>
+          </div>
         </label>
         <label class="field">
           <span class="field__label">VIN (17-char ISO-3779)</span>
@@ -435,6 +516,80 @@
             }}
           />
         </label>
+      </div>
+    </div>
+  {/if}
+</section>
+
+<!-- Standard Australian Collision Labour Times Matrix -->
+<section class="card">
+  <div class="card__header">
+    <h2 class="card__title">
+      AU Standard Collision Labour Times Matrix (42 Operations)
+      <span class="pill--oem">{activeVehicleClass.label}</span>
+    </h2>
+    <div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap;">
+      <select
+        class="field__select"
+        style="width:auto;padding:0.28rem 0.55rem;font-size:0.78rem;font-weight:600;"
+        bind:value={vehicleClassId}
+        aria-label="Vehicle Class Multiplier"
+      >
+        {#each AU_VEHICLE_CLASSES as vc (vc.id)}
+          <option value={vc.id}>{vc.label}</option>
+        {/each}
+      </select>
+      <button class="btn btn--sm btn--teal" type="button" onclick={() => (labourMatrixOpen = !labourMatrixOpen)}>
+        {labourMatrixOpen ? 'Hide Labour Times' : 'Browse Standard AU Hours'}
+      </button>
+    </div>
+  </div>
+  {#if labourMatrixOpen}
+    <div class="card__body" style="display:flex;flex-direction:column;gap:0.7rem;">
+      <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+        {#each (['Front End', 'Rear End', 'Side & Doors', 'Glass, Paint & ADAS'] as LabourCategory[]) as cat}
+          <button
+            type="button"
+            class={labourMatrixCat === cat ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+            onclick={() => (labourMatrixCat = cat)}
+          >
+            {cat}
+          </button>
+        {/each}
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Operation</th>
+              <th class="col-num">R&amp;R (hrs)</th>
+              <th class="col-num">Repair (hrs)</th>
+              <th class="col-num">Paint (hrs)</th>
+              <th class="col-num">Est. AUD (@ {formatAud(workshop.defaultLabourRateCents || 11000)}/hr)</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each AU_LABOUR_TIMES.filter((x) => x.category === labourMatrixCat) as item (item.code)}
+              {@const rrH = scaleLabourHours(item.rrHours, activeVehicleClass.multiplier)}
+              {@const repH = scaleLabourHours(item.repairHours, activeVehicleClass.multiplier)}
+              {@const pntH = scaleLabourHours(item.paintHours, activeVehicleClass.multiplier)}
+              {@const totCents = engine.calcLabourLineCents(Math.round((rrH + repH + pntH) * 100), workshop.defaultLabourRateCents || 11000)}
+              <tr>
+                <td style="font-weight:600;font-size:0.8rem;">{item.description}</td>
+                <td class="col-num">{rrH > 0 ? rrH.toFixed(1) : '—'}</td>
+                <td class="col-num">{repH > 0 ? repH.toFixed(1) : '—'}</td>
+                <td class="col-num">{pntH > 0 ? pntH.toFixed(1) : '—'}</td>
+                <td class="col-num" style="font-weight:700;">{formatAud(totCents)}</td>
+                <td>
+                  <button type="button" class="btn btn--sm btn--teal" onclick={() => insertStandardLabourItem(item)}>
+                    + Add
+                  </button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
       </div>
     </div>
   {/if}

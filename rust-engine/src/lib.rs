@@ -130,6 +130,61 @@ pub extern "C" fn calc_net_insurer_cents(grand_total_cents: i64, excess_cents: i
     gt.saturating_sub(ex).max(0)
 }
 
+/// Repair-to-Pre-Accident-Value ratio in basis points (`6500` = `65.00%`).
+/// Returns `0` when `pabv_cents <= 0`.
+#[no_mangle]
+pub extern "C" fn eval_writeoff_ratio_bps(grand_total_cents: i64, pabv_cents: i64) -> i32 {
+    if grand_total_cents <= 0 || pabv_cents <= 0 {
+        return 0;
+    }
+    let num = (grand_total_cents as i128).saturating_mul(10_000);
+    let den = pabv_cents as i128;
+    let bps = (num + den / 2) / den;
+    bps.clamp(0, i32::MAX as i128) as i32
+}
+
+/// Evaluates Australian insurer Total Loss / Statutory Write-Off compliance (from `.soul` policy):
+/// - `0` = Repairable OK (safely below threshold)
+/// - `1` = Borderline Warning (within 10.00% / 1000 bps of write-off threshold)
+/// - `2` = Total Loss / Write-Off Threshold Reached or Exceeded
+#[no_mangle]
+pub extern "C" fn eval_insurer_writeoff_status(
+    grand_total_cents: i64,
+    pabv_cents: i64,
+    threshold_bps: u32,
+) -> i32 {
+    if pabv_cents <= 0 || threshold_bps == 0 {
+        return 0;
+    }
+    let ratio = eval_writeoff_ratio_bps(grand_total_cents, pabv_cents);
+    let thresh = threshold_bps as i32;
+    if ratio >= thresh {
+        2
+    } else if ratio >= (thresh - 1_000).max(0) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Signed price variance in basis points between a shop's quoted price and an AU market benchmark:
+/// `+2500` = quoted +25.00% ABOVE market; `-1000` = quoted 10.00% BELOW market.
+#[no_mangle]
+pub extern "C" fn eval_price_variance_bps(quoted_cents: i64, benchmark_cents: i64) -> i32 {
+    if quoted_cents <= 0 || benchmark_cents <= 0 {
+        return 0;
+    }
+    let diff = (quoted_cents as i128) - (benchmark_cents as i128);
+    let num = diff.saturating_mul(10_000);
+    let den = benchmark_cents as i128;
+    let bps = if num >= 0 {
+        (num + den / 2) / den
+    } else {
+        (num - den / 2) / den
+    };
+    bps.clamp(i32::MIN as i128, i32::MAX as i128) as i32
+}
+
 fn vin_char_value(b: u8) -> Option<u32> {
     match b {
         b'0'..=b'9' => Some((b - b'0') as u32),
@@ -271,5 +326,21 @@ mod tests {
         let h2 = unsafe { fnv1a_quote_hash(payload.as_ptr(), payload.len()) };
         assert_eq!(h1, h2);
         assert_ne!(h1, 0);
+    }
+
+    #[test]
+    fn insurer_writeoff_and_variance_kernel() {
+        // $18,588.72 quote on $25,000.00 PABV = 74.35% -> Write-Off under IAG 65% rule
+        assert_eq!(eval_writeoff_ratio_bps(1_858_872, 2_500_000), 7435);
+        assert_eq!(eval_insurer_writeoff_status(1_858_872, 2_500_000, 6500), 2);
+        // Same quote on $31,000.00 PABV = 59.96% -> Borderline Warning under 65%
+        assert_eq!(eval_insurer_writeoff_status(1_858_872, 3_100_000, 6500), 1);
+        // Same quote on $40,000.00 PABV = 46.47% -> Repairable OK
+        assert_eq!(eval_insurer_writeoff_status(1_858_872, 4_000_000, 6500), 0);
+
+        // Quoted $1,250 vs Market $1,000 = +2500 bps (+25%)
+        assert_eq!(eval_price_variance_bps(125_000, 100_000), 2500);
+        // Quoted $880 vs Market $1,000 = -1200 bps (-12%)
+        assert_eq!(eval_price_variance_bps(88_000, 100_000), -1200);
     }
 }

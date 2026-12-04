@@ -61,6 +61,12 @@ test('Rust/Wasm smash_quote_engine matches Estimate #107 to the exact cent and v
   const h2 = BigInt.asUintN(64, callStringFn(ex, 'fnv1a_quote_hash', '107|JMFXTGF8WKZ010280|1858872'));
   assert.equal(h1, h2);
   assert.ok(h1 > 0n);
+
+  // .soul Insurer Write-Off & Market Variance Wasm kernel
+  assert.equal(ex.eval_writeoff_ratio_bps(1858872n, 2500000n), 7435);
+  assert.equal(ex.eval_insurer_writeoff_status(1858872n, 2500000n, 6500), 2);
+  assert.equal(ex.eval_insurer_writeoff_status(1858872n, 4000000n, 6500), 0);
+  assert.equal(ex.eval_price_variance_bps(125000n, 100000n), 2500);
 });
 
 test('Astro production build outputs clean dist/ with Zero-Trust pre-auth shell and Wasm binary', () => {
@@ -259,4 +265,25 @@ test('SaaS Auth, RBAC Admin Updates, and Stripe AUD Fulfillment with 25% Partner
       db.prepare(`DELETE FROM licenses WHERE id = ?`).run(lid);
     }
   }
+});
+
+test('1-Click Australian PDF Quote Parser extracts real Estimate #107 PDF cleanly', async () => {
+  const samplePdfPath = 'C:\\Users\\papic\\Desktop\\MITSUBISHI OUTLANDER QUOTE.pdf';
+  if (!fs.existsSync(samplePdfPath)) return; // Skip cleanly on CI/Akash without Desktop file
+  const { parseAustralianQuotePdf } = await import('../server/pdf-parser.mjs');
+  const bytes = new Uint8Array(fs.readFileSync(samplePdfPath));
+  const parsed = await parseAustralianQuotePdf(bytes);
+
+  assert.equal(parsed.totalPages, 2);
+  assert.equal(parsed.header.estimateNo, '107');
+  assert.equal(parsed.header.vin, 'JMFXTGF8WKZ010280');
+  assert.equal(parsed.header.regNo, 'BCC298');
+  assert.equal(parsed.summary.partsCount, 12);
+  assert.equal(parsed.summary.partsQuotedTotalCents, 768884);
+  assert.equal(parsed.summary.quotedGrandTotalCents, 1858872);
+
+  const sensors = parsed.parts.find((p) => p.partNo === 'MI-8651A253WB');
+  assert.ok(sensors, 'Must extract MI-8651A253WB parking sensors');
+  assert.equal(sensors.qty, 2);
+  assert.equal(sensors.unitPriceCents, 49992);
 });
