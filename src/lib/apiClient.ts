@@ -44,6 +44,16 @@ export type FeatureKey =
 export type FeatureEntitlements = Record<FeatureKey, number>;
 export type FeatureUsage = Record<FeatureKey, number>;
 
+export interface LicenseCreditEntry {
+  id: number;
+  source_type: 'stripe_checkout' | 'stacked_key' | 'initial_issue' | string;
+  source_ref: string;
+  added_hours: number;
+  tier_after: string;
+  new_expires_at: string;
+  created_at: string;
+}
+
 export interface LicenseSession {
   valid: boolean;
   code: string;
@@ -55,6 +65,7 @@ export interface LicenseSession {
   activatedAt?: string;
   expiresAt?: string;
   remainingSeconds?: number;
+  remainingDays?: number;
   weeklyLimit?: number;
   weeklyUsed?: number;
   weeklyRemaining?: number | null;
@@ -65,6 +76,7 @@ export interface LicenseSession {
   maxSeats?: number;
   entitlements?: FeatureEntitlements;
   featureUsage?: FeatureUsage;
+  creditHistory?: LicenseCreditEntry[];
   role?: UserRole;
   user?: UserAccount | null;
 }
@@ -412,6 +424,7 @@ export async function createStripeCheckout(payload: {
   email?: string;
   clientName?: string;
   resellerCode?: string;
+  existingLicenseId?: string;
 }): Promise<{ checkoutUrl: string; sessionId: string; paymentId: string; amountAudCents: number; tier: string }> {
   const res = await apiFetch('/api/billing/checkout', {
     method: 'POST',
@@ -441,6 +454,9 @@ export async function createStripeCheckout(payload: {
 export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
   paid: boolean;
   alreadyFulfilled?: boolean;
+  stacked?: boolean;
+  addedDays?: number;
+  remainingDays?: number;
   tier?: string;
   licenseId?: string;
   licenseKey?: string;
@@ -456,12 +472,48 @@ export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
   return (await res.json()) as {
     paid: boolean;
     alreadyFulfilled?: boolean;
+    stacked?: boolean;
+    addedDays?: number;
+    remainingDays?: number;
     tier?: string;
     licenseId?: string;
     licenseKey?: string;
     expiresAt?: string;
     weeklyLimit?: number;
     error?: string;
+  };
+}
+
+export async function stackTopUpKeyWithServer(topUpKey: string): Promise<{
+  ok: boolean;
+  error?: string;
+  redeemedKeyId?: string;
+  redeemedTier?: string;
+  tier?: string;
+  addedHours?: number;
+  addedDays?: number;
+  remainingDays?: number;
+  remainingSeconds?: number;
+  expiresAt?: string;
+  creditHistory?: LicenseCreditEntry[];
+}> {
+  const res = await apiFetch('/api/license/stack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topUpKey }),
+  });
+  return (await res.json()) as {
+    ok: boolean;
+    error?: string;
+    redeemedKeyId?: string;
+    redeemedTier?: string;
+    tier?: string;
+    addedHours?: number;
+    addedDays?: number;
+    remainingDays?: number;
+    remainingSeconds?: number;
+    expiresAt?: string;
+    creditHistory?: LicenseCreditEntry[];
   };
 }
 

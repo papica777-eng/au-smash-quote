@@ -35,6 +35,7 @@ import {
   getMaxResultsCapForTier,
   issueLicenseKey,
   listLicenses,
+  redeemTopUpKeyIntoActiveLicense,
   resetLicenseDevices,
   updateLicenseAdmin,
   verifyLicenseKey,
@@ -591,12 +592,21 @@ export function startServer() {
           req.headers.origin && /^https?:\/\//i.test(req.headers.origin)
             ? req.headers.origin
             : 'https://autoquote.digitalworldau.com';
+        const existingLicId =
+          body.existingLicenseId ||
+          (actor.licCheck?.id && actor.licCheck.tier !== 'ADMIN' ? actor.licCheck.id : '');
         const result = await createStripeCheckoutSession({
           tier: body.tier,
           email: body.email || actor.userRow?.email || '',
           userId: actor.userRow?.id || '',
-          clientName: body.clientName || actor.userRow?.company_name || actor.userRow?.full_name || '',
+          clientName:
+            body.clientName ||
+            actor.licCheck?.client ||
+            actor.userRow?.company_name ||
+            actor.userRow?.full_name ||
+            '',
           resellerCode: body.resellerCode || actor.userRow?.reseller_code || '',
+          existingLicenseId: existingLicId,
           originUrl: hostOrigin,
         });
         sendJson(res, 200, result);
@@ -772,6 +782,13 @@ export function startServer() {
       }
 
       const maxCap = getMaxResultsCapForTier(authCheck.tier);
+
+      if (reqUrl.pathname === '/api/license/stack' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const result = redeemTopUpKeyIntoActiveLicense(authCheck.id, body.topUpKey);
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
 
       if (reqUrl.pathname === '/api/features/consume' && req.method === 'POST') {
         const body = await readJsonBody(req);

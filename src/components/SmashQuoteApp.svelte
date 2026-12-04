@@ -198,6 +198,15 @@
     showToast(`Exported Estimate #${activeEstimate.header.estimateNo} JSON`);
   }
 
+  async function handleRefreshSession() {
+    const stored = getStoredLicenseKey();
+    if (!stored) return;
+    const check = await verifyLicenseWithServer(stored);
+    if (check.valid) {
+      startLicenseSession(check, currentUser, currentRole);
+    }
+  }
+
   function handleFeatureUsageUpdate(usage: FeatureUsage) {
     if (licenseSession) {
       licenseSession = { ...licenseSession, featureUsage: { ...usage } };
@@ -450,7 +459,9 @@
               );
               activeTab = 'billing';
               showToast(
-                `Payment confirmed! Activated ${fulfillment.tier} license (${fulfillment.licenseId}) for 30 days.`
+                fulfillment.stacked
+                  ? `Payment confirmed! Stacked +${fulfillment.addedDays || 30} days onto your ${fulfillment.tier} key (Total balance: ${fulfillment.remainingDays} days).`
+                  : `Payment confirmed! New ${fulfillment.tier} key (${fulfillment.licenseId}) activated for 30 days & saved on this PC.`
               );
               authChecking = false;
               return;
@@ -840,6 +851,7 @@
             {remainingSeconds}
             user={currentUser}
             role={currentRole}
+            onRefreshSession={handleRefreshSession}
             onToast={showToast}
           />
         {:else if activeTab === 'admin' && isManagerOrPartner}

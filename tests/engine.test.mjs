@@ -288,6 +288,45 @@ test('SaaS Auth, RBAC Admin Updates, and Stripe AUD Fulfillment with 25% Partner
     const commReport = listPaymentsAndCommissions(partnerCode);
     assert.equal(commReport.totalPaidAudCents, 44900);
     assert.equal(commReport.totalCommissionAudCents, Math.round(44900 * 0.25));
+
+    // 7. Stacking a 2nd 30-day key + Stripe renewal accumulates total days (30 + 30 + 30 = ~90 days)
+    const { issueLicenseKey, redeemTopUpKeyIntoActiveLicense } = await import('../server/license.mjs');
+    const topUpKey = issueLicenseKey({
+      id: `TEST-TOPUP-${unique}`,
+      client: 'TopUp Voucher',
+      tier: 'TEAM',
+      hours: 720,
+      activateOnFirstLogin: true,
+    });
+    createdLicIds.push(topUpKey.id);
+
+    const stackedKey = redeemTopUpKeyIntoActiveLicense(fulfilled1.licenseId, topUpKey.key);
+    assert.equal(stackedKey.ok, true);
+    assert.equal(stackedKey.tier, 'TEAM', 'Stacking higher tier must promote active license to TEAM');
+    assert.ok(stackedKey.remainingDays >= 59 && stackedKey.remainingDays <= 61, `Expected ~60 days, got ${stackedKey.remainingDays}`);
+
+    // Double-redeem of the same top-up key must be rejected
+    const doubleRedeem = redeemTopUpKeyIntoActiveLicense(fulfilled1.licenseId, topUpKey.key);
+    assert.equal(doubleRedeem.ok, false);
+
+    // Stripe renewal on existing_license_id stacks another +30 days -> ~90 days!
+    const renewalStripeId = `cs_test_renew_${unique}`;
+    const renewed = fulfillPaidCheckoutRecord({
+      id: renewalStripeId,
+      amount_total: 44900,
+      customer_email: email,
+      metadata: {
+        plan_tier: 'PRO',
+        existing_license_id: fulfilled1.licenseId,
+      },
+    });
+    assert.equal(renewed.stacked, true);
+    assert.equal(renewed.licenseId, fulfilled1.licenseId);
+    assert.equal(renewed.tier, 'TEAM', 'Renewal must never downgrade existing TEAM tier');
+    assert.ok(renewed.remainingDays >= 89 && renewed.remainingDays <= 91, `Expected ~90 days, got ${renewed.remainingDays}`);
+    const dbCleanup = getMasterDb();
+    dbCleanup.prepare(`DELETE FROM payments WHERE stripe_session_id = ?`).run(renewalStripeId);
+    dbCleanup.prepare(`DELETE FROM license_credit_log WHERE license_id = ?`).run(fulfilled1.licenseId);
   } finally {
     const db = getMasterDb();
     if (createdUserId) {

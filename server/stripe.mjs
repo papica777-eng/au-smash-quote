@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getMasterDb } from './db.mjs';
 import { assignLicenseToUser } from './auth.mjs';
-import { issueLicenseKey } from './license.mjs';
+import { issueLicenseKey, stackDaysOntoLicense } from './license.mjs';
 import { getPlanSpec, RESELLER_COMMISSION_RATE } from './plans.mjs';
 
 const STRIPE_API = 'https://api.stripe.com/v1';
@@ -42,6 +42,7 @@ export async function createStripeCheckoutSession({
   userId = '',
   clientName = '',
   resellerCode = '',
+  existingLicenseId = '',
   originUrl = 'https://autoquote.digitalworldau.com',
 }) {
   const plan = getPlanSpec(tier);
@@ -57,8 +58,10 @@ export async function createStripeCheckoutSession({
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'aud',
     'line_items[0][price_data][unit_amount]': String(plan.priceAudCents),
-    'line_items[0][price_data][product_data][name]': `AutoQuote AU — ${plan.label} (30-Day License)`,
-    'line_items[0][price_data][product_data][description]': `${plan.weeklyLimit} Australian parts lookups/week · 163 AU makes · 7,348+ crash parts · Live eBay AU API`,
+    'line_items[0][price_data][product_data][name]': existingLicenseId
+      ? `AutoQuote AU — ${plan.label} (+30 Days Top-Up / Renewal)`
+      : `AutoQuote AU — ${plan.label} (30-Day License Key)`,
+    'line_items[0][price_data][product_data][description]': `${plan.weeklyLimit} Australian parts lookups/week · ${plan.maxSeats} bound PC${plan.maxSeats === 1 ? '' : 's'} · 7,348+ crash parts · Live eBay AU API`,
     success_url: `${cleanOrigin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${cleanOrigin}/?checkout=cancelled`,
     'metadata[payment_id]': paymentId,
@@ -66,6 +69,7 @@ export async function createStripeCheckoutSession({
     'metadata[user_id]': userId,
     'metadata[client_name]': clientName || email || 'AutoQuote AU Client',
     'metadata[reseller_code]': resellerCode,
+    'metadata[existing_license_id]': existingLicenseId || '',
   };
 
   if (email) {
@@ -121,17 +125,52 @@ export function fulfillPaidCheckoutRecord(stripeSession) {
   const email = String(stripeSession.customer_details?.email || stripeSession.customer_email || existing?.email || '');
   const clientName = String(meta.client_name || email || 'AutoQuote AU Licensed Client');
   const resellerCode = String(meta.reseller_code || existing?.reseller_code || '');
+  const existingLicId = String(meta.existing_license_id || '').trim();
 
-  const issued = issueLicenseKey({
-    client: clientName,
-    tier: plan.tier,
-    hours: plan.durationHours,
-    weeklyLimit: plan.weeklyLimit,
-    maxLiveSearches: plan.weeklyLimit * 5,
-    activateOnFirstLogin: false,
-    resellerCode,
-    userId,
-  });
+  // If the client already has a non-ADMIN key, STACK +30 days directly onto it (preserving all remaining days!)
+  let issued;
+  let stacked = false;
+  let remainingDays = Math.round(plan.durationHours / 24);
+  if (existingLicId) {
+    const existingLicRow = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(existingLicId);
+    if (existingLicRow && existingLicRow.tier !== 'ADMIN' && existingLicRow.license_key) {
+      const stackedRes = stackDaysOntoLicense(existingLicId, {
+        addedHours: plan.durationHours,
+        tier: plan.tier,
+        sourceType: 'stripe_checkout',
+        sourceRef: sessionId,
+      });
+      if (stackedRes) {
+        stacked = true;
+        remainingDays = stackedRes.remainingDays;
+        issued = {
+          id: existingLicRow.id,
+          key: existingLicRow.license_key,
+          tier: stackedRes.tier,
+          expiresAt: stackedRes.expiresAt,
+          weeklyLimit: stackedRes.weeklyLimit,
+        };
+      }
+    }
+  }
+
+  if (!issued) {
+    issued = issueLicenseKey({
+      client: clientName,
+      tier: plan.tier,
+      hours: plan.durationHours,
+      weeklyLimit: plan.weeklyLimit,
+      maxLiveSearches: plan.weeklyLimit * 5,
+      activateOnFirstLogin: false,
+      resellerCode,
+      userId,
+    });
+    db.prepare(`
+      INSERT INTO license_credit_log (
+        license_id, source_type, source_ref, added_hours, tier_after, new_expires_at, created_at
+      ) VALUES (?, 'stripe_checkout', ?, ?, ?, ?, ?)
+    `).run(issued.id, sessionId, plan.durationHours, plan.tier, issued.expiresAt, new Date().toISOString());
+  }
 
   if (userId) {
     assignLicenseToUser(userId, issued);
@@ -167,7 +206,10 @@ export function fulfillPaidCheckoutRecord(stripeSession) {
 
   return {
     alreadyFulfilled: false,
-    tier: plan.tier,
+    stacked,
+    addedDays: Math.round(plan.durationHours / 24),
+    remainingDays,
+    tier: issued.tier || plan.tier,
     licenseId: issued.id,
     licenseKey: issued.key,
     expiresAt: issued.expiresAt,

@@ -401,6 +401,7 @@ export function verifyLicenseKey(
   }
 
   const featureUsage = getLicenseFeatureUsage(payload.id);
+  const creditHistory = getLicenseCreditHistory(payload.id);
 
   return {
     valid: true,
@@ -412,6 +413,7 @@ export function verifyLicenseKey(
     activatedAt: activatedAt || nowIso,
     expiresAt: effectiveExpIso,
     remainingSeconds,
+    remainingDays: Number((remainingSeconds / 86400).toFixed(1)),
     weeklyLimit,
     weeklyUsed,
     weeklyRemaining: weeklyLimit > 0 ? Math.max(0, weeklyLimit - weeklyUsed) : null,
@@ -422,6 +424,142 @@ export function verifyLicenseKey(
     maxSeats,
     entitlements: planSpec.entitlements,
     featureUsage,
+    creditHistory,
+  };
+}
+
+const TIER_RANK = { TRIAL: 0, STARTER: 1, PRO: 2, TEAM: 3, ADMIN: 4 };
+
+export function getLicenseCreditHistory(licenseId) {
+  const db = getMasterDb();
+  return db
+    .prepare(
+      `SELECT id, source_type, source_ref, added_hours, tier_after, new_expires_at, created_at
+       FROM license_credit_log
+       WHERE license_id = ?
+       ORDER BY id DESC
+       LIMIT 25`
+    )
+    .all(String(licenseId || '').trim());
+}
+
+/**
+ * Adds hours/days onto an existing license (preserving all remaining time!) and
+ * promotes tier/weeklyLimit if the new credit is a higher tier.
+ */
+export function stackDaysOntoLicense(
+  targetLicenseId,
+  { addedHours, tier, sourceType = 'stripe_checkout', sourceRef = '' }
+) {
+  const db = getMasterDb();
+  const cleanId = String(targetLicenseId || '').trim();
+  const existing = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(cleanId);
+  if (!existing) return null;
+
+  const hours = Math.max(1, Math.round(Number(addedHours) || 720));
+  const nowMs = Date.now();
+  let currentExpMs = Date.parse(existing.expires_at) || nowMs;
+  if (Number(existing.duration_seconds || 0) > 0 && existing.activated_at) {
+    const actEndMs = Date.parse(existing.activated_at) + Number(existing.duration_seconds) * 1000;
+    if (!Number.isNaN(actEndMs)) {
+      currentExpMs = Math.min(currentExpMs, actEndMs);
+    }
+  }
+  const baseMs = Math.max(nowMs, currentExpMs);
+  const newExpIso = new Date(baseMs + hours * 3600 * 1000).toISOString();
+
+  const existingTier = String(existing.tier || 'TRIAL').toUpperCase();
+  const incomingTier = getPlanSpec(tier || existingTier).tier;
+  const nextTier =
+    (TIER_RANK[incomingTier] ?? 0) >= (TIER_RANK[existingTier] ?? 0)
+      ? incomingTier
+      : existingTier;
+
+  const nextPlan = getPlanSpec(nextTier);
+  const nextWeekly =
+    nextTier === 'ADMIN'
+      ? 0
+      : Math.max(Number(existing.weekly_limit || 0), Number(nextPlan.weeklyLimit || 0));
+  const nextMaxLive =
+    nextTier === 'ADMIN'
+      ? 0
+      : Math.max(Number(existing.max_live_searches || 0), nextWeekly * 5);
+
+  const nowIso = new Date(nowMs).toISOString();
+  db.prepare(`
+    UPDATE licenses
+    SET tier = ?, expires_at = ?, duration_seconds = 0, weekly_limit = ?, max_live_searches = ?, revoked = 0
+    WHERE id = ?
+  `).run(nextTier, newExpIso, nextWeekly, nextMaxLive, cleanId);
+
+  db.prepare(`
+    INSERT INTO license_credit_log (
+      license_id, source_type, source_ref, added_hours, tier_after, new_expires_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(cleanId, sourceType, String(sourceRef || ''), hours, nextTier, newExpIso, nowIso);
+
+  const remainingSeconds = Math.max(0, Math.floor((Date.parse(newExpIso) - nowMs) / 1000));
+  return {
+    id: cleanId,
+    licenseKey: existing.license_key || '',
+    tier: nextTier,
+    addedHours: hours,
+    addedDays: Number((hours / 24).toFixed(1)),
+    expiresAt: newExpIso,
+    remainingSeconds,
+    remainingDays: Number((remainingSeconds / 86400).toFixed(1)),
+    weeklyLimit: nextWeekly,
+    creditHistory: getLicenseCreditHistory(cleanId),
+  };
+}
+
+/**
+ * Redeems a 2nd unused AQAU-... license key and stacks all of its hours/days
+ * directly onto the client's active license key (revoking the redeemed key so it cannot be reused).
+ */
+export function redeemTopUpKeyIntoActiveLicense(activeLicenseId, rawTopUpKey) {
+  const cleanActiveId = String(activeLicenseId || '').trim();
+  const trimmedKey = String(rawTopUpKey || '').trim();
+  if (!cleanActiveId || !trimmedKey.startsWith('AQAU-')) {
+    return { ok: false, error: 'Enter a valid AQAU-... top-up license key to stack.' };
+  }
+
+  const topUpCheck = verifyLicenseKey(trimmedKey, { consumeSearch: false });
+  if (!topUpCheck.valid) {
+    return { ok: false, error: topUpCheck.message || 'Top-up key is invalid, expired, or already redeemed.' };
+  }
+  if (topUpCheck.id === cleanActiveId) {
+    return { ok: false, error: 'Cannot stack your currently active key onto itself.' };
+  }
+  if (topUpCheck.tier === 'ADMIN') {
+    return { ok: false, error: 'Admin keys cannot be redeemed as top-up vouchers.' };
+  }
+
+  const db = getMasterDb();
+  const topUpRow = db.prepare(`SELECT * FROM licenses WHERE id = ?`).get(topUpCheck.id);
+  const topUpHours =
+    topUpRow && Number(topUpRow.duration_seconds || 0) > 0
+      ? Math.max(1, Math.round(Number(topUpRow.duration_seconds) / 3600))
+      : Math.max(1, Math.round(Number(topUpCheck.remainingSeconds || 0) / 3600));
+
+  const stacked = stackDaysOntoLicense(cleanActiveId, {
+    addedHours: topUpHours,
+    tier: topUpCheck.tier,
+    sourceType: 'stacked_key',
+    sourceRef: `${topUpCheck.id} (${topUpCheck.tier})`,
+  });
+  if (!stacked) {
+    return { ok: false, error: 'Active license record not found.' };
+  }
+
+  // Mark the redeemed top-up key as consumed/revoked so it can never be double-stacked
+  db.prepare(`UPDATE licenses SET revoked = 1 WHERE id = ?`).run(topUpCheck.id);
+
+  return {
+    ok: true,
+    redeemedKeyId: topUpCheck.id,
+    redeemedTier: topUpCheck.tier,
+    ...stacked,
   };
 }
 

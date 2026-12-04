@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
+    createStripeCheckout,
+    fetchSaasPlans,
     loginAccountWithServer,
-    registerAccountWithServer,
     setStoredLicenseKey,
     setStoredSessionToken,
     verifyLicenseWithServer,
   } from '../lib/apiClient';
-  import type { LicenseSession, UserAccount, UserRole } from '../lib/apiClient';
+  import type { LicenseSession, SaasPlan, UserAccount, UserRole } from '../lib/apiClient';
   import LegalComplianceModal from './LegalComplianceModal.svelte';
 
   export interface AuthSuccessPayload {
@@ -23,7 +24,7 @@
     onAuthenticated: (payload: AuthSuccessPayload) => void;
   }
 
-  type AuthTab = 'key' | 'login' | 'register';
+  type AuthTab = 'key' | 'buy' | 'login';
 
   let { initialError = '', onAuthenticated }: Props = $props();
 
@@ -36,18 +37,17 @@
   // Tab 1: Direct License Key
   let licenseInput = $state('');
 
-  // Tab 2: Email + Password Sign In
+  // Tab 2: Direct Stripe AUD Checkout (Buy / Generate Key Instantly)
+  let plans = $state<SaasPlan[]>([]);
+  let stripeEnabled = $state(false);
+  let buyEmail = $state('');
+  let buyClientName = $state('');
+  let buyResellerCode = $state('');
+  let buyingTier = $state('');
+
+  // Tab 3: Manager / Partner Sign In
   let loginEmail = $state('');
   let loginPassword = $state('');
-
-  // Tab 3: Self-Service Registration (auto-issues 2h TRIAL)
-  let regFullName = $state('');
-  let regEmail = $state('');
-  let regPassword = $state('');
-  let regCompany = $state('');
-  let regAbn = $state('');
-  let regPhone = $state('');
-  let regResellerCode = $state('');
 
   $effect(() => {
     if (initialError) errorMsg = initialError;
@@ -142,44 +142,36 @@
     }
   }
 
-  async function handleRegister(e: Event) {
-    e.preventDefault();
-    if (!regFullName.trim() || !regEmail.trim() || regPassword.length < 8) {
-      errorMsg = 'Enter your full name, valid email, and a password (at least 8 characters).';
+  async function handleBuyWithStripe(tier: string) {
+    if (!buyClientName.trim() || !buyEmail.trim()) {
+      errorMsg = 'Enter your Workshop / Assessor Name and Email so we can bind your new license key.';
       return;
     }
-    submitting = true;
+    buyingTier = tier;
     errorMsg = '';
     try {
-      const res = await registerAccountWithServer({
-        fullName: regFullName.trim(),
-        email: regEmail.trim(),
-        password: regPassword,
-        companyName: regCompany.trim(),
-        abn: regAbn.trim(),
-        phone: regPhone.trim(),
-        resellerCode: regResellerCode.trim(),
+      const res = await createStripeCheckout({
+        tier,
+        email: buyEmail.trim(),
+        clientName: buyClientName.trim(),
+        resellerCode: buyResellerCode.trim().toUpperCase() || undefined,
       });
-      if (!res.ok || !res.license) {
-        errorMsg = res.error || 'Registration failed. Please check your details.';
-        return;
-      }
-      if (res.sessionToken) setStoredSessionToken(res.sessionToken);
-      if (res.licenseKey) setStoredLicenseKey(res.licenseKey);
-
-      onAuthenticated({
-        licenseKey: res.licenseKey || '',
-        sessionToken: res.sessionToken,
-        session: res.license,
-        user: res.user || null,
-        role: res.user?.role || 'USER',
-      });
-    } finally {
-      submitting = false;
+      window.location.href = res.checkoutUrl;
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Unable to open Stripe Checkout.';
+      buyingTier = '';
     }
   }
 
-  onMount(() => {
+  onMount(async () => {
+    try {
+      const planRes = await fetchSaasPlans();
+      plans = planRes.plans;
+      stripeEnabled = planRes.stripeEnabled;
+    } catch {
+      // Non-fatal
+    }
+
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const urlKey = params.get('key');
@@ -187,13 +179,13 @@
     const urlMode = params.get('mode');
 
     if (urlRef) {
-      regResellerCode = urlRef.trim().toUpperCase();
-      activeTab = 'register';
+      buyResellerCode = urlRef.trim().toUpperCase();
+      activeTab = 'buy';
     }
     if (urlMode === 'login') {
       activeTab = 'login';
-    } else if (urlMode === 'register') {
-      activeTab = 'register';
+    } else if (urlMode === 'buy') {
+      activeTab = 'buy';
     }
 
     if (urlKey && urlKey.startsWith('AQAU-')) {
@@ -218,14 +210,22 @@
       <span class="gate-badge">SaaS Portal</span>
     </header>
 
-    <nav class="gate-tabs" aria-label="Authentication Mode" style="grid-template-columns:repeat(2,1fr);">
+    <nav class="gate-tabs" aria-label="Authentication Mode">
       <button
         type="button"
         class="gate-tab"
         class:gate-tab--active={activeTab === 'key'}
         onclick={() => switchTab('key')}
       >
-        License Key (Client Access)
+        License Key
+      </button>
+      <button
+        type="button"
+        class="gate-tab"
+        class:gate-tab--active={activeTab === 'buy'}
+        onclick={() => switchTab('buy')}
+      >
+        Buy License (Stripe)
       </button>
       <button
         type="button"
@@ -233,7 +233,7 @@
         class:gate-tab--active={activeTab === 'login'}
         onclick={() => switchTab('login')}
       >
-        Manager / Partner Sign In
+        Manager Sign In
       </button>
     </nav>
 
@@ -265,10 +265,72 @@
             {submitting ? 'Verifying cryptographic license...' : 'Unlock AutoQuote AU Platform'}
           </button>
         </form>
-      {:else if activeTab === 'login'}
-        <h2 class="gate-heading">Assessor, Manager &amp; Partner Sign In</h2>
+      {:else if activeTab === 'buy'}
+        <h2 class="gate-heading">Buy License Key via Stripe (AUD)</h2>
         <p class="gate-lead">
-          Sign in with your registered email and password to access your active license, Stripe billing, or Manager / Partner dashboard.
+          Pay securely via <strong>Stripe (AUD)</strong> — your personal <strong>AQAU-...</strong> license key is generated and activated on this computer immediately upon payment (and extra 30-day purchases automatically stack onto your remaining days).
+        </p>
+
+        <div class="gate-form">
+          <div class="gate-grid">
+            <label class="gate-field">
+              <span class="gate-field__label">Assessor / Workshop Name *</span>
+              <input
+                class="gate-field__input"
+                type="text"
+                bind:value={buyClientName}
+                placeholder="Melbourne Smash Assessing"
+              />
+            </label>
+            <label class="gate-field">
+              <span class="gate-field__label">Email (Receipt &amp; Key) *</span>
+              <input
+                class="gate-field__input"
+                type="email"
+                bind:value={buyEmail}
+                placeholder="assessor@workshop.com.au"
+              />
+            </label>
+          </div>
+
+          <label class="gate-field">
+            <span class="gate-field__label">Partner / Distributor Code (Optional)</span>
+            <input
+              class="gate-field__input gate-field__input--mono"
+              type="text"
+              bind:value={buyResellerCode}
+              placeholder="e.g. JUSTIN-MELB"
+            />
+          </label>
+
+          {#if errorMsg}
+            <div class="gate-error" role="alert">{errorMsg}</div>
+          {/if}
+
+          <div class="buy-tier-list">
+            {#each plans as plan (plan.tier)}
+              <button
+                type="button"
+                class="buy-tier-btn"
+                class:buy-tier-btn--featured={plan.tier === 'PRO'}
+                disabled={!stripeEnabled || Boolean(buyingTier)}
+                onclick={() => handleBuyWithStripe(plan.tier)}
+              >
+                <div>
+                  <strong>{plan.tier} — A${(plan.priceAudCents / 100).toFixed(0)} AUD / 30 days</strong>
+                  <div class="buy-tier-sub">
+                    {plan.weeklyLimit} lookups/wk · {plan.maxSeats} PC{plan.maxSeats === 1 ? '' : 's'}{plan.tier === 'PRO' ? ' · Unlimited PDF Quote Auditor' : ''}
+                  </div>
+                </div>
+                <span class="buy-tier-cta">{buyingTier === plan.tier ? 'Opening Stripe...' : 'Pay via Stripe →'}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {:else}
+        <h2 class="gate-heading">Manager &amp; Partner Sign In</h2>
+        <p class="gate-lead">
+          Sign in with your Manager or Authorised Partner account to issue keys, manage bound PCs, and view Stripe AUD revenue &amp; commissions.
         </p>
 
         <form class="gate-form" onsubmit={handleLogin}>
@@ -279,7 +341,7 @@
               type="email"
               required
               bind:value={loginEmail}
-              placeholder="assessor@workshop.com.au"
+              placeholder="manager@digitalworldau.com"
               autocomplete="email"
             />
           </label>
@@ -301,105 +363,7 @@
           {/if}
 
           <button class="gate-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Signing in...' : 'Sign In to AutoQuote AU'}
-          </button>
-        </form>
-      {:else}
-        <h2 class="gate-heading">Create Assessor Account (Free 2h Trial)</h2>
-        <p class="gate-lead">
-          Instant registration automatically issues a protected 2-hour trial license (25 lookups) — upgrade anytime to Starter (A$149), Pro (A$249), or Team (A$449) via Stripe AUD.
-        </p>
-
-        <form class="gate-form" onsubmit={handleRegister}>
-          <div class="gate-grid">
-            <label class="gate-field">
-              <span class="gate-field__label">Full Name *</span>
-              <input
-                class="gate-field__input"
-                type="text"
-                required
-                bind:value={regFullName}
-                placeholder="Justin Smith"
-                autocomplete="name"
-              />
-            </label>
-
-            <label class="gate-field">
-              <span class="gate-field__label">Workshop / Company</span>
-              <input
-                class="gate-field__input"
-                type="text"
-                bind:value={regCompany}
-                placeholder="Melbourne Assessing Pty Ltd"
-              />
-            </label>
-          </div>
-
-          <div class="gate-grid">
-            <label class="gate-field">
-              <span class="gate-field__label">Email Address *</span>
-              <input
-                class="gate-field__input"
-                type="email"
-                required
-                bind:value={regEmail}
-                placeholder="name@workshop.com.au"
-                autocomplete="email"
-              />
-            </label>
-
-            <label class="gate-field">
-              <span class="gate-field__label">Password (min 8 chars) *</span>
-              <input
-                class="gate-field__input"
-                type="password"
-                required
-                minlength="8"
-                bind:value={regPassword}
-                placeholder="Min 8 characters"
-                autocomplete="new-password"
-              />
-            </label>
-          </div>
-
-          <div class="gate-grid">
-            <label class="gate-field">
-              <span class="gate-field__label">Phone (AU)</span>
-              <input
-                class="gate-field__input"
-                type="tel"
-                bind:value={regPhone}
-                placeholder="+61 4XX XXX XXX"
-              />
-            </label>
-
-            <label class="gate-field">
-              <span class="gate-field__label">ABN (Optional)</span>
-              <input
-                class="gate-field__input gate-field__input--mono"
-                type="text"
-                bind:value={regAbn}
-                placeholder="XX XXX XXX XXX"
-              />
-            </label>
-          </div>
-
-          <label class="gate-field">
-            <span class="gate-field__label">Partner / Distributor Referral Code (Optional)</span>
-            <input
-              class="gate-field__input gate-field__input--mono"
-              type="text"
-              bind:value={regResellerCode}
-              placeholder="e.g. JUSTIN-MELB"
-            />
-          </label>
-
-          {#if errorMsg}
-            <div class="gate-error" role="alert">{errorMsg}</div>
-          {/if}
-
-          <button class="gate-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Creating account & issuing trial key...' : 'Create Account & Start 2-Hour Trial'}
+            {submitting ? 'Signing in...' : 'Sign In to Manager Console'}
           </button>
         </form>
       {/if}
@@ -670,5 +634,55 @@
     &:hover {
       color: #f8fafc;
     }
+  }
+
+  .buy-tier-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .buy-tier-btn {
+    width: 100%;
+    text-align: left;
+    padding: 0.72rem 0.9rem;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: #0d1626;
+    color: #f8fafc;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+
+    &:hover:not(:disabled) {
+      border-color: #14b8a6;
+      background: #132136;
+    }
+
+    &--featured {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(185, 28, 28, 0.16);
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+  }
+
+  .buy-tier-sub {
+    font-size: 0.74rem;
+    color: #94a3b8;
+    margin-top: 0.15rem;
+  }
+
+  .buy-tier-cta {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #5eead4;
+    white-space: nowrap;
   }
 </style>

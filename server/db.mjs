@@ -113,6 +113,20 @@ export function getMasterDb() {
       PRIMARY KEY (license_id, feature_key)
     );
 
+    CREATE TABLE IF NOT EXISTS license_credit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      license_id TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      source_ref TEXT NOT NULL DEFAULT '',
+      added_hours INTEGER NOT NULL,
+      tier_after TEXT NOT NULL,
+      new_expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_credit_log_lic
+      ON license_credit_log(license_id, id DESC);
+
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL UNIQUE,

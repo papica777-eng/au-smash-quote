@@ -4,6 +4,8 @@
     createStripeCheckout,
     fetchSaasPlans,
     formatRemainingCountdown,
+    getStoredLicenseKey,
+    stackTopUpKeyWithServer,
   } from '../lib/apiClient';
   import type { LicenseSession, SaasPlan, UserAccount, UserRole } from '../lib/apiClient';
   import { formatAud } from '../lib/wasmEngine';
@@ -13,10 +15,11 @@
     remainingSeconds: number;
     user: UserAccount | null;
     role: UserRole;
+    onRefreshSession: () => Promise<void>;
     onToast: (msg: string) => void;
   }
 
-  let { licenseSession, remainingSeconds, user, role, onToast }: Props = $props();
+  let { licenseSession, remainingSeconds, user, role, onRefreshSession, onToast }: Props = $props();
 
   let loadingPlans = $state(true);
   let stripeEnabled = $state(false);
@@ -25,7 +28,14 @@
   let billingEmail = $state('');
   let billingClient = $state('');
   let partnerCode = $state('');
+  let topUpKeyInput = $state('');
+  let stackingKey = $state(false);
   let errorMsg = $state('');
+
+  const storedKey = $derived(getStoredLicenseKey());
+  const remainingDaysDisplay = $derived(
+    remainingSeconds > 0 ? (remainingSeconds / 86400).toFixed(1) : '0.0'
+  );
 
   $effect(() => {
     if (user?.email && !billingEmail) billingEmail = user.email;
@@ -56,11 +66,48 @@
         email: billingEmail.trim() || undefined,
         clientName: billingClient.trim() || undefined,
         resellerCode: partnerCode.trim().toUpperCase() || undefined,
+        existingLicenseId:
+          licenseSession.id && licenseSession.tier !== 'ADMIN' ? licenseSession.id : undefined,
       });
       window.location.href = res.checkoutUrl;
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : 'Unable to start Stripe checkout.';
       checkoutTier = '';
+    }
+  }
+
+  async function handleStackTopUpKey(e: Event) {
+    e.preventDefault();
+    const clean = topUpKeyInput.trim();
+    if (!clean.startsWith('AQAU-')) {
+      errorMsg = 'Paste a valid AQAU-... top-up key to stack its days onto your active license.';
+      return;
+    }
+    stackingKey = true;
+    errorMsg = '';
+    try {
+      const res = await stackTopUpKeyWithServer(clean);
+      if (!res.ok) {
+        errorMsg = res.error || 'Could not stack this license key.';
+        return;
+      }
+      topUpKeyInput = '';
+      await onRefreshSession();
+      onToast(
+        `Stacked +${res.addedDays} days (${res.redeemedTier}) onto your license! New balance: ${res.remainingDays} days remaining.`
+      );
+    } finally {
+      stackingKey = false;
+    }
+  }
+
+  async function copyMyKey() {
+    if (!storedKey) return;
+    try {
+      await navigator.clipboard.writeText(storedKey);
+      onToast('Copied your personal AQAU license key');
+    } catch {
+      onToast('License key ready to copy');
     }
   }
 
@@ -111,16 +158,30 @@
           <strong class="mono">{licenseSession.id || 'N/A'}</strong>
         </div>
         <div>
-          <span class="meta-label">Time Remaining</span>
-          <strong class="mono">
-            {licenseSession.valid ? formatRemainingCountdown(remainingSeconds) : 'Expired — Upgrade Below'}
+          <span class="meta-label">Accumulated Balance</span>
+          <strong class="mono" style="color:#0f766e;">
+            {licenseSession.valid
+              ? `${remainingDaysDisplay} days (${formatRemainingCountdown(remainingSeconds)})`
+              : 'Expired — Buy / Stack Below'}
           </strong>
         </div>
         <div>
-          <span class="meta-label">Max Results / Query</span>
-          <strong class="mono">{licenseSession.maxResultsPerQuery ?? 25} items</strong>
+          <span class="meta-label">Bound Computers (HWID)</span>
+          <strong class="mono">
+            {licenseSession.boundDevices ?? 1} / {licenseSession.maxSeats ? licenseSession.maxSeats : '∞'} PCs
+          </strong>
         </div>
       </div>
+
+      {#if storedKey}
+        <div class="my-key-bar">
+          <div>
+            <span class="meta-label">Your Saved License Key (Remembered on This PC)</span>
+            <code class="mono" style="font-size:0.74rem;color:#0f172a;word-break:break-all;">{storedKey}</code>
+          </div>
+          <button type="button" class="btn btn--sm" onclick={copyMyKey}>Copy My Key</button>
+        </div>
+      {/if}
 
       {#if weeklyLimit > 0}
         <div class="quota-box">
@@ -155,6 +216,63 @@
       {/if}
     </div>
   </div>
+
+  <!-- Stack / Top-Up License Key & Accumulated Days Ledger -->
+  {#if licenseSession.tier !== 'ADMIN'}
+    <div class="card">
+      <div class="card__header">
+        <div class="card__title">Stack / Redeem Top-Up Key (+Days Added to Your Balance)</div>
+        <span class="pill--oem">Zero Lost Days</span>
+      </div>
+      <div class="card__body">
+        <p style="margin:0 0 0.7rem;font-size:0.82rem;color:#475569;">
+          Have another <strong>AQAU-...</strong> key or purchased an extra 30-day renewal? Paste it below to <strong>stack all remaining days</strong> directly onto your active license key (and automatically upgrade your tier if higher).
+        </p>
+        <form class="stack-form" onsubmit={handleStackTopUpKey}>
+          <input
+            class="field__input field__input--mono"
+            type="text"
+            bind:value={topUpKeyInput}
+            placeholder="Paste AQAU-... top-up license key to stack +days onto your account"
+          />
+          <button type="submit" class="btn btn--teal" disabled={stackingKey}>
+            {stackingKey ? 'Stacking Days...' : '+ Stack Key & Add Days'}
+          </button>
+        </form>
+
+        {#if licenseSession.creditHistory && licenseSession.creditHistory.length > 0}
+          <div class="data-table-wrap" style="margin-top:0.85rem;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Source</th>
+                  <th>Added Time</th>
+                  <th>Tier After</th>
+                  <th>New Expiry</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each licenseSession.creditHistory as entry (entry.id)}
+                  <tr>
+                    <td style="font-size:0.78rem;">{new Date(entry.created_at).toLocaleDateString('en-AU')}</td>
+                    <td class="mono" style="font-size:0.76rem;">
+                      {entry.source_type === 'stripe_checkout' ? 'Stripe AUD Checkout' : 'Stacked License Key'} ({entry.source_ref})
+                    </td>
+                    <td class="mono" style="color:#15803d;font-weight:700;">
+                      +{Number((entry.added_hours / 24).toFixed(1))} days
+                    </td>
+                    <td><span class="pill--oem">{entry.tier_after}</span></td>
+                    <td class="mono" style="font-size:0.76rem;">{new Date(entry.new_expires_at).toLocaleDateString('en-AU')}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   <!-- Checkout Attribution Details -->
   <div class="card">
@@ -241,10 +359,10 @@
               >
                 {#if checkoutTier === plan.tier}
                   Redirecting to Stripe Checkout...
-                {:else if licenseSession.tier === plan.tier && licenseSession.valid}
-                  Renew {plan.tier} (+30 Days)
+                {:else if licenseSession.tier !== 'ADMIN' && licenseSession.valid}
+                  Stack +30 Days ({plan.tier}) — {formatAud(plan.priceAudCents)}
                 {:else}
-                  Activate {plan.tier} — {formatAud(plan.priceAudCents)} AUD
+                  Buy {plan.tier} (30 Days) — {formatAud(plan.priceAudCents)} AUD
                 {/if}
               </button>
             </article>
@@ -285,6 +403,29 @@
 
   .mono {
     font-family: 'JetBrains Mono', monospace;
+  }
+
+  .my-key-bar {
+    margin-bottom: 0.9rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #dbe2ea;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .stack-form {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.6rem;
+
+    @media (max-width: 680px) {
+      grid-template-columns: 1fr;
+    }
   }
 
   .quota-box {
