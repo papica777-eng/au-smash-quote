@@ -269,9 +269,9 @@
             >
               <option value="TRIAL">TRIAL (2h Preview · 25/wk)</option>
               {#if isSuperAdmin}
-                <option value="STARTER">STARTER (A$149 · 150/wk)</option>
-                <option value="PRO">PRO (A$249 · 400/wk)</option>
-                <option value="TEAM">TEAM (A$449 · 1,000/wk)</option>
+                <option value="STARTER">STARTER (A$299 · 150/wk · 1 PC)</option>
+                <option value="PRO">PRO (A$449 · 400/wk · 2 PCs)</option>
+                <option value="TEAM">TEAM (A$799 · 1,000/wk · 5 PCs)</option>
                 <option value="ADMIN">ADMIN (Unlimited)</option>
               {/if}
             </select>

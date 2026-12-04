@@ -676,7 +676,7 @@
               <div>
                 <strong style="color:#b91c1c;">Your license has expired.</strong>
                 <div style="font-size:0.84rem;color:#475569;">
-                  Upgrade to Starter (A$149/mo), Pro (A$249/mo), or Team (A$449/mo) to immediately restore live Australian OEM parts lookups.
+                  Upgrade to Starter (A$299/mo), Pro (A$449/mo), or Team (A$799/mo) to immediately restore live Australian OEM parts lookups.
                 </div>
               </div>
               <button type="button" class="btn btn--primary" onclick={() => (activeTab = 'billing')}>

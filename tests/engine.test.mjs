@@ -249,7 +249,7 @@ test('SaaS Auth, RBAC Admin Updates, and Stripe AUD Fulfillment with 25% Partner
     // 6. Stripe AUD Checkout fulfillment (idempotent) + 25% partner commission
     const fulfilled1 = fulfillPaidCheckoutRecord({
       id: fakeStripeSessionId,
-      amount_total: 24900,
+      amount_total: 44900,
       customer_email: email,
       metadata: {
         plan_tier: 'PRO',
@@ -268,8 +268,8 @@ test('SaaS Auth, RBAC Admin Updates, and Stripe AUD Fulfillment with 25% Partner
     assert.equal(fulfilled2.licenseKey, fulfilled1.licenseKey);
 
     const commReport = listPaymentsAndCommissions(partnerCode);
-    assert.equal(commReport.totalPaidAudCents, 24900);
-    assert.equal(commReport.totalCommissionAudCents, Math.round(24900 * 0.25));
+    assert.equal(commReport.totalPaidAudCents, 44900);
+    assert.equal(commReport.totalCommissionAudCents, Math.round(44900 * 0.25));
   } finally {
     const db = getMasterDb();
     if (createdUserId) {

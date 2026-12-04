@@ -23,7 +23,7 @@ export const SAAS_PLANS = {
   STARTER: {
     tier: 'STARTER',
     label: 'Solo Assessor (Starter)',
-    priceAudCents: 14900, // A$149.00 / month
+    priceAudCents: 29900, // A$299.00 / month
     durationHours: 720, // 30 days
     weeklyLimit: 150,
     maxResultsPerQuery: 25,
@@ -31,16 +31,16 @@ export const SAAS_PLANS = {
     maxSeats: 1,
     features: [
       '150 part lookups per week (rolling 7 days)',
+      '1 Hardware-Bound Windows Desktop App / Browser Seat',
       'Full 163 AU makes · 2,047 models · 7,348+ crash parts',
-      'Live eBay Australia API + Market Benchmarks',
-      'White-Label A4 PDF Export with your ABN & Branding',
-      'Dealer CSV / JSON Pricebook Importer',
+      'Live eBay Australia API + Market Benchmarks + AU Labour Matrix',
+      'White-Label A4 Estimate / ATO Tax Invoice PDF + Xero CSV',
     ],
   },
   PRO: {
     tier: 'PRO',
     label: 'High-Volume Assessor (Pro)',
-    priceAudCents: 24900, // A$249.00 / month
+    priceAudCents: 44900, // A$449.00 / month
     durationHours: 720,
     weeklyLimit: 400,
     maxResultsPerQuery: 40,
@@ -48,16 +48,16 @@ export const SAAS_PLANS = {
     maxSeats: 2,
     features: [
       '400 part lookups per week (rolling 7 days)',
-      '1-Click Bulk Quote Parts Audit (Verify Parts on eBay AU)',
-      'Custom B2B REST API Supplier Connectors',
-      'Priority Live Australian OEM Pricing',
-      'Up to 2 Assessor Devices',
+      '1-Click PDF Quote Auditor (flags overquoted parts + exact AUD savings)',
+      '.soul Insurer Write-Off & Compliance Engine (IAG/NRMA, Suncorp, Allianz)',
+      'Custom B2B REST API & Dealer CSV Pricebook Connectors',
+      'Up to 2 Hardware-Bound Assessor Computers',
     ],
   },
   TEAM: {
     tier: 'TEAM',
     label: 'Workshop & Assessing Team',
-    priceAudCents: 44900, // A$449.00 / month
+    priceAudCents: 79900, // A$799.00 / month
     durationHours: 720,
     weeklyLimit: 1000,
     maxResultsPerQuery: 50,
@@ -65,10 +65,10 @@ export const SAAS_PLANS = {
     maxSeats: 5,
     features: [
       '1,000 part lookups per week (rolling 7 days)',
-      'Up to 5 Team Assessors / Estimators',
-      'White-Label Workshop Portal + Priority Support',
-      'All B2B Supplier API & CSV Slots Unlocked',
-      'Partner / Reseller Onboarding Support',
+      'Up to 5 Hardware-Bound Team Assessors / Estimators',
+      'Full PDF Quote Auditor + White-Label ATO Tax Invoice & Xero CSV',
+      'All B2B Supplier API & Dealer CSV Slots Unlocked',
+      'Priority Melbourne Support & Partner Onboarding',
     ],
   },
   ADMIN: {
