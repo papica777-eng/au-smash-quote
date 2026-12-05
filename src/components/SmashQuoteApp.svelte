@@ -783,6 +783,7 @@
           <DamagePhotosPanel
             estimate={activeEstimate}
             {workshop}
+            {engine}
             onMutate={persistEstimates}
             onGeneratedQuote={() => (activeTab = 'editor')}
             onToast={showToast}

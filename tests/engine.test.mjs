@@ -71,6 +71,28 @@ test('Rust/Wasm smash_quote_engine matches Estimate #107 to the exact cent and v
   // ATO Modulus-89 ABN validator
   assert.equal(callStringFn(ex, 'validate_abn_ato_mod89', '45 652 310 793'), 1);
   assert.equal(callStringFn(ex, 'validate_abn_ato_mod89', '45 652 310 794'), 0);
+
+  // Bare-metal Scharr 3x3 Damage Pixel Analyzer via Wasm
+  const w = 16;
+  const h = 16;
+  const inPtr = ex.alloc(w * h * 4);
+  const outPtr = ex.alloc(w * h * 4);
+  try {
+    const view = new Uint8Array(ex.memory.buffer, inPtr, w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const v = ((x * 3 + y * 5) % 4) < 2 ? 240 : 20;
+        view[i] = v; view[i + 1] = v; view[i + 2] = v; view[i + 3] = 255;
+      }
+    }
+    const packed = ex.analyze_damage_pixels_scharr(inPtr, w, h, outPtr);
+    const tier = Number((packed >> 32n) & 0xFFn);
+    assert.ok(tier >= 1, 'Wasm Scharr pixel analyzer must detect crumpled pattern');
+  } finally {
+    ex.dealloc(inPtr, w * h * 4);
+    ex.dealloc(outPtr, w * h * 4);
+  }
 });
 
 test('Astro production build outputs clean dist/ with Zero-Trust pre-auth shell and Wasm binary', () => {

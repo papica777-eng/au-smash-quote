@@ -80,6 +80,13 @@ export interface PartLineItem {
   sourceUrl?: string;
 }
 
+export interface DamagePixelMetrics {
+  severityScore: number; // 0..10000
+  creasePct: number; // 0.0..100.0
+  severityTier: 0 | 1 | 2; // 0=Light, 1=Medium, 2=Heavy
+  heatmapDataUrl?: string;
+}
+
 export interface DamagePhoto {
   id: string;
   zone: DamageZone;
@@ -87,6 +94,7 @@ export interface DamagePhoto {
   fileName: string;
   capturedAt: string;
   dataUrl: string;
+  pixelAnalysis?: DamagePixelMetrics;
 }
 
 export interface Estimate {

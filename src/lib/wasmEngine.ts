@@ -28,6 +28,16 @@ export interface SmashWasmEngine {
   evalPriceVarianceBps: (quotedCents: number, benchmarkCents: number) => number;
   validateAbnAto: (abn: string) => boolean;
   validateVinIso3779: (vin: string) => 0 | 1 | 2;
+  analyzeDamagePixelsScharr: (
+    rgba: Uint8ClampedArray | Uint8Array,
+    width: number,
+    height: number
+  ) => {
+    severityScore: number;
+    creasePct: number;
+    severityTier: 0 | 1 | 2;
+    heatmapRgba: Uint8ClampedArray;
+  };
   fnv1aQuoteHashHex: (payload: string) => string;
   isWasmActive: boolean;
 }
@@ -153,6 +163,66 @@ function fbValidateVinIso3779(vin: string): 0 | 1 | 2 {
   return clean[8] === expected ? 2 : 1;
 }
 
+function fbAnalyzeDamagePixelsScharr(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number
+) {
+  const w = Math.max(0, Math.trunc(width));
+  const h = Math.max(0, Math.trunc(height));
+  const total = w * h;
+  const heatmapRgba = new Uint8ClampedArray(total * 4);
+  if (w < 4 || h < 4 || rgba.length < total * 4) {
+    return { severityScore: 0, creasePct: 0, severityTier: 0 as 0 | 1 | 2, heatmapRgba };
+  }
+  const lum = new Float32Array(total);
+  for (let i = 0; i < total; i++) {
+    const b = i * 4;
+    lum[i] = 0.2126 * (rgba[b] / 255) + 0.7152 * (rgba[b + 1] / 255) + 0.0722 * (rgba[b + 2] / 255);
+  }
+  const grad = new Float32Array(total);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const gx =
+        (-3 * lum[(y - 1) * w + (x - 1)] + 3 * lum[(y - 1) * w + (x + 1)] -
+          10 * lum[y * w + (x - 1)] + 10 * lum[y * w + (x + 1)] -
+          3 * lum[(y + 1) * w + (x - 1)] + 3 * lum[(y + 1) * w + (x + 1)]) / 32;
+      const gy =
+        (-3 * lum[(y - 1) * w + (x - 1)] - 10 * lum[(y - 1) * w + x] - 3 * lum[(y - 1) * w + (x + 1)] +
+          3 * lum[(y + 1) * w + (x - 1)] + 10 * lum[(y + 1) * w + x] + 3 * lum[(y + 1) * w + (x + 1)]) / 32;
+      grad[y * w + x] = Math.hypot(gx, gy);
+    }
+  }
+  let highCrease = 0;
+  let energySum = 0;
+  const interior = Math.max(1, (w - 2) * (h - 2));
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const g = grad[idx];
+      const avgN = (grad[idx - 1] + grad[idx + 1] + grad[idx - w] + grad[idx + w]) * 0.25;
+      const spike = Math.abs(g - avgN) + g * 0.65;
+      energySum += Math.min(1, spike);
+      if (spike > 0.145) highCrease++;
+    }
+  }
+  for (let i = 0; i < total; i++) {
+    const b = i * 4;
+    const intensity = Math.min(1, Math.max(0, grad[i] * 3.8));
+    if (intensity > 0.48) {
+      heatmapRgba[b] = 220; heatmapRgba[b + 1] = Math.trunc(60 * (1 - intensity)); heatmapRgba[b + 2] = 38; heatmapRgba[b + 3] = Math.trunc(185 * intensity);
+    } else if (intensity > 0.22) {
+      heatmapRgba[b] = 245; heatmapRgba[b + 1] = 158; heatmapRgba[b + 2] = 11; heatmapRgba[b + 3] = Math.trunc(120 * intensity);
+    } else {
+      heatmapRgba[b] = 15; heatmapRgba[b + 1] = 118; heatmapRgba[b + 2] = 110; heatmapRgba[b + 3] = 24;
+    }
+  }
+  const creaseBps = Math.round((highCrease / interior) * 10000);
+  const severityScore = Math.min(10000, Math.round((energySum / interior) * 10000 * 2.4 + creaseBps * 0.65));
+  const severityTier = (severityScore >= 3400 || creaseBps >= 2200 ? 2 : severityScore >= 1650 || creaseBps >= 900 ? 1 : 0) as 0 | 1 | 2;
+  return { severityScore, creasePct: Number((creaseBps / 100).toFixed(1)), severityTier, heatmapRgba };
+}
+
 function fbFnv1aQuoteHashHex(payload: string): string {
   const bytes = new TextEncoder().encode(payload);
   let hash = 0xcbf29ce484222325n;
@@ -179,6 +249,7 @@ export const fallbackEngine: SmashWasmEngine = {
   evalPriceVarianceBps: fbEvalPriceVarianceBps,
   validateAbnAto: fbValidateAbnAto,
   validateVinIso3779: fbValidateVinIso3779,
+  analyzeDamagePixelsScharr: fbAnalyzeDamagePixelsScharr,
   fnv1aQuoteHashHex: fbFnv1aQuoteHashHex,
   isWasmActive: false,
 };
@@ -309,6 +380,32 @@ export function loadSmashWasm(): Promise<SmashWasmEngine> {
         validateVinIso3779: (vin) => {
           const clean = vin.trim().toUpperCase();
           return withUtf8(clean, (ptr, len) => (ex.validate_vin_iso3779 as Function)(ptr, len)) as 0 | 1 | 2;
+        },
+        analyzeDamagePixelsScharr: (rgba, width, height) => {
+          if (typeof ex.analyze_damage_pixels_scharr !== 'function') {
+            return fbAnalyzeDamagePixelsScharr(rgba, width, height);
+          }
+          const byteLen = width * height * 4;
+          const inPtr = allocFn(byteLen);
+          const outPtr = allocFn(byteLen);
+          try {
+            new Uint8Array(memory.buffer, inPtr, byteLen).set(rgba.subarray(0, byteLen));
+            const packed = (ex.analyze_damage_pixels_scharr as Function)(inPtr, width, height, outPtr) as bigint;
+            const heatmapRgba = new Uint8ClampedArray(byteLen);
+            heatmapRgba.set(new Uint8Array(memory.buffer, outPtr, byteLen));
+            const severityScore = Number(packed & 0xFFFFn);
+            const creaseBps = Number((packed >> 16n) & 0xFFFFn);
+            const severityTier = Number((packed >> 32n) & 0xFFn) as 0 | 1 | 2;
+            return {
+              severityScore,
+              creasePct: Number((creaseBps / 100).toFixed(1)),
+              severityTier,
+              heatmapRgba,
+            };
+          } finally {
+            deallocFn(inPtr, byteLen);
+            deallocFn(outPtr, byteLen);
+          }
         },
         fnv1aQuoteHashHex: (payload) => {
           const big = withUtf8(payload, (ptr, len) => (ex.fnv1a_quote_hash as Function)(ptr, len) as bigint);

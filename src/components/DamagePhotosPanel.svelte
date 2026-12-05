@@ -5,30 +5,48 @@
   } from '../data/notAtFaultPacks';
   import type { ClaimScenarioId } from '../data/notAtFaultPacks';
   import { autoGenerateClaimPartsWithServer } from '../lib/apiClient';
-  import type { DamageZone, Estimate, WorkshopProfile } from '../lib/types';
+  import type { DamagePixelMetrics, DamageZone, Estimate, WorkshopProfile } from '../lib/types';
+  import { fallbackEngine } from '../lib/wasmEngine';
+  import type { SmashWasmEngine } from '../lib/wasmEngine';
 
   interface Props {
     estimate: Estimate;
     workshop?: WorkshopProfile;
+    engine?: SmashWasmEngine;
     onMutate: () => void;
     onGeneratedQuote?: () => void;
     onToast: (msg: string) => void;
   }
 
-  let { estimate, workshop, onMutate, onGeneratedQuote, onToast }: Props = $props();
+  let {
+    estimate,
+    workshop,
+    engine = fallbackEngine,
+    onMutate,
+    onGeneratedQuote,
+    onToast,
+  }: Props = $props();
 
   let selectedZone = $state<DamageZone>('Rear');
   let selectedScenario = $state<ClaimScenarioId>('rear-heavy');
   let replaceExisting = $state(false);
   let generatingQuote = $state(false);
   let processing = $state(false);
+  let showHeatmapMap = $state<Record<string, boolean>>({});
 
   $effect(() => {
-    const hasFront = estimate.photos.some((p) => p.zone === 'Front');
-    const hasSide = estimate.photos.some((p) => p.zone === 'LH Side' || p.zone === 'RH Side');
-    const hasRear = estimate.photos.some((p) => p.zone === 'Rear');
-    if (hasFront && !hasRear) selectedScenario = 'front-heavy';
-    else if (hasSide && !hasRear) selectedScenario = 'side-quarter';
+    const rearPhotos = estimate.photos.filter((p) => p.zone === 'Rear');
+    const frontPhotos = estimate.photos.filter((p) => p.zone === 'Front');
+    const sidePhotos = estimate.photos.filter((p) => p.zone === 'LH Side' || p.zone === 'RH Side');
+
+    if (rearPhotos.length > 0) {
+      const maxTier = Math.max(0, ...rearPhotos.map((p) => p.pixelAnalysis?.severityTier ?? 2));
+      selectedScenario = maxTier >= 2 ? 'rear-heavy' : 'rear-medium';
+    } else if (frontPhotos.length > 0) {
+      selectedScenario = 'front-heavy';
+    } else if (sidePhotos.length > 0) {
+      selectedScenario = 'side-quarter';
+    }
   });
 
   async function handleAutoGenerateFromDamage() {
@@ -95,7 +113,10 @@
     'Odometer',
   ];
 
-  async function compressImageToDataUrl(file: File, maxDim = 960): Promise<string> {
+  async function compressAndScanPhoto(
+    file: File,
+    maxDim = 960
+  ): Promise<{ dataUrl: string; pixelAnalysis?: DamagePixelMetrics }> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('Failed to read image file'));
@@ -111,11 +132,55 @@
           canvas.height = h;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
-            resolve(String(reader.result));
+            resolve({ dataUrl: String(reader.result) });
             return;
           }
           ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.78));
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+
+          // Run Bare-Metal Rust/Wasm Scharr Gradient + Normal Curvature pixel scan on a 240px sample
+          let pixelAnalysis: DamagePixelMetrics | undefined;
+          try {
+            const scanScale = Math.min(1, 240 / Math.max(w, h));
+            const sw = Math.max(8, Math.round(w * scanScale));
+            const sh = Math.max(8, Math.round(h * scanScale));
+            const scanCanvas = document.createElement('canvas');
+            scanCanvas.width = sw;
+            scanCanvas.height = sh;
+            const sctx = scanCanvas.getContext('2d');
+            if (sctx) {
+              sctx.drawImage(canvas, 0, 0, sw, sh);
+              const imgData = sctx.getImageData(0, 0, sw, sh);
+              const res = engine.analyzeDamagePixelsScharr(imgData.data, sw, sh);
+              const hmCanvas = document.createElement('canvas');
+              hmCanvas.width = sw;
+              hmCanvas.height = sh;
+              const hmCtx = hmCanvas.getContext('2d');
+              let heatmapDataUrl: string | undefined;
+              if (hmCtx) {
+                hmCtx.drawImage(scanCanvas, 0, 0);
+                const overlayCanvas = document.createElement('canvas');
+                overlayCanvas.width = sw;
+                overlayCanvas.height = sh;
+                const octx = overlayCanvas.getContext('2d');
+                if (octx) {
+                  octx.putImageData(new ImageData(new Uint8ClampedArray(res.heatmapRgba), sw, sh), 0, 0);
+                  hmCtx.drawImage(overlayCanvas, 0, 0);
+                  heatmapDataUrl = hmCanvas.toDataURL('image/png');
+                }
+              }
+              pixelAnalysis = {
+                severityScore: res.severityScore,
+                creasePct: res.creasePct,
+                severityTier: res.severityTier,
+                heatmapDataUrl,
+              };
+            }
+          } catch {
+            // Non-fatal
+          }
+
+          resolve({ dataUrl, pixelAnalysis });
         };
         img.src = String(reader.result);
       };
@@ -127,10 +192,14 @@
     if (!files || files.length === 0) return;
     processing = true;
     let added = 0;
+    let maxTier = 0;
     try {
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await compressImageToDataUrl(file);
+        const { dataUrl, pixelAnalysis } = await compressAndScanPhoto(file);
+        if (pixelAnalysis && pixelAnalysis.severityTier > maxTier) {
+          maxTier = pixelAnalysis.severityTier;
+        }
         estimate.photos.push({
           id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           zone: selectedZone,
@@ -138,12 +207,16 @@
           fileName: file.name,
           capturedAt: new Date().toLocaleString('en-AU'),
           dataUrl,
+          pixelAnalysis,
         });
         added++;
       }
       if (added > 0) {
         onMutate();
-        onToast(`Attached ${added} damage photo${added > 1 ? 's' : ''} (${selectedZone})`);
+        const tierName = maxTier === 2 ? 'Heavy Crush' : maxTier === 1 ? 'Medium Dent' : 'Light';
+        onToast(
+          `Scanned ${added} photo${added > 1 ? 's' : ''} via Rust/Wasm Scharr Engine (${selectedZone} · Detected: ${tierName})`
+        );
       }
     } catch {
       onToast('Could not process one or more selected image files.');
@@ -243,12 +316,41 @@
     {:else}
       <div class="grid-3">
         {#each estimate.photos as photo (photo.id)}
+          {@const showingHm = Boolean(showHeatmapMap[photo.id] && photo.pixelAnalysis?.heatmapDataUrl)}
           <article class="card" style="display:flex;flex-direction:column;">
-            <img
-              src={photo.dataUrl}
-              alt={photo.caption}
-              style="width:100%;height:190px;object-fit:cover;background:#0f172a;"
-            />
+            <div style="position:relative;">
+              <img
+                src={showingHm ? photo.pixelAnalysis?.heatmapDataUrl : photo.dataUrl}
+                alt={photo.caption}
+                style="width:100%;height:190px;object-fit:cover;background:#0f172a;display:block;"
+              />
+              {#if photo.pixelAnalysis}
+                <span
+                  class={photo.pixelAnalysis.severityTier === 2
+                    ? 'pill--crimson'
+                    : photo.pixelAnalysis.severityTier === 1
+                      ? 'pill--aftermarket'
+                      : 'pill--emerald'}
+                  style="position:absolute;left:8px;bottom:8px;background:rgba(15,23,42,0.88);backdrop-filter:blur(4px);"
+                >
+                  {photo.pixelAnalysis.severityTier === 2
+                    ? 'HEAVY CRUSH'
+                    : photo.pixelAnalysis.severityTier === 1
+                      ? 'MEDIUM DENT'
+                      : 'LIGHT'} · {photo.pixelAnalysis.creasePct}% crease
+                </span>
+                {#if photo.pixelAnalysis.heatmapDataUrl}
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    style="position:absolute;right:8px;bottom:8px;background:rgba(15,23,42,0.88);color:#fff;border-color:rgba(255,255,255,0.25);"
+                    onclick={() => (showHeatmapMap[photo.id] = !showHeatmapMap[photo.id])}
+                  >
+                    {showingHm ? 'Original' : 'Scharr Heatmap'}
+                  </button>
+                {/if}
+              {/if}
+            </div>
             <div class="card__body" style="display:flex;flex-direction:column;gap:0.45rem;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
                 <select class="field__select" style="width:auto;padding:0.2rem 0.45rem;font-size:0.74rem;" bind:value={photo.zone} onchange={onMutate}>
