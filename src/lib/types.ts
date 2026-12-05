@@ -76,6 +76,8 @@ export interface PartLineItem {
   qty: number;
   /** Unit price ex-GST in integer cents. */
   unitPriceCents: number;
+  /** Verified Australian supplier / OEM market URL for Letter of Demand & Court evidence. */
+  sourceUrl?: string;
 }
 
 export interface DamagePhoto {

@@ -1,16 +1,88 @@
 <script lang="ts">
-  import type { DamageZone, Estimate } from '../lib/types';
+  import {
+    buildGeneratedClaimLines,
+    NOT_AT_FAULT_CLAIM_PACKS,
+  } from '../data/notAtFaultPacks';
+  import type { ClaimScenarioId } from '../data/notAtFaultPacks';
+  import { autoGenerateClaimPartsWithServer } from '../lib/apiClient';
+  import type { DamageZone, Estimate, WorkshopProfile } from '../lib/types';
 
   interface Props {
     estimate: Estimate;
+    workshop?: WorkshopProfile;
     onMutate: () => void;
+    onGeneratedQuote?: () => void;
     onToast: (msg: string) => void;
   }
 
-  let { estimate, onMutate, onToast }: Props = $props();
+  let { estimate, workshop, onMutate, onGeneratedQuote, onToast }: Props = $props();
 
   let selectedZone = $state<DamageZone>('Rear');
+  let selectedScenario = $state<ClaimScenarioId>('rear-heavy');
+  let replaceExisting = $state(false);
+  let generatingQuote = $state(false);
   let processing = $state(false);
+
+  $effect(() => {
+    const hasFront = estimate.photos.some((p) => p.zone === 'Front');
+    const hasSide = estimate.photos.some((p) => p.zone === 'LH Side' || p.zone === 'RH Side');
+    const hasRear = estimate.photos.some((p) => p.zone === 'Rear');
+    if (hasFront && !hasRear) selectedScenario = 'front-heavy';
+    else if (hasSide && !hasRear) selectedScenario = 'side-quarter';
+  });
+
+  async function handleAutoGenerateFromDamage() {
+    const template =
+      NOT_AT_FAULT_CLAIM_PACKS.find((p) => p.id === selectedScenario) || NOT_AT_FAULT_CLAIM_PACKS[0];
+    generatingQuote = true;
+    try {
+      let matched: Array<{
+        description: string;
+        partNo: string;
+        supplyType: 'OEM' | 'Aftermarket' | 'Recycled';
+        supplier: string;
+        priceAudExGst: number;
+        itemWebUrl?: string;
+      }> = [];
+      try {
+        const res = await autoGenerateClaimPartsWithServer({
+          make: estimate.header.make || '',
+          model: estimate.header.model || '',
+          keywords: template.partKeywords,
+        });
+        matched = res.parts || [];
+      } catch {
+        // Fallback cleanly to benchmark OEM lines if offline
+      }
+
+      const generated = buildGeneratedClaimLines(
+        template,
+        matched,
+        workshop?.defaultPartsMarkupBps ?? 0
+      );
+
+      if (replaceExisting) {
+        estimate.rr = generated.rr;
+        estimate.repair = generated.repair;
+        estimate.paint = generated.paint;
+        estimate.other = generated.other;
+        estimate.parts = generated.parts;
+      } else {
+        estimate.rr.push(...generated.rr);
+        estimate.repair.push(...generated.repair);
+        estimate.paint.push(...generated.paint);
+        estimate.other.push(...generated.other);
+        estimate.parts.push(...generated.parts);
+      }
+      onMutate();
+      onToast(
+        `Generated ${generated.rr.length} R&R + ${generated.repair.length} Repair + ${generated.paint.length} Paint + ${generated.parts.length} OEM Parts (${matched.length} live AU catalog matches)!`
+      );
+      onGeneratedQuote?.();
+    } finally {
+      generatingQuote = false;
+    }
+  }
 
   const ZONES: DamageZone[] = [
     'Front',
@@ -85,6 +157,45 @@
     onMutate();
   }
 </script>
+
+<!-- 1-Click Photo / Damage Zone -> Granular Not-At-Fault Quote Generator -->
+<section class="card" style="border-color:rgba(185,28,28,0.35);">
+  <div class="card__header">
+    <div>
+      <h2 class="card__title">
+        1-Click Damage-to-Quote Generator (Not-At-Fault / 3rd-Party Granular R&amp;R)
+        <span class="pill--crimson">Independent Assessor</span>
+      </h2>
+      <small style="color:#64748b;font-size:0.76rem;">
+        Upload collision photos below, select the impact zone &amp; severity, and auto-generate a full line-by-line R&amp;R, Repair, Paint, Sublets &amp; AU OEM Parts quote (every retainer, reflector, seam seal, jig &amp; scan listed separately so insurers can't slash it).
+      </small>
+    </div>
+  </div>
+  <div class="card__body" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
+    <label class="field" style="flex:1;min-width:260px;">
+      <span class="field__label">Impact Scenario (Auto-Detects from Photo Zones)</span>
+      <select class="field__select" bind:value={selectedScenario}>
+        {#each NOT_AT_FAULT_CLAIM_PACKS as pack (pack.id)}
+          <option value={pack.id}>{pack.title}</option>
+        {/each}
+      </select>
+    </label>
+
+    <label style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.78rem;color:#475569;cursor:pointer;padding-bottom:0.45rem;">
+      <input type="checkbox" bind:checked={replaceExisting} />
+      <span>Replace existing quote lines</span>
+    </label>
+
+    <button
+      type="button"
+      class="btn btn--primary"
+      disabled={generatingQuote}
+      onclick={handleAutoGenerateFromDamage}
+    >
+      {generatingQuote ? 'Building Granular Quote & OEM Prices...' : '⚡ Auto-Generate Full Granular Quote'}
+    </button>
+  </div>
+</section>
 
 <section class="card">
   <div class="card__header">

@@ -693,6 +693,44 @@ export async function consumeFeatureWithServer(featureKey: FeatureKey): Promise<
   return (await res.json()) as FeatureConsumeResult;
 }
 
+export async function autoGenerateClaimPartsWithServer(payload: {
+  make: string;
+  model: string;
+  keywords: string[];
+}): Promise<{
+  ok: boolean;
+  matchedCount: number;
+  parts: Array<{
+    description: string;
+    partNo: string;
+    supplyType: 'OEM' | 'Aftermarket' | 'Recycled';
+    supplier: string;
+    priceAudExGst: number;
+    itemWebUrl?: string;
+  }>;
+}> {
+  const res = await apiFetch('/api/quotes/auto-generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error('Could not query Australian OEM catalog for auto-generation.');
+  }
+  return (await res.json()) as {
+    ok: boolean;
+    matchedCount: number;
+    parts: Array<{
+      description: string;
+      partNo: string;
+      supplyType: 'OEM' | 'Aftermarket' | 'Recycled';
+      supplier: string;
+      priceAudExGst: number;
+      itemWebUrl?: string;
+    }>;
+  };
+}
+
 export async function parsePdfQuoteWithServer(file: File): Promise<ParsedPdfQuoteResponse> {
   const bytes = await file.arrayBuffer();
   const res = await apiFetch('/api/quotes/parse-pdf', {

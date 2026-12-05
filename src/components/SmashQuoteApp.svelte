@@ -80,7 +80,7 @@
   let recheckTimer: ReturnType<typeof setInterval> | null = null;
 
   let activeTab = $state<TabId>('editor');
-  let printDocMode = $state<'estimate' | 'tax-invoice'>('estimate');
+  let printDocMode = $state<'estimate' | 'tax-invoice' | 'court-pack'>('estimate');
   let legalOpen = $state(false);
   let legalSection = $state<'privacy' | 'terms'>('privacy');
   let engine = $state<SmashWasmEngine>(fallbackEngine);
@@ -130,6 +130,7 @@
       markupBps,
       qty: Math.max(1, qty),
       unitPriceCents: part.unitPriceCents,
+      sourceUrl: part.sourceUrl || '',
     });
     persistEstimates();
     showToast(
@@ -528,7 +529,7 @@
     { id: 'editor', label: '1. Vehicle & Estimate' },
     {
       id: 'auditor',
-      label: '2. PDF Quote Auditor',
+      label: '2. Insurer Offer & Proof',
       tag: () =>
         pdfAuditorAccess.unlimited
           ? ''
@@ -537,8 +538,8 @@
             : 'PRO',
     },
     { id: 'parts', label: '3. OEM Parts Lookup', count: () => activeEstimate.parts.length },
-    { id: 'photos', label: '4. Damage Photos', count: () => activeEstimate.photos.length },
-    { id: 'print', label: '5. A4 Estimate / Invoice' },
+    { id: 'photos', label: '4. Photos & Auto-Quote', count: () => activeEstimate.photos.length },
+    { id: 'print', label: '5. A4 Estimate / Court Pack' },
     { id: 'history', label: '6. Saved Quotes Archive', count: () => estimates.length },
   ];
 
@@ -781,7 +782,9 @@
         {:else if activeTab === 'photos'}
           <DamagePhotosPanel
             estimate={activeEstimate}
+            {workshop}
             onMutate={persistEstimates}
+            onGeneratedQuote={() => (activeTab = 'editor')}
             onToast={showToast}
           />
         {:else if activeTab === 'history'}
@@ -835,6 +838,13 @@
                 onclick={handleSwitchToTaxInvoice}
               >
                 ATO Tax Invoice
+              </button>
+              <button
+                type="button"
+                class={printDocMode === 'court-pack' ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+                onclick={() => (printDocMode = 'court-pack')}
+              >
+                Court / Letter of Demand Pack
               </button>
               <button class="btn btn--sm" type="button" onclick={handleExportXeroCsv}>
                 Export Xero CSV

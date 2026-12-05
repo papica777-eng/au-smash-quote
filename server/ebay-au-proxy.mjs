@@ -797,6 +797,48 @@ export function startServer() {
         return;
       }
 
+      if (reqUrl.pathname === '/api/quotes/auto-generate' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const make = String(body.make || '').trim();
+        const model = String(body.model || '').trim();
+        const keywords = Array.isArray(body.keywords) ? body.keywords.map(String) : ['rear bumper', 'tailgate', 'tail lamp'];
+        const matched = [];
+        const seen = new Set();
+
+        for (const kw of keywords.slice(0, 8)) {
+          // Prefer local SQLite Master DB first (instant, 0 external quota)
+          let hits = searchLocalCatalog({ q: kw, make, model, limit: 8 });
+          if (hits.length === 0 && (make || model)) {
+            hits = searchLocalCatalog({ q: kw, make, model: '', limit: 8 });
+          }
+          // Prefer Genuine OEM upper-justified pricing so Not-At-Fault assessors never under-quote
+          const oemFirst = hits.filter((x) => x.supplyType === 'OEM');
+          const pool = oemFirst.length > 0 ? oemFirst : hits;
+          pool.sort((a, b) => Number(b.priceAudExGst || 0) - Number(a.priceAudExGst || 0));
+          const pick = pool.find((x) => x.partNo && !seen.has(x.partNo));
+          if (pick) {
+            seen.add(pick.partNo);
+            matched.push({
+              description: pick.description,
+              partNo: pick.partNo,
+              supplyType: pick.supplyType || 'OEM',
+              supplier: pick.supplier || 'AU Master DB',
+              priceAudExGst: Number(pick.priceAudExGst || 0),
+              itemWebUrl: pick.itemWebUrl || '',
+            });
+          }
+        }
+
+        sendJson(res, 200, {
+          ok: true,
+          make,
+          model,
+          matchedCount: matched.length,
+          parts: matched,
+        });
+        return;
+      }
+
       if (reqUrl.pathname === '/api/quotes/parse-pdf' && req.method === 'POST') {
         const entitlementCheck = consumeLicenseFeature(authCheck.id, authCheck.tier, 'pdfAuditor');
         if (!entitlementCheck.allowed) {

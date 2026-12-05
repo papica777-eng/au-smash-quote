@@ -8,7 +8,7 @@
     workshop: WorkshopProfile;
     totals: QuoteTotals;
     engine: SmashWasmEngine;
-    docMode?: 'estimate' | 'tax-invoice';
+    docMode?: 'estimate' | 'tax-invoice' | 'court-pack';
   }
 
   let { estimate, workshop, totals, engine, docMode = 'estimate' }: Props = $props();
@@ -39,6 +39,8 @@
   <div class="a4-estimate-no">
     {#if docMode === 'tax-invoice'}
       TAX INVOICE — No: <span>INV-{estimate.header.estimateNo || 'DRAFT'}</span>
+    {:else if docMode === 'court-pack'}
+      INDEPENDENT ASSESSOR REPORT &amp; PRICE EVIDENCE — Ref: <span>#{estimate.header.estimateNo || 'DRAFT'}</span>
     {:else}
       Estimate No: <span>{estimate.header.estimateNo || 'DRAFT'}</span>
     {/if}
@@ -260,6 +262,40 @@
       <div>{formatAud(totals.netInsurerCents)}</div>
     {/if}
   </div>
+
+  {#if docMode === 'court-pack' && estimate.parts.length > 0}
+    <section class="a4-section" style="margin-top:12px;page-break-inside:avoid;">
+      <table>
+        <thead>
+          <tr>
+            <th colspan="5" style="background:#0f172a;color:#fff;">
+              OEM &amp; Australian Market Price Evidence Schedule (Letter of Demand / Legal Verification)
+            </th>
+          </tr>
+          <tr>
+            <th>Part No.</th>
+            <th>Description</th>
+            <th>Supply</th>
+            <th>Verified AU Supplier / Source</th>
+            <th class="num">Unit Ex-GST</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each estimate.parts as part (part.id)}
+            <tr>
+              <td class="mono">{part.partNo}</td>
+              <td>{part.description}</td>
+              <td>{part.supplyType}</td>
+              <td style="font-size:9px;word-break:break-all;">
+                {part.supplier || 'AU Supplier'}{part.sourceUrl ? ` — ${part.sourceUrl}` : ''}
+              </td>
+              <td class="num">{formatAud(part.unitPriceCents)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
 
   <footer class="a4-footer" style="flex-direction:column;gap:0.25rem;align-items:stretch;">
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">

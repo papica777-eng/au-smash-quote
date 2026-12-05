@@ -364,7 +364,7 @@
     <div class="card__header">
       <div>
         <div class="card__title">
-          <span>1-Click Australian PDF Quote Auditor &amp; .soul Insurer Compliance</span>
+          <span>Insurer Counter-Offer Check &amp; Legal Price Proof</span>
           {#if pdfAccess.unlimited}
             <span class="pill--emerald">PRO Unlocked</span>
           {:else if pdfAccess.remaining > 0}
