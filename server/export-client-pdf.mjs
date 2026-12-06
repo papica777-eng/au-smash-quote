@@ -334,6 +334,10 @@ async function main() {
       const bp = panelPosteriors[spec.idx];
       const clipHit = clipHitMap.get(spec.code);
       const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
+      const isRearCode = spec.code.startsWith('RR-');
+      const isFrontCode = spec.code.startsWith('FR-');
+      if (zoneId === 0 && isRearCode && bp.probBps < 2800 && clipBps < 8000) continue;
+      if (zoneId === 1 && isFrontCode && bp.probBps < 2800 && clipBps < 8000) continue;
       if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) continue;
       const effectiveBps = Math.max(clipBps, Math.round(bp.probBps * 0.5 + clipBps * 0.5));
       const arb = gleam.arbitrate_panel_decision(spec.isGlass, spec.isStruct, effectiveBps, zSummary[3], zSummary[6], bp.hiddenBps, 4, 3);
@@ -360,6 +364,7 @@ async function main() {
       JSON.stringify({
         make: opts.make,
         model: opts.model,
+        year: opts.year,
         panelCodes: detectedPanels.map((p) => p.code),
         partKeywords: Object.fromEntries(detectedPanels.map((p) => [p.code, p.kw])),
       }),
@@ -384,14 +389,22 @@ async function main() {
   const other = [];
   const parts = [];
   for (const p of detectedPanels) {
+    const m = oemMatch.panelParts?.[p.code];
+    if (p.action === 'Replace (Genuine OEM)' && m && m.supplyType !== 'OEM') {
+      p.action = 'Replace + Paint';
+    }
     const rrH = Math.round(p.spec.rr * opts.classMult * 10) / 10;
-    const repH = Math.round((p.actionCode === 2 ? Math.max(2.4, p.spec.rep) : p.spec.rep) * opts.classMult * 10) / 10;
+    const repH =
+      p.actionCode === 2
+        ? Math.round(Math.max(2.4, p.spec.rep) * opts.classMult * 10) / 10
+        : p.actionCode >= 3 && p.spec.isStruct
+          ? Math.round(Math.max(2.0, p.spec.rep) * opts.classMult * 10) / 10
+          : 0;
     const pntH = Math.round(p.spec.pnt * opts.classMult * 10) / 10;
     if (rrH > 0) rr.push({ description: `${p.name.toUpperCase()} — R&R / STRIP & FIT (${p.action.toUpperCase()})`, hours: rrH, amountCents: Number(rust.calc_labour_line_cents(Math.round(rrH * 100), rateCents)) });
     if (repH > 0) repair.push({ description: `${p.name.toUpperCase()} — PANEL REPAIR & ALIGN`, hours: repH, amountCents: Number(rust.calc_labour_line_cents(Math.round(repH * 100), rateCents)) });
     if (pntH > 0) paint.push({ description: `${p.name.toUpperCase()} — REFINISH BASECOAT & 2K CLEAR`, hours: pntH, amountCents: Number(rust.calc_labour_line_cents(Math.round(pntH * 100), rateCents)) });
 
-    const m = oemMatch.panelParts?.[p.code];
     if (p.actionCode >= 2) {
       if (m) {
         parts.push({ partNo: m.partNo, description: m.description, supplyType: m.supplyType, supplier: m.supplier, matchFlag: m.matchFlag, matchedModel: m.model, qty: 1, unitPriceCents: Math.round(m.priceAudExGst * 100) });

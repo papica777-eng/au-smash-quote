@@ -55,24 +55,24 @@ const KEYWORD_SYNONYMS = {
 };
 
 const ACCESSORY_NOISE_RE =
-  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bash\s*plate|sump\s*guard|stone\s*guard|bonnet\s*guard|headlight\s*guard)\b/i;
+  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bash\s*plate|sump\s*guard|stone\s*guard|bonnet\s*guard|headlight\s*guard|cladding|moulding|mould|garnish|arch\s*trim|wheel\s*arch|camera|reverse\s*camera|weatherstrip)\b/i;
 
 const PANEL_MATCH_RULES = {
   'FR-BUMP': { req: /\bbumper\b/i, forbid: /\b(tail\s*lamp|tail\s*light|rear\s*bumper|fog\s*light|sensor|grille|front\s*guard|bumper\s*guard|bull\s*bar|bullbar|nudge\s*bar)\b/i, minPrice: 120 },
   'FR-BONNET': { req: /\b(bonnet|hood)\b/i, forbid: /\b(protector|badge|decal|strut|hinge|scoop|guard)\b/i, minPrice: 150 },
-  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bumper\s*bar|stone\s*guard|bonnet\s*guard|headlight\s*guard|sump\s*guard|bash\s*plate|grille\s*guard|weather\s*shield|weathershield)\b/i, minPrice: 100 },
+  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bumper\s*bar|stone\s*guard|bonnet\s*guard|headlight\s*guard|sump\s*guard|bash\s*plate|grille\s*guard|weather\s*shield|weathershield|cladding|moulding|mould)\b/i, minPrice: 100 },
   'FR-HEADL': { req: /\b(head\s*lamp|headlight)\b/i, forbid: /\b(protector|cover|switch|stalk|bulb|washer|tail)\b/i, minPrice: 120 },
   'FR-GRILLE': { req: /\bgrill/i, forbid: /\b(badge|emblem|lower\s*lip)\b/i, minPrice: 70 },
-  'FR-RADSUP': { req: /\b(radiator\s*support|core\s*support|rad\s*support)\b/i, forbid: /\b(hose|cap|fan)\b/i, minPrice: 100 },
+  'FR-RADSUP': { req: /\b(radiator\s*support|core\s*support|rad\s*support)\b/i, forbid: /\b(hose|cap|fan|bonnet|hood|bumper)\b/i, minPrice: 100 },
   'RR-BUMP': { req: /\b(rear\s*bumper|rear\s*bar|r\/bar)\b/i, forbid: /\b(tail\s*lamp|tail\s*light|taillight|tailgate|front\s*bumper|sensor|camera|reflector)\b/i, minPrice: 120 },
   'RR-TAILGATE': { req: /\b(tailgate|boot\s*lid|bootlid)\b/i, forbid: /\b(strut|handle|latch|switch|garnish|spoiler)\b/i, minPrice: 150 },
   'RR-QTR-REP': { req: /\b(quarter\s*panel|rear\s*guard)\b/i, forbid: /\b(glass|mould|flare|liner)\b/i, minPrice: 150 },
   'RR-TAILLAMP': { req: /\b(tail\s*lamp|tail\s*light|taillight)\b/i, forbid: /\b(bulb|socket|tint|cover|headlight)\b/i, minPrice: 70 },
-  'SD-FDOOR-REP': { req: /\b(front\s*door|door\s*shell)\b/i, forbid: /\b(mirror|tailgate|sill|handle|switch|speaker|trim|seal)\b/i, minPrice: 150 },
-  'SD-RDOOR-REP': { req: /\b(rear\s*door|door\s*shell)\b/i, forbid: /\b(mirror|tailgate|boot|sill|handle|switch|speaker|trim|seal)\b/i, minPrice: 150 },
+  'SD-FDOOR-REP': { req: /\b(front\s*door|door\s*shell)\b/i, forbid: /\b(mirror|tailgate|sill|handle|switch|speaker|trim|seal|cladding)\b/i, minPrice: 150 },
+  'SD-RDOOR-REP': { req: /\b(rear\s*door|door\s*shell)\b/i, forbid: /\b(mirror|tailgate|boot|sill|handle|switch|speaker|trim|seal|cladding)\b/i, minPrice: 150 },
   'SD-MIRROR': { req: /\bmirror\b/i, forbid: /\b(indicator|cover|cap|glass\s*only|switch)\b/i, minPrice: 80 },
   'SD-SILL': { req: /\b(sill|rocker)\b/i, forbid: /\b(protector|sticker|scuff\s*plate)\b/i, minPrice: 80 },
-  'GL-WIND': { req: /\b(windscreen|windshield)\b/i, forbid: /\b(wiper|washer|sunshade|trim)\b/i, minPrice: 150 },
+  'GL-WIND': { req: /\b(windscreen|windshield)\b/i, forbid: /\b(wiper|washer|sunshade|trim|camera|sensor|mirror)\b/i, minPrice: 150 },
 };
 
 const SYNTHETIC_TAG_RE = /^[A-Z]{2,3}-(?:[A-Z0-9-]+-)?(?:FRONT|REAR|DOOR|TAIL|HEAD|BONNET|GRILLE|PARKING|REVERSE|GUARD|MIRROR|RADIATOR|ROCKER|WINDSCREEN)/;
@@ -167,6 +167,32 @@ function hasForeignMakeInTitle(title, targetMake) {
   return false;
 }
 
+function scoreTitleYearMatch(title, targetYear) {
+  const yr = Number.parseInt(String(targetYear || ''), 10);
+  if (!Number.isFinite(yr) || yr < 1990 || yr > 2035) return { delta: 0, yearMismatch: false };
+  const s = String(title || '');
+  // Match ranges like 2012-2016, 06/2013 - 2020, 2015-onwards, 21-current, 2018 on
+  const rangeRe = /\b(?:(?:0?\d|1[0-2])\/)?((?:19|20)\d{2})\s*(?:-|–|to)\s*(?:(?:0?\d|1[0-2])\/)?((?:19|20)\d{2}|onwards|current|on|present)\b/i;
+  const m = s.match(rangeRe);
+  if (m) {
+    const startY = Number.parseInt(m[1], 10);
+    const endRaw = m[2].toLowerCase();
+    const endY = /^(onwards|current|on|present)$/.test(endRaw) ? 2028 : Number.parseInt(endRaw, 10);
+    if (yr >= startY && yr <= endY) return { delta: 500, yearMismatch: false };
+    const dist = yr < startY ? startY - yr : yr - endY;
+    if (dist >= 3) return { delta: -1400, yearMismatch: true };
+    return { delta: -500, yearMismatch: false };
+  }
+  const singleYearRe = /\b((?:19|20)\d{2})\b/g;
+  const years = [...s.matchAll(singleYearRe)].map((x) => Number.parseInt(x[1], 10));
+  if (years.length > 0) {
+    if (years.includes(yr)) return { delta: 350, yearMismatch: false };
+    const minDist = Math.min(...years.map((y) => Math.abs(y - yr)));
+    if (minDist >= 4) return { delta: -1100, yearMismatch: true };
+  }
+  return { delta: 0, yearMismatch: false };
+}
+
 function makeMatches(rowMake, targetMake) {
   if (!targetMake) return true;
   const a = String(rowMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -182,11 +208,13 @@ function makeMatches(rowMake, targetMake) {
 export function matchDetectedPanelsToAuCatalog({
   make = '',
   model = '',
+  year = '',
   panelCodes = [],
   partKeywords = {},
 }) {
   const cleanMake = String(make || '').trim();
   const cleanModel = String(model || '').trim();
+  const cleanYear = String(year || '').trim();
   const panelParts = {};
   const seenItemIds = new Set();
 
@@ -225,6 +253,7 @@ export function matchDetectedPanelsToAuCatalog({
           const hasRealOem = Boolean(extractedOem && !isSyntheticPartTag(extractedOem));
           const isNoise = ACCESSORY_NOISE_RE.test(desc);
           const modelHit = cleanModel && String(item.model || '').toLowerCase().includes(cleanModel.toLowerCase());
+          const yrEval = scoreTitleYearMatch(desc, cleanYear);
           const price = Number(item.priceAudExGst || 0);
           const meetsMinPrice = !rule || price >= rule.minPrice;
 
@@ -232,6 +261,7 @@ export function matchDetectedPanelsToAuCatalog({
           if (!isNoise) score += 1000;
           if (meetsMinPrice) score += 600;
           if (modelHit) score += 400;
+          score += yrEval.delta;
           if (item.supplyType === 'OEM') score += 250;
           else if (item.supplyType === 'Aftermarket') score += 120;
           if (hasRealOem) score += 220;
@@ -244,10 +274,11 @@ export function matchDetectedPanelsToAuCatalog({
             hasRealOem,
             meetsMinPrice,
             isNoise,
+            yearMismatch: yrEval.yearMismatch,
             score,
           };
         })
-        .filter((s) => !s.isNoise && s.meetsMinPrice);
+        .filter((s) => !s.isNoise && s.meetsMinPrice && !s.yearMismatch);
     };
 
     let pool = [];
@@ -429,6 +460,7 @@ export async function analyzeDamagePayloadOnServer(body = {}) {
   const catalogResult = matchDetectedPanelsToAuCatalog({
     make,
     model,
+    year,
     panelCodes: mergedCodes,
     partKeywords,
   });

@@ -676,6 +676,12 @@ export async function runPolyglotDamageAssessment(
     const hiddenBps = bp?.hiddenRiskBps ?? 0;
     const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
 
+    // Zone-Opposite Guard: prevent rear panels on clear front impacts (and vice versa) unless Bayesian active
+    const isRearCode = spec.code.startsWith('RR-');
+    const isFrontCode = spec.code.startsWith('FR-');
+    if (zoneId === 0 && isRearCode && bayesBps < 2800 && clipBps < 8000) continue;
+    if (zoneId === 1 && isFrontCode && bayesBps < 2800 && clipBps < 8000) continue;
+
     // Include panel if Bayesian posterior >= 28% OR Candle CLIP detected it >= 54% OR hidden causal risk >= 48%
     if (bayesBps < 2800 && clipBps < 5400 && hiddenBps < 4800) {
       continue;
@@ -813,7 +819,7 @@ export async function runPolyglotDamageAssessment(
             }
           }
         }
-        // Attach real AU SQLite Master DB OEM part prices to each detected panel
+        // Attach real AU SQLite Master DB OEM part prices to each detected panel & align Genuine OEM label
         for (const panel of candidatePanels) {
           const hit = srv.panelParts?.[panel.code];
           if (hit) {
@@ -828,6 +834,9 @@ export async function runPolyglotDamageAssessment(
               matchedMake: hit.make,
               matchedModel: hit.model,
             };
+            if (panel.action === 'Replace (Genuine OEM)' && hit.supplyType !== 'OEM') {
+              panel.action = 'Replace + Paint';
+            }
           }
         }
       }

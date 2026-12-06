@@ -59,16 +59,16 @@ Evaluated **blind (zero impact-zone hint)** on **80 real collision images + 27 i
 | **Intact Control Triage (`27` real intact cars)** | **15 Clean / 9 Review / 3 FP (`11.1%`)** | 24/27 protected from automatic false-positive repair quotes |
 | **Mean Candle CLIP Score (Crashed vs Intact)** | **50.8% vs 20.8%** | `+30.0%` separation across the full 107-car blind evaluation set |
 | **Blind Impact Zone Accuracy (Zero Hint)** | **46.3%** (`37 / 80`) | Front/Rear vs 3/4-angle views remain challenging for ViT-B/32 at 224x224 |
-| **Photos with >= 1 Exact Ground-Truth Panel Hit** | **76.3%** (`61 / 80`) | Micro-panel Recall **35.2%**, Precision **51.1%**, F1 **41.7%** |
+| **Photos with >= 1 Exact Ground-Truth Panel Hit** | **72.5%** (`58 / 80`) | Micro-panel Recall **29.1%**, Precision **52.7%**, F1 **37.5%** (with strict opposite-zone filtering) |
 | **Gleam 1.16 BFT Quorum Rate** | **76.3%** | 66.7% multi-engine quorum with Byzantine outlier damping + `.soul` glare/wheel gating |
-| **AU SQLite Catalog Match & Make Purity** | **68.1%** (`344 / 505`) · **100% Same-Make** | **298 `EXACT_MODEL`** + **46 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **33.1%** (`114 / 344`) verified OEM MPNs |
+| **AU SQLite Catalog Match & Make Purity** | **56.2%** (`227 / 404`) · **100% Same-Make** | **203 `EXACT_MODEL`** + **24 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts (strict year-range & cladding/camera noise guards) · **21.6%** (`49 / 227`) verified OEM MPNs |
 
 > **Transparent Bottleneck Analysis:** Across `107` blind vehicles, downstream deterministic modules (`.soul` Zig geometry, Bayesian tensor, Gleam BFT, SQLite strict-make matcher, and Rust integer-cent A4 generator) remain consistent (`76.3%` photos hit at least 1 exact GT panel, `100%` same-make purity). Remaining recall ceilings (`63.7%` confirmed / `35.2%` panel recall) come from zero-shot CLIP ViT-B/32 resizing photos to `224x224` and confusing 3/4 Front vs Side viewpoints. Dropping fine-tuned **YOLO11/YOLOv8-seg weights trained on CarDD** into [`desktop-win/app/src/vision.rs`](desktop-win/app/src/vision.rs) is the single targeted upgrade to raise panel F1 above `85%`.
 
-### Generated A4 Estimate Document (`2021 Kia Carnival` — 107-Car Blind Evaluation Output)
-- **Grand Total:** Ex-GST `A$18,096.23` + GST `A$1,809.62` = **`A$19,905.85 Inc-GST`**
-- **Detected vs Ground-Truth:** `12` AI panels matched (`RR-TAILLAMP [92402R0100]`, `RR-BUMP [86610A9020]`, `RR-TAILGATE [73700A9110]`, `FR-BUMP [KI-CAR-FRONT-BUMPER]`, `FR-GUARD [KI-CAR-FRONT-GUARD]`, `FR-GRILLE [KI-CAR-GRILLE]`, `FR-HEADL [KI-CAR-HEADLAMP]`)
-- **Gleam Merkle Evidence Root:** `0B56142E24337E8C` · **Rust/Wasm FNV-1a Hash:** `0xAB2B4B40CFF3B23E`
+### Generated A4 Estimate Document (`2021 Toyota Hilux` — 107-Car Blind Evaluation Output)
+- **Grand Total:** Ex-GST `A$10,860.56` + GST `A$1,086.06` = **`A$11,946.62 Inc-GST`**
+- **Detected vs Ground-Truth (`Front`):** `8` AI panels (`FR-BUMP [TO-REAR-BUMPER]`, `FR-BONNET [VERIFY-RRP]`, `FR-GUARD [5380112B10]`, `FR-HEADL [TO-HEADLAMP]`, `FR-GRILLE [TO-GRILLE]`, `GL-WIND [VERIFY-RRP]`, `SD-RDOOR-REP [VERIFY-RRP]`, `FR-RADSUP [VERIFY-RRP]`) — zero opposite-zone `RR-*` leaks
+- **Sample Output:** [`SAMPLE_GENERATED_ESTIMATE.html`](tests/benchmark_corpus/SAMPLE_GENERATED_ESTIMATE.html) · Client 2-Page PDF: [`AutoQuote_AU_Client_Sample_Pack.pdf`](docs/AutoQuote_AU_Client_Sample_Pack.pdf) (`2020 Mitsubishi Outlander`, `A$10,727.31 Inc-GST`)
 
 ![Generated A4 Collision Repair Estimate with Merkle Proof](docs/screenshots/a4-estimate-merkle.png)
 
@@ -90,7 +90,7 @@ cargo build --manifest-path desktop-win/Cargo.toml --bin AutoQuoteVision --relea
 # 4. Run end-to-end test suite (Wasm integer math, VIN/ABN, RBAC/Stripe, PDF parser, Vision pipeline)
 npm test
 
-# 5. Reproduce the 52-photo blind benchmark & regenerate SAMPLE_GENERATED_ESTIMATE.html
+# 5. Reproduce the 107-photo blind benchmark & regenerate SAMPLE_GENERATED_ESTIMATE.html
 npm run benchmark:vision
 
 # 6. Capture full-page UI & A4 PNGs directly via Bun + native Chrome CDP (zero Playwright)

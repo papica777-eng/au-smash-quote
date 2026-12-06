@@ -593,7 +593,26 @@ test('Polyglot Vision Pipeline: Zig 0.15 Wasm 3D-CV -> Rust/Mojo Bayesian Tensor
   for (const [code, part] of Object.entries(amarok.panelParts)) {
     assert.ok(!/\b(bmw|mercedes|audi|suzuki|toyota|nissan)\b/i.test(part.description), `Foreign brand leaked into ${code}: ${part.description}`);
     if (code === 'FR-GUARD') {
-      assert.ok(!/\bbull\s*bar\b/i.test(part.description), `Bull bar accessory leaked into FR-GUARD: ${part.description}`);
+      assert.ok(!/\b(bull\s*bar|cladding|moulding|mould)\b/i.test(part.description), `Accessory/cladding leaked into FR-GUARD: ${part.description}`);
     }
+    if (code === 'FR-BUMP') {
+      assert.ok(!/2012-2016/.test(part.description), `Mismatched 2012-2016 bumper leaked into 2020 Amarok: ${part.description}`);
+    }
+  }
+
+  // Reject camera on GL-WIND and bonnet on FR-RADSUP
+  const carnival = await analyzeDamagePayloadOnServer({
+    make: 'Kia',
+    model: 'Carnival',
+    year: '2021',
+    zone: 'Front',
+    panelCodes: ['GL-WIND', 'FR-RADSUP'],
+  });
+  assert.equal(carnival.ok, true);
+  if (carnival.panelParts['GL-WIND']) {
+    assert.ok(!/camera/i.test(carnival.panelParts['GL-WIND'].description), 'Camera leaked into GL-WIND');
+  }
+  if (carnival.panelParts['FR-RADSUP']) {
+    assert.ok(!/bonnet|hood/i.test(carnival.panelParts['FR-RADSUP'].description), 'Bonnet leaked into FR-RADSUP');
   }
 });
