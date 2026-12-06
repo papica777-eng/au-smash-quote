@@ -145,6 +145,21 @@ function resolveIntactControlVehicle(fileName, fallbackVehicle) {
     ['mercedes-cclass', 'Mercedes Benz', 'C-Class'],
     ['suzuki-swift', 'Suzuki', 'Swift'],
     ['bmw-3series', 'BMW', '3 Series'],
+    ['toyota-corolla', 'Toyota', 'Corolla'],
+    ['toyota-rav4', 'Toyota', 'RAV4'],
+    ['toyota-camry', 'Toyota', 'Camry'],
+    ['mazda-3', 'Mazda', '3'],
+    ['subaru-outback', 'Subaru', 'Outback'],
+    ['mitsubishi-triton', 'Mitsubishi', 'Triton'],
+    ['nissan-navara', 'Nissan', 'Navara'],
+    ['holden-commodore', 'Holden', 'Commodore'],
+    ['isuzu-dmax', 'Isuzu', 'D-Max'],
+    ['hyundai-i30', 'Hyundai', 'i30'],
+    ['hyundai-kona', 'Hyundai', 'Kona'],
+    ['kia-sportage', 'Kia', 'Sportage'],
+    ['honda-crv', 'Honda', 'CR-V'],
+    ['vw-golf', 'Volkswagen', 'Golf'],
+    ['ford-everest', 'Ford', 'Everest'],
   ];
   for (const [prefix, mk, md] of map) {
     if (low.includes(prefix)) {

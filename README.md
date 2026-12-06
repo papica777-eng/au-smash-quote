@@ -50,24 +50,24 @@ Instead of a fragile binary cutoff, the workbench separates optical uncertainty 
 
 ## 3. Honest Blind-Zone Benchmark & Generated A4 Quote
 
-Evaluated **blind (zero impact-zone hint)** on **40 real collision images + 12 intact control vehicles** (`npm run benchmark:vision` -> [`BENCHMARK_REPORT.json`](tests/benchmark_corpus/BENCHMARK_REPORT.json)):
+Evaluated **blind (zero impact-zone hint)** on **80 real collision images + 27 intact control vehicles (`107` total)** (`npm run benchmark:vision` -> [`BENCHMARK_REPORT.json`](tests/benchmark_corpus/BENCHMARK_REPORT.json)):
 
-| Metric | Measured Result | Notes |
+| Metric | Measured Result (`107` Cars) | Notes |
 | :--- | :---: | :--- |
-| **Confirmed Crash Recall (`> 35%` Red Zone)** | **62.5%** (`25 / 40`) | Auto-selected panels pushed directly into quote preview |
-| **Total Escalated Recall (`Confirmed + 18–35% Review`)** | **75.0%** (`30 / 40`) | Borderline cosmetic damage surfaced unchecked for closer photo / review; `10 / 40` missed in Clean (`< 18%`) |
-| **Intact Control Triage (`12` real intact cars)** | **8 Clean / 3 Review / 1 FP (`8.3%`)** | 11/12 protected from automatic false-positive repair quotes |
-| **Mean Candle CLIP Score (Crashed vs Intact)** | **49.0% vs 16.9%** | Clear logit margin across blind evaluation set |
-| **Blind Impact Zone Accuracy (Zero Hint)** | **50.0%** (`20 / 40`) | Front/Rear vs 3/4-angle views remain challenging for ViT-B/32 at 224x224 |
-| **Photos with >= 1 Exact Ground-Truth Panel Hit** | **72.5%** (`29 / 40`) | Micro-panel Recall **35.6%**, Precision **56.5%**, F1 **43.7%** |
-| **Gleam 1.16 BFT Quorum Rate** | **82.5%** | 66.7% multi-engine quorum with Byzantine outlier damping + `.soul` glare/wheel gating |
-| **AU SQLite Catalog Match & Make Purity** | **65.7%** (`157 / 239`) · **100% Same-Make** | **143 `EXACT_MODEL`** + **14 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **36.3%** (`57 / 157`) verified OEM MPNs |
+| **Confirmed Crash Recall (`> 35%` Red Zone)** | **63.7%** (`51 / 80`) | Auto-selected panels pushed directly into quote preview |
+| **Total Escalated Recall (`Confirmed + 18–35% Review`)** | **80.0%** (`64 / 80`) | Borderline cosmetic damage surfaced unchecked for closer photo / review; `16 / 80` missed in Clean (`< 18%`) |
+| **Intact Control Triage (`27` real intact cars)** | **15 Clean / 9 Review / 3 FP (`11.1%`)** | 24/27 protected from automatic false-positive repair quotes |
+| **Mean Candle CLIP Score (Crashed vs Intact)** | **50.8% vs 20.8%** | `+30.0%` separation across the full 107-car blind evaluation set |
+| **Blind Impact Zone Accuracy (Zero Hint)** | **46.3%** (`37 / 80`) | Front/Rear vs 3/4-angle views remain challenging for ViT-B/32 at 224x224 |
+| **Photos with >= 1 Exact Ground-Truth Panel Hit** | **76.3%** (`61 / 80`) | Micro-panel Recall **35.2%**, Precision **51.1%**, F1 **41.7%** |
+| **Gleam 1.16 BFT Quorum Rate** | **76.3%** | 66.7% multi-engine quorum with Byzantine outlier damping + `.soul` glare/wheel gating |
+| **AU SQLite Catalog Match & Make Purity** | **68.1%** (`344 / 505`) · **100% Same-Make** | **298 `EXACT_MODEL`** + **46 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **33.1%** (`114 / 344`) verified OEM MPNs |
 
-> **Transparent Bottleneck Analysis:** The downstream deterministic modules (`.soul` Zig geometry, Bayesian tensor, Gleam BFT, SQLite strict-make matcher, and Rust integer-cent A4 generator) pass unit and integration verification. Adding `soul/vision_anti_hallucination.soul` (glare rejection + circular spare-tyre exclusion + `12×9` grid) raised blind panel F1 from `41.5%` to `43.7%` without touching CLIP weights. Remaining recall ceilings (`62.5%` confirmed / `35.6%` panel recall) come from zero-shot CLIP ViT-B/32 resizing photos to `224x224` and confusing 3/4 Front vs Side viewpoints. Dropping fine-tuned **YOLO11/YOLOv8-seg weights trained on CarDD** into [`desktop-win/app/src/vision.rs`](desktop-win/app/src/vision.rs) is the single targeted upgrade to raise panel F1 above `85%`.
+> **Transparent Bottleneck Analysis:** Across `107` blind vehicles, downstream deterministic modules (`.soul` Zig geometry, Bayesian tensor, Gleam BFT, SQLite strict-make matcher, and Rust integer-cent A4 generator) remain consistent (`76.3%` photos hit at least 1 exact GT panel, `100%` same-make purity). Remaining recall ceilings (`63.7%` confirmed / `35.2%` panel recall) come from zero-shot CLIP ViT-B/32 resizing photos to `224x224` and confusing 3/4 Front vs Side viewpoints. Dropping fine-tuned **YOLO11/YOLOv8-seg weights trained on CarDD** into [`desktop-win/app/src/vision.rs`](desktop-win/app/src/vision.rs) is the single targeted upgrade to raise panel F1 above `85%`.
 
-### Generated A4 Estimate Document (`2020 Nissan Qashqai` — Blind Evaluation Output)
-- **Grand Total:** Ex-GST `A$15,529.63` + GST `A$1,552.96` = **`A$17,082.59 Inc-GST`**
-- **Detected vs Ground-Truth:** `12` AI panels matched (`FR-GRILLE [62310HV32A]`, `FR-HEADL [NI-QAS-HEADLAMP]`, `FR-BONNET [NI-QAS-BONNET]`, `FR-BUMP [NI-NAV-FRONT-BUMPER]` explicitly badged `ESTIMATED_SIMILAR_MAKE_PART · Navara (2020)`)
+### Generated A4 Estimate Document (`2021 Kia Carnival` — 107-Car Blind Evaluation Output)
+- **Grand Total:** Ex-GST `A$18,096.23` + GST `A$1,809.62` = **`A$19,905.85 Inc-GST`**
+- **Detected vs Ground-Truth:** `12` AI panels matched (`RR-TAILLAMP [92402R0100]`, `RR-BUMP [86610A9020]`, `RR-TAILGATE [73700A9110]`, `FR-BUMP [KI-CAR-FRONT-BUMPER]`, `FR-GUARD [KI-CAR-FRONT-GUARD]`, `FR-GRILLE [KI-CAR-GRILLE]`, `FR-HEADL [KI-CAR-HEADLAMP]`)
 - **Gleam Merkle Evidence Root:** `0B56142E24337E8C` · **Rust/Wasm FNV-1a Hash:** `0xAB2B4B40CFF3B23E`
 
 ![Generated A4 Collision Repair Estimate with Merkle Proof](docs/screenshots/a4-estimate-merkle.png)
