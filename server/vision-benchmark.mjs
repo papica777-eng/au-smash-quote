@@ -516,6 +516,8 @@ async function main() {
         const isFrontCode = spec.code.startsWith('FR-');
         if (zoneId === 0 && isRearCode && bp.probBps < 2800 && clipBps < 8000) continue;
         if (zoneId === 1 && isFrontCode && bp.probBps < 2800 && clipBps < 8000) continue;
+        if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
+        if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
         if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) continue;
 
         const effectiveBps = Math.max(clipBps, Math.round((bp.probBps * 0.5 + clipBps * 0.5)));

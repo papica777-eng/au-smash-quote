@@ -970,6 +970,8 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             DMG_LIGHT_SCUFF;
 
         const severity_f = clamp01(avg_e * 1.55 + comp_peak * 0.28 + avg_cav * 0.45);
+        // Minimum localized bounding-box severity floor: >= 50% globally, >= 62% on upper cabin-glass periphery
+        if (severity_f < 0.50) continue;
         const area_f = clamp01(@as(f32, @floatFromInt(comp_cells)) / @as(f32, @floatFromInt(GRID_CELLS)));
         const conf_f = clamp01(0.48 + severity_f * 0.38 + @min(@as(f32, 0.13), area_f * 0.4));
 
@@ -981,9 +983,11 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         const rcy: u32 = (y0 + y1) / 2;
 
         // SOUL-VIS-07: Foreground Vehicle ROI Filter
-        // Reject top ~20% background strip (sky/trees/roofline clutter) and upper-corner yard cars
+        // Reject top ~20% background strip (sky/trees/roofline clutter), upper-corner yard cars,
+        // and low-confidence (<62%) upper-rear/side cabin window contrast boxes
         if ((y0 < 200 and y1 <= 360) or (rcy < 220 and y1 < 380)) continue;
         if (rcy < 360 and (rcx < 200 or rcx > 680) and y1 <= 400) continue;
+        if (rcy < 380 and (rcx < 280 or rcx > 740) and severity_f < 0.62) continue;
         // Require intersection with primary centered foreground vehicle silhouette [200..800] x [320..820]
         const sil_x0 = @max(x0, @as(u32, 200));
         const sil_x1 = @min(x1, @as(u32, 800));

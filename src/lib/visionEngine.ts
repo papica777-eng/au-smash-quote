@@ -406,16 +406,18 @@ export function runZigDamageFrame(
   const regions: DamageBoundingBox[] = [];
   for (let i = 0; i < Math.min(8, regionCount); i++) {
     const b = i * 12;
+    const severityBps = regionsFlat[b + 5];
+    if (severityBps < 5000) continue;
     const dmgCode = Math.min(5, regionsFlat[b + 4]);
     regions.push({
-      id: `reg-${i + 1}`,
+      id: `reg-${regions.length + 1}`,
       x0: regionsFlat[b + 0],
       y0: regionsFlat[b + 1],
       x1: regionsFlat[b + 2],
       y1: regionsFlat[b + 3],
       damageTypeCode: dmgCode,
       damageType: DAMAGE_TYPE_LABELS[dmgCode] || 'Panel Dent',
-      severityBps: regionsFlat[b + 5],
+      severityBps,
       areaBps: regionsFlat[b + 6],
       cavityDepthBps: regionsFlat[b + 7],
       paintLossBps: regionsFlat[b + 8],
@@ -601,6 +603,13 @@ export async function runPolyglotDamageAssessment(
 
   // 4. Mojo Bayesian Panel Damage Tensor & Causal Hidden-Damage DAG (Rust/Wasm bit-exact mirror)
   const zoneId = zoneToZoneId(opts.zone);
+  if (zoneId === 0 && zigOut.regions.length > 0) {
+    zigOut.regions = zigOut.regions.filter((r) => {
+      const cx = (r.x0 + r.x1) / 2;
+      const cy = (r.y0 + r.y1) / 2;
+      return !(cx < 280 && cy < 380 && r.severityBps < 7200);
+    });
+  }
   const bayesian = opts.engine.evalBayesianPanelTensor(
     zigOut.regionsFlat,
     zigOut.regionCount,
@@ -676,11 +685,13 @@ export async function runPolyglotDamageAssessment(
     const hiddenBps = bp?.hiddenRiskBps ?? 0;
     const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
 
-    // Zone-Opposite Guard: prevent rear panels on clear front impacts (and vice versa) unless Bayesian active
+    // Zone-Opposite Guard: prevent rear panels/doors on clear front impacts (and vice versa) unless Bayesian active
     const isRearCode = spec.code.startsWith('RR-');
     const isFrontCode = spec.code.startsWith('FR-');
     if (zoneId === 0 && isRearCode && bayesBps < 2800 && clipBps < 8000) continue;
     if (zoneId === 1 && isFrontCode && bayesBps < 2800 && clipBps < 8000) continue;
+    if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bayesBps < 2800 && clipBps < 7200) continue;
+    if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bayesBps < 2800 && clipBps < 7200) continue;
 
     // Include panel if Bayesian posterior >= 28% OR Candle CLIP detected it >= 54% OR hidden causal risk >= 48%
     if (bayesBps < 2800 && clipBps < 5400 && hiddenBps < 4800) {

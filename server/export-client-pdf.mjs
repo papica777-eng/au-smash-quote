@@ -272,16 +272,18 @@ async function main() {
   const cavityPngUrl = rgbaToPngDataUrl(new Uint8Array(zig.memory.buffer, zOutPtr, byteLen), w, h);
 
   const zRegionsFlat = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_regions_ptr(), Math.min(8, regCount) * 12));
-  const regions = [];
+  const rawRegions = [];
   for (let i = 0; i < Math.min(8, regCount); i++) {
     const b = i * 12;
-    regions.push({
+    const severityBps = zRegionsFlat[b + 5];
+    if (severityBps < 5000) continue;
+    rawRegions.push({
       x0: zRegionsFlat[b],
       y0: zRegionsFlat[b + 1],
       x1: zRegionsFlat[b + 2],
       y1: zRegionsFlat[b + 3],
       damageType: DAMAGE_TYPES[Math.min(5, zRegionsFlat[b + 4])],
-      severityBps: zRegionsFlat[b + 5],
+      severityBps,
     });
   }
 
@@ -303,6 +305,14 @@ async function main() {
     zone = 'Side';
     zoneId = 2;
   }
+
+  // Suppress intact upper-rear cabin glass contrast boxes when Blind Zone == Front
+  const regions = rawRegions.filter((r) => {
+    const cx = (r.x0 + r.x1) / 2;
+    const cy = (r.y0 + r.y1) / 2;
+    if (zoneId === 0 && cx < 280 && cy < 380 && r.severityBps < 7200) return false;
+    return true;
+  });
 
   // 3. Mojo/Rust 15-Panel Bayesian Tensor
   const bInBytes = Math.max(4, zRegionsFlat.byteLength);
@@ -338,6 +348,8 @@ async function main() {
       const isFrontCode = spec.code.startsWith('FR-');
       if (zoneId === 0 && isRearCode && bp.probBps < 2800 && clipBps < 8000) continue;
       if (zoneId === 1 && isFrontCode && bp.probBps < 2800 && clipBps < 8000) continue;
+      if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
+      if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
       if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) continue;
       const effectiveBps = Math.max(clipBps, Math.round(bp.probBps * 0.5 + clipBps * 0.5));
       const arb = gleam.arbitrate_panel_decision(spec.isGlass, spec.isStruct, effectiveBps, zSummary[3], zSummary[6], bp.hiddenBps, 4, 3);
