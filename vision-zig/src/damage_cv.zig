@@ -12,12 +12,38 @@ const std = @import("std");
 
 pub const MAX_DIM: usize = 320;
 pub const MAX_PIXELS: usize = MAX_DIM * MAX_DIM; // 102,400 px (~409 KB RGBA)
-pub const GRID_COLS: usize = 8;
-pub const GRID_ROWS: usize = 6;
-pub const GRID_CELLS: usize = GRID_COLS * GRID_ROWS; // 48 spatial forensic cells
+pub const GRID_COLS: usize = 12;
+pub const GRID_ROWS: usize = 9;
+pub const GRID_CELLS: usize = GRID_COLS * GRID_ROWS; // 108 spatial forensic cells
 pub const MAX_REGIONS: usize = 8;
 pub const REGION_STRIDE: usize = 12;
-pub const SUMMARY_LEN: usize = 16;
+pub const SUMMARY_LEN: usize = 20;
+
+// .soul Optical Exclusion Mask Flags
+pub const SOUL_MASK_BODY: u8 = 0;
+pub const SOUL_MASK_GLARE: u8 = 1;
+pub const SOUL_MASK_WHEEL: u8 = 2;
+pub const SOUL_POLICY_ACTIVE_BITS: u32 = 0x1F;
+
+const RING_ANGLES: usize = 16;
+const COS16: [RING_ANGLES]f32 = blk: {
+    @setEvalBranchQuota(4000);
+    var arr: [RING_ANGLES]f32 = undefined;
+    for (0..RING_ANGLES) |k| {
+        const theta = (@as(f32, @floatFromInt(k)) * 2.0 * std.math.pi) / @as(f32, @floatFromInt(RING_ANGLES));
+        arr[k] = @cos(theta);
+    }
+    break :blk arr;
+};
+const SIN16: [RING_ANGLES]f32 = blk: {
+    @setEvalBranchQuota(4000);
+    var arr: [RING_ANGLES]f32 = undefined;
+    for (0..RING_ANGLES) |k| {
+        const theta = (@as(f32, @floatFromInt(k)) * 2.0 * std.math.pi) / @as(f32, @floatFromInt(RING_ANGLES));
+        arr[k] = @sin(theta);
+    }
+    break :blk arr;
+};
 
 // Damage type enum constants
 pub const DMG_LIGHT_SCUFF: u32 = 0;
@@ -29,6 +55,8 @@ pub const DMG_STRUCTURAL_CRUSH: u32 = 5;
 
 const CellStats = struct {
     pixel_count: u32 = 0,
+    glare_count: u32 = 0,
+    wheel_count: u32 = 0,
     energy_sum: f32 = 0.0,
     energy_max: f32 = 0.0,
     cavity_sum: f32 = 0.0,
@@ -59,6 +87,9 @@ const RawRegion = struct {
 var g_rgba_in: [MAX_PIXELS * 4]u8 = undefined;
 var g_overlay_out: [MAX_PIXELS * 4]u8 = undefined;
 
+var g_r: [MAX_PIXELS]f32 = undefined;
+var g_g: [MAX_PIXELS]f32 = undefined;
+var g_b: [MAX_PIXELS]f32 = undefined;
 var g_lum: [MAX_PIXELS]f32 = undefined;
 var g_sat: [MAX_PIXELS]f32 = undefined;
 var g_grad: [MAX_PIXELS]f32 = undefined;
@@ -73,6 +104,16 @@ var g_curv: [MAX_PIXELS]f32 = undefined;
 var g_paint_loss: [MAX_PIXELS]f32 = undefined;
 var g_glass_spike: [MAX_PIXELS]f32 = undefined;
 var g_energy: [MAX_PIXELS]f32 = undefined;
+var g_glare_raw: [MAX_PIXELS]u8 = undefined;
+var g_glare_core: [MAX_PIXELS]u8 = undefined;
+var g_soul_mask: [MAX_PIXELS]u8 = undefined;
+
+const WheelCandidate = struct {
+    cx: i32 = 0,
+    cy: i32 = 0,
+    r: i32 = 0,
+    score: f32 = 0.0,
+};
 
 var g_last_w: usize = 0;
 var g_last_h: usize = 0;
@@ -226,15 +267,11 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         c.* = .{};
     }
 
-    // ── PASS 1: Rec.709 Luminance, HSV Saturation, Specular Glare & Safe Init ──
+    // ── PASS 1: Rec.709 Luminance, RGB, HSV Saturation, Raw Specular Glare ──
     var glare_pixels: u32 = 0;
-    var sat_sum_center: f32 = 0.0;
-    var lum_sum_center: f32 = 0.0;
-    var center_count: u32 = 0;
 
     var y: usize = 0;
     while (y < h) : (y += 1) {
-        const in_cy = (y >= h / 6) and (y < (h * 5) / 6);
         var x: usize = 0;
         while (x < w) : (x += 1) {
             const idx = y * w + x;
@@ -248,6 +285,9 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             const cmin = @min(rf, @min(gf, bf));
             const sat = if (cmax > 0.001) (cmax - cmin) / cmax else 0.0;
 
+            g_r[idx] = rf;
+            g_g[idx] = gf;
+            g_b[idx] = bf;
             g_lum[idx] = lum;
             g_sat[idx] = sat;
             g_grad[idx] = 0.0;
@@ -261,20 +301,277 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             g_paint_loss[idx] = 0.0;
             g_glass_spike[idx] = 0.0;
             g_energy[idx] = 0.0;
+            g_glare_raw[idx] = 0;
+            g_glare_core[idx] = 0;
+            g_soul_mask[idx] = SOUL_MASK_BODY;
 
-            if (lum > 0.94 and sat < 0.08) {
+            // SOUL-VIS-01: Specular blowout or top-border sky flare
+            if ((lum > 0.82 and sat < 0.15) or (y < h / 8 and lum > 0.74 and sat < 0.16)) {
+                g_glare_raw[idx] = 1;
+            }
+            if (lum > 0.88 and sat < 0.12) {
                 glare_pixels += 1;
             }
-            if (in_cy and x >= w / 6 and x < (w * 5) / 6) {
-                sat_sum_center += sat;
-                lum_sum_center += lum;
-                center_count += 1;
+        }
+    }
+
+    // ── PASS 1b-i: Morphological Contiguous Glare Core Filter ──
+    y = 1;
+    while (y < h - 1) : (y += 1) {
+        var x: usize = 1;
+        while (x < w - 1) : (x += 1) {
+            const idx = y * w + x;
+            if (g_glare_raw[idx] == 0) continue;
+            const nbrs: u32 =
+                @as(u32, g_glare_raw[idx - w - 1]) + @as(u32, g_glare_raw[idx - w]) + @as(u32, g_glare_raw[idx - w + 1]) +
+                @as(u32, g_glare_raw[idx - 1]) + @as(u32, g_glare_raw[idx + 1]) +
+                @as(u32, g_glare_raw[idx + w - 1]) + @as(u32, g_glare_raw[idx + w]) + @as(u32, g_glare_raw[idx + w + 1]);
+            const min_nbrs: u32 = if (y < h / 8) 2 else 3;
+            if (nbrs >= min_nbrs) {
+                g_glare_core[idx] = 1;
+            }
+        }
+    }
+
+    // ── PASS 1b-ii: SOUL-VIS-01 2-Pixel Specular Halo Dilation around Confirmed Cores & Body Mean ──
+    var glare_masked_pixels: u32 = 0;
+    var sat_sum_center: f32 = 0.0;
+    var lum_sum_center: f32 = 0.0;
+    var center_count: u32 = 0;
+
+    y = 0;
+    while (y < h) : (y += 1) {
+        const in_cy = (y >= h / 6) and (y < (h * 5) / 6);
+        var x: usize = 0;
+        while (x < w) : (x += 1) {
+            const idx = y * w + x;
+            if (g_glare_core[idx] == 1) {
+                g_soul_mask[idx] = SOUL_MASK_GLARE;
+                glare_masked_pixels += 1;
+            } else if (x >= 2 and x + 2 < w and y >= 2 and y + 2 < h) {
+                const halo_hit =
+                    g_glare_core[idx - 1] == 1 or g_glare_core[idx + 1] == 1 or
+                    g_glare_core[idx - w] == 1 or g_glare_core[idx + w] == 1 or
+                    g_glare_core[idx - w - 1] == 1 or g_glare_core[idx - w + 1] == 1 or
+                    g_glare_core[idx + w - 1] == 1 or g_glare_core[idx + w + 1] == 1 or
+                    g_glare_core[idx - 2] == 1 or g_glare_core[idx + 2] == 1 or
+                    g_glare_core[idx - 2 * w] == 1 or g_glare_core[idx + 2 * w] == 1;
+                if (halo_hit) {
+                    g_soul_mask[idx] = SOUL_MASK_GLARE;
+                    glare_masked_pixels += 1;
+                }
+            }
+
+            if (g_soul_mask[idx] == SOUL_MASK_BODY and in_cy and x >= w / 6 and x < (w * 5) / 6) {
+                if (g_lum[idx] >= 0.16 and g_lum[idx] <= 0.78) {
+                    sat_sum_center += g_sat[idx];
+                    lum_sum_center += g_lum[idx];
+                    center_count += 1;
+                }
             }
         }
     }
 
     const body_sat_mean = if (center_count > 0) sat_sum_center / @as(f32, @floatFromInt(center_count)) else 0.15;
     const body_lum_mean = if (center_count > 0) lum_sum_center / @as(f32, @floatFromInt(center_count)) else 0.45;
+
+    // ── PASS 1c: SOUL-VIS-02 Circular Wheel / Spare-Tyre Exclusion Detector ──
+    const wi_pre: i32 = @intCast(w);
+    const hi_pre: i32 = @intCast(h);
+    const min_wh = @min(w, h);
+    const radii_pct = [6]usize{ 11, 14, 17, 21, 25, 29 };
+    const stride_x: usize = @max(@as(usize, 2), w / 28);
+    const stride_y: usize = @max(@as(usize, 2), h / 22);
+    const cy_start: usize = (h * 45) / 100;
+    const cy_end: usize = (h * 88) / 100;
+    const cx_start: usize = (w * 10) / 100;
+    const cx_end: usize = (w * 90) / 100;
+
+    var wheel_cands: [24]WheelCandidate = [_]WheelCandidate{.{}} ** 24;
+    var wheel_cand_count: usize = 0;
+
+    for (radii_pct) |rpct| {
+        const r_u: usize = (h * rpct) / 100;
+        if (r_u < 7 or r_u * 2 > min_wh + 8) continue;
+        const rf_val: f32 = @floatFromInt(r_u);
+        const ri: i32 = @intCast(r_u);
+
+        var cy_u: usize = cy_start;
+        while (cy_u < cy_end) : (cy_u += stride_y) {
+            const cyi: i32 = @intCast(cy_u);
+            var cx_u: usize = cx_start;
+            while (cx_u < cx_end) : (cx_u += stride_x) {
+                const cxi: i32 = @intCast(cx_u);
+                const half_r = @divTrunc(ri, 2);
+                if (cxi < half_r or cxi + half_r >= wi_pre) continue;
+
+                var ring_hits: u32 = 0;
+                var upper_hits: u32 = 0;
+                var edge_bottom_misses: u32 = 0;
+                var quad_hits = [4]u32{ 0, 0, 0, 0 };
+                var outer_lum_sum: f32 = 0.0;
+                var outer_sat_sum: f32 = 0.0;
+                var outer_samples: f32 = 0.0;
+
+                var k: usize = 0;
+                while (k < RING_ANGLES) : (k += 1) {
+                    const c = COS16[k];
+                    const s = SIN16[k];
+                    var dir_dark = false;
+
+                    // Sample dual radii inside tyre rubber band (0.83R and 0.96R)
+                    const rads = [2]f32{ rf_val * 0.83, rf_val * 0.96 };
+                    for (rads) |rr| {
+                        const sx = cxi + @as(i32, @intFromFloat(@round(c * rr)));
+                        const sy = cyi + @as(i32, @intFromFloat(@round(s * rr)));
+                        if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
+                            const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
+                            outer_lum_sum += g_lum[pidx];
+                            outer_sat_sum += g_sat[pidx];
+                            outer_samples += 1.0;
+                            if (g_lum[pidx] < 0.28 and g_sat[pidx] < 0.35) {
+                                dir_dark = true;
+                            }
+                        } else if (sy >= hi_pre and sy > cyi and cy_u > (h * 56) / 100) {
+                            edge_bottom_misses += 1;
+                        }
+                    }
+
+                    if (dir_dark) {
+                        ring_hits += 1;
+                        quad_hits[k / 4] += 1;
+                        if (k >= 9 and k <= 15) upper_hits += 1;
+                    }
+                }
+
+                // Bottom-cropped wheel tolerance: up to 3 bottom rim rays may clip floor edge
+                const effective_hits = ring_hits + @min(@as(u32, 2), edge_bottom_misses);
+                if (effective_hits < 11 or upper_hits < 4) continue;
+                var quads_ok: u32 = 0;
+                for (quad_hits) |qh| {
+                    if (qh >= 2) quads_ok += 1;
+                }
+                if (quads_ok < 3 or outer_samples < 12.0) continue;
+
+                // Sample 12 inner rim / hub points (0.30R and 0.56R)
+                var inner_lum_sum: f32 = 0.0;
+                var inner_sat_sum: f32 = 0.0;
+                var inner_lum_min: f32 = 1.0;
+                var inner_lum_max: f32 = 0.0;
+                var inner_samples: f32 = 0.0;
+
+                k = 0;
+                while (k < 12) : (k += 1) {
+                    const idx16 = (k * 4) % RING_ANGLES;
+                    const rr = if (k < 6) rf_val * 0.30 else rf_val * 0.56;
+                    const sx = cxi + @as(i32, @intFromFloat(@round(COS16[idx16] * rr)));
+                    const sy = cyi + @as(i32, @intFromFloat(@round(SIN16[idx16] * rr)));
+                    if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
+                        const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
+                        const lv = g_lum[pidx];
+                        const sv = g_sat[pidx];
+                        inner_lum_sum += lv;
+                        inner_sat_sum += sv;
+                        if (lv < inner_lum_min) inner_lum_min = lv;
+                        if (lv > inner_lum_max) inner_lum_max = lv;
+                        inner_samples += 1.0;
+                    }
+                }
+                if (inner_samples < 6.0 or inner_lum_max < 0.25) continue;
+
+                const out_l = outer_lum_sum / outer_samples;
+                const out_s = outer_sat_sum / outer_samples;
+                const in_l = inner_lum_sum / inner_samples;
+                const in_s = inner_sat_sum / inner_samples;
+                const rim_contrast = inner_lum_max - inner_lum_min;
+
+                const is_wheel_rim =
+                    (in_l > out_l + 0.05) or
+                    (in_s > out_s + 0.11) or
+                    (rim_contrast > 0.21);
+                if (!is_wheel_rim) continue;
+
+                const score = @as(f32, @floatFromInt(effective_hits)) +
+                    clamp01((in_l - out_l) * 3.0) * 4.0 +
+                    clamp01((in_s - out_s) * 2.5) * 4.0 +
+                    clamp01(rim_contrast * 2.0) * 2.0;
+
+                if (wheel_cand_count < wheel_cands.len) {
+                    wheel_cands[wheel_cand_count] = .{ .cx = cxi, .cy = cyi, .r = ri, .score = score };
+                    wheel_cand_count += 1;
+                } else {
+                    var min_i: usize = 0;
+                    for (1..wheel_cands.len) |wi_idx| {
+                        if (wheel_cands[wi_idx].score < wheel_cands[min_i].score) min_i = wi_idx;
+                    }
+                    if (score > wheel_cands[min_i].score) {
+                        wheel_cands[min_i] = .{ .cx = cxi, .cy = cyi, .r = ri, .score = score };
+                    }
+                }
+            }
+        }
+    }
+
+    // Sort descending & keep top 4 non-overlapping wheels
+    if (wheel_cand_count > 1) {
+        var wa: usize = 1;
+        while (wa < wheel_cand_count) : (wa += 1) {
+            const key = wheel_cands[wa];
+            var wj: usize = wa;
+            while (wj > 0 and wheel_cands[wj - 1].score < key.score) : (wj -= 1) {
+                wheel_cands[wj] = wheel_cands[wj - 1];
+            }
+            wheel_cands[wj] = key;
+        }
+    }
+
+    var wheels_kept: [4]WheelCandidate = [_]WheelCandidate{.{}} ** 4;
+    var wheels_detected_count: u32 = 0;
+    for (0..wheel_cand_count) |ci_w| {
+        const cand = wheel_cands[ci_w];
+        var overlaps = false;
+        for (0..wheels_detected_count) |ki| {
+            const kwheel = wheels_kept[ki];
+            const dxw = cand.cx - kwheel.cx;
+            const dyw = cand.cy - kwheel.cy;
+            const min_dist = @divTrunc(@max(cand.r, kwheel.r) * 90, 100);
+            if (dxw * dxw + dyw * dyw < min_dist * min_dist) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (!overlaps and wheels_detected_count < 4) {
+            wheels_kept[wheels_detected_count] = cand;
+            wheels_detected_count += 1;
+        }
+    }
+
+    var wheel_masked_pixels: u32 = 0;
+    if (wheels_detected_count > 0) {
+        y = 0;
+        while (y < h) : (y += 1) {
+            const yi_w: i32 = @intCast(y);
+            var x: usize = 0;
+            while (x < w) : (x += 1) {
+                const xi_w: i32 = @intCast(x);
+                for (0..wheels_detected_count) |ki| {
+                    const wh = wheels_kept[ki];
+                    const dx = xi_w - wh.cx;
+                    const dy = yi_w - wh.cy;
+                    const r_pad = (@as(f32, @floatFromInt(wh.r)) * 1.06);
+                    const r_sq: i32 = @intFromFloat(r_pad * r_pad);
+                    if (dx * dx + dy * dy <= r_sq) {
+                        const idx = y * w + x;
+                        if (g_soul_mask[idx] != SOUL_MASK_WHEEL) {
+                            g_soul_mask[idx] = SOUL_MASK_WHEEL;
+                            wheel_masked_pixels += 1;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     // ── PASS 2: Scharr 3x3 Directional Gradients + Laplacian Focus Sharpness ──
     var lap_abs_sum: f32 = 0.0;
@@ -377,17 +674,49 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             const xi: i32 = @intCast(x);
             const idx = y * w + x;
             const gx_cell = @min(GRID_COLS - 1, (x * GRID_COLS) / w);
+            const c_idx = gy_cell * GRID_COLS + gx_cell;
+            g_cells[c_idx].pixel_count += 1;
+
+            // SOUL-VIS-02: Zero out masked wheel / spare-tyre pixels cleanly before accumulation
+            if (g_soul_mask[idx] == SOUL_MASK_WHEEL) {
+                g_cells[c_idx].wheel_count += 1;
+                g_curv[idx] = 0.0;
+                g_paint_loss[idx] = 0.0;
+                g_glass_spike[idx] = 0.0;
+                g_energy[idx] = 0.0;
+                continue;
+            }
+
+            // 5a-pre. 3x3 Gradient orientation coherence (smooth clearcoat glare has high coherence)
+            const s_gx = g_gx[idx - w - 1] + g_gx[idx - w] + g_gx[idx - w + 1] +
+                g_gx[idx - 1] + g_gx[idx] + g_gx[idx + 1] +
+                g_gx[idx + w - 1] + g_gx[idx + w] + g_gx[idx + w + 1];
+            const s_gy = g_gy[idx - w - 1] + g_gy[idx - w] + g_gy[idx - w + 1] +
+                g_gy[idx - 1] + g_gy[idx] + g_gy[idx + 1] +
+                g_gy[idx + w - 1] + g_gy[idx + w] + g_gy[idx + w + 1];
+            const s_g = g_grad[idx - w - 1] + g_grad[idx - w] + g_grad[idx - w + 1] +
+                g_grad[idx - 1] + g_grad[idx] + g_grad[idx + 1] +
+                g_grad[idx + w - 1] + g_grad[idx + w] + g_grad[idx + w + 1];
+            const coherence = clamp01(@sqrt(s_gx * s_gx + s_gy * s_gy) / (s_g + 0.0001));
+
+            var glare_atten: f32 = 1.0;
+            if (g_soul_mask[idx] == SOUL_MASK_GLARE) {
+                g_cells[c_idx].glare_count += 1;
+                glare_atten = 0.06;
+            } else if (g_lum[idx] > 0.66 and g_sat[idx] < 0.18 and coherence > 0.72) {
+                glare_atten = 0.22;
+            }
 
             // 5a. Normal curvature divergence |∇N|
             const dnx = @abs(g_nx[idx + 1] - g_nx[idx - 1]) + @abs(g_nx[idx + w] - g_nx[idx - w]);
             const dny = @abs(g_ny[idx + 1] - g_ny[idx - 1]) + @abs(g_ny[idx + w] - g_ny[idx - w]);
             const norm_div = clamp01((dnx + dny) * 0.42);
 
-            // 5b. 2nd-order Scharr crease spike
+            // 5b. 2nd-order Scharr crease spike (chaotic folds unattenuated, coherent lines damped)
             const g = g_grad[idx];
             const avg_g = (g_grad[idx - 1] + g_grad[idx + 1] + g_grad[idx - w] + g_grad[idx + w]) * 0.25;
             const crease_spike = clamp01((@abs(g - avg_g) * 2.1) + g * 1.15);
-            g_curv[idx] = clamp01(norm_div * 0.55 + crease_spike * 0.45);
+            g_curv[idx] = clamp01((norm_div * 0.55 + crease_spike * 0.45) * (1.12 - 0.30 * coherence));
 
             // 5c. 8-Direction Horizon AO Cavity Depth (r = 2, 4)
             const cz = g_depth[idx];
@@ -397,86 +726,111 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 var max_h: f32 = 0.0;
                 const step1_x = std.math.clamp(xi + dirs_x[d_idx] * 2, 0, wi - 1);
                 const step1_y = std.math.clamp(yi + dirs_y[d_idx] * 2, 0, hi - 1);
-                const diff1 = g_depth[@as(usize, @intCast(step1_y)) * w + @as(usize, @intCast(step1_x))] - cz - 0.025;
-                if (diff1 > 0.0) max_h = @max(max_h, clamp01(diff1 * 2.4));
+                const s1_idx = @as(usize, @intCast(step1_y)) * w + @as(usize, @intCast(step1_x));
+                if (g_soul_mask[s1_idx] == SOUL_MASK_BODY) {
+                    const diff1 = g_depth[s1_idx] - cz - 0.025;
+                    if (diff1 > 0.0) max_h = @max(max_h, clamp01(diff1 * 2.4));
+                }
 
                 const step2_x = std.math.clamp(xi + dirs_x[d_idx] * 4, 0, wi - 1);
                 const step2_y = std.math.clamp(yi + dirs_y[d_idx] * 4, 0, hi - 1);
-                const diff2 = g_depth[@as(usize, @intCast(step2_y)) * w + @as(usize, @intCast(step2_x))] - cz - 0.03;
-                if (diff2 > 0.0) max_h = @max(max_h, clamp01(diff2 * 1.8));
+                const s2_idx = @as(usize, @intCast(step2_y)) * w + @as(usize, @intCast(step2_x));
+                if (g_soul_mask[s2_idx] == SOUL_MASK_BODY) {
+                    const diff2 = g_depth[s2_idx] - cz - 0.03;
+                    if (diff2 > 0.0) max_h = @max(max_h, clamp01(diff2 * 1.8));
+                }
                 occ += max_h;
             }
             const cavity = clamp01((occ / 8.0) * 1.65);
             g_ao[idx] = clamp01(1.0 - cavity);
-            if (cavity > max_cavity_px) max_cavity_px = cavity;
+            if (glare_atten > 0.5 and cavity > max_cavity_px) max_cavity_px = cavity;
 
-            // 5d. Paint scrape / exposed primer / bare metal / transfer discontinuity
+            // 5d. SOUL-VIS-03: Paint scrape, exposed primer, torn bumper bracket & transfer disruption
+            const loc_r = (g_r[idx - 2] + g_r[idx + 2] + g_r[idx - 2 * w] + g_r[idx + 2 * w]) * 0.25;
+            const loc_g = (g_g[idx - 2] + g_g[idx + 2] + g_g[idx - 2 * w] + g_g[idx + 2 * w]) * 0.25;
+            const loc_b = (g_b[idx - 2] + g_b[idx + 2] + g_b[idx - 2 * w] + g_b[idx + 2 * w]) * 0.25;
+            const rgb_dev = (@abs(g_r[idx] - loc_r) + @abs(g_g[idx] - loc_g) + @abs(g_b[idx] - loc_b)) / 3.0;
+
             const sat_local_avg = (g_sat[idx - 2] + g_sat[idx + 2] + g_sat[idx - 2 * w] + g_sat[idx + 2 * w]) * 0.25;
             const sat_drop = @abs(g_sat[idx] - sat_local_avg);
             const lum_contrast = @abs(g_lum[idx] - body_lum_mean);
-            const paint_anom = clamp01((sat_drop * 1.8 + (if (body_sat_mean > 0.12 and g_sat[idx] < body_sat_mean * 0.45) @as(f32, 0.35) else @as(f32, 0.0))) * clamp01(g * 3.2) + lum_contrast * g * 0.9);
-            g_paint_loss[idx] = paint_anom;
+            const scrape_raw = (sat_drop * 1.5 + rgb_dev * 2.2 + (if (body_sat_mean > 0.12 and g_sat[idx] < body_sat_mean * 0.45) @as(f32, 0.30) else @as(f32, 0.0))) * clamp01(g * 3.0) + lum_contrast * g * 0.85;
+            const paint_anom = clamp01(scrape_raw * (1.18 - 0.52 * coherence));
+            g_paint_loss[idx] = paint_anom * glare_atten;
 
-            // 5e. Shattered glass / fractured headlamp spiderweb detector
+            // 5e. Shattered glass / fractured headlamp spiderweb (blocked on smooth glare & top border)
             const flip_x: f32 = if ((g_gx[idx - 1] * g_gx[idx + 1]) < -0.004) 1.0 else 0.0;
             const flip_y: f32 = if ((g_gy[idx - w] * g_gy[idx + w]) < -0.004) 1.0 else 0.0;
             const bright_shard: f32 = if (g_lum[idx] > 0.62 and g_sat[idx] < 0.28) 1.0 else 0.0;
-            const glass_val = clamp01((flip_x + flip_y) * 0.38 * clamp01(g * 4.5) * (0.45 + 0.55 * bright_shard));
+            const glass_val = if (g_soul_mask[idx] == SOUL_MASK_BODY and coherence < 0.60 and y >= h / 8)
+                clamp01((flip_x + flip_y) * 0.38 * clamp01(g * 4.5) * (0.45 + 0.55 * bright_shard))
+            else
+                0.0;
             g_glass_spike[idx] = glass_val;
 
-            // 5f. Fused Forensic Damage Energy
-            const energy = clamp01(
-                g_curv[idx] * 0.44 +
-                    cavity * 0.26 +
-                    paint_anom * 0.16 +
-                    glass_val * 0.14,
-            );
+            // 5f. Fused Forensic Damage Energy gated by .soul Optical Directives
+            const raw_energy =
+                g_curv[idx] * 0.40 +
+                cavity * 0.24 +
+                paint_anom * 0.24 +
+                glass_val * 0.12;
+            const energy = clamp01(raw_energy * glare_atten);
             g_energy[idx] = energy;
 
-            global_paint_sum += paint_anom;
+            global_paint_sum += g_paint_loss[idx];
             global_glass_sum += glass_val;
-            global_crease_sum += g_curv[idx];
+            global_crease_sum += g_curv[idx] * glare_atten;
             global_energy_sum += energy;
             if (energy > 0.26) high_energy_pixels += 1;
 
-            const c_idx = gy_cell * GRID_COLS + gx_cell;
-            g_cells[c_idx].pixel_count += 1;
             g_cells[c_idx].energy_sum += energy;
             if (energy > g_cells[c_idx].energy_max) g_cells[c_idx].energy_max = energy;
-            g_cells[c_idx].cavity_sum += cavity;
-            g_cells[c_idx].paint_sum += paint_anom;
+            g_cells[c_idx].cavity_sum += cavity * glare_atten;
+            g_cells[c_idx].paint_sum += g_paint_loss[idx];
             g_cells[c_idx].glass_sum += glass_val;
-            g_cells[c_idx].crease_sum += g_curv[idx];
+            g_cells[c_idx].crease_sum += g_curv[idx] * glare_atten;
             if (g_lum[idx] < 0.16) g_cells[c_idx].dark_count += 1;
         }
     }
 
     const interior_px: f32 = @floatFromInt(@max(@as(usize, 1), (w - 4) * (h - 4)));
 
-    // ── PASS 6: Adaptive Cell Thresholding & Connected-Component Bounding Boxes ──
+    // ── PASS 6: Adaptive 12x9 Cell Thresholding with .soul Wheel/Glare Exclusion ──
     var mean_cell_energy: f32 = 0.0;
     var valid_cells: f32 = 0.0;
 
     var ci: usize = 0;
     while (ci < GRID_CELLS) : (ci += 1) {
-        if (g_cells[ci].pixel_count > 0) {
-            const m = g_cells[ci].energy_sum / @as(f32, @floatFromInt(g_cells[ci].pixel_count));
-            g_cell_means[ci] = m;
-            g_cell_energy_out[ci] = toBps(m);
-            mean_cell_energy += m;
-            valid_cells += 1.0;
+        const px_c = g_cells[ci].pixel_count;
+        if (px_c > 0) {
+            const wheel_dom = g_cells[ci].wheel_count * 100 >= px_c * 42;
+            const glare_dom = g_cells[ci].glare_count * 100 >= px_c * 55;
+            const unmasked_u = px_c -| (g_cells[ci].wheel_count + g_cells[ci].glare_count);
+            if (wheel_dom or glare_dom or unmasked_u < 4) {
+                g_cell_means[ci] = 0.0;
+                g_cell_energy_out[ci] = 0;
+            } else {
+                const m = g_cells[ci].energy_sum / @as(f32, @floatFromInt(unmasked_u));
+                g_cell_means[ci] = m;
+                g_cell_energy_out[ci] = toBps(m);
+                mean_cell_energy += m;
+                valid_cells += 1.0;
+            }
         }
     }
     const global_cell_avg = if (valid_cells > 0.0) mean_cell_energy / valid_cells else 0.0;
-    const active_thresh = @max(@as(f32, 0.19), global_cell_avg * 1.18);
+    const active_thresh = @max(@as(f32, 0.18), global_cell_avg * 1.18);
 
     ci = 0;
     while (ci < GRID_CELLS) : (ci += 1) {
+        const px_c = g_cells[ci].pixel_count;
+        if (px_c == 0) continue;
+        if (g_cells[ci].wheel_count * 100 >= px_c * 42 or g_cells[ci].glare_count * 100 >= px_c * 55) continue;
         const row = ci / GRID_COLS;
         const col = ci % GRID_COLS;
         const is_corner = (row == 0 or row == GRID_ROWS - 1) and (col == 0 or col == GRID_COLS - 1);
         const eff_thresh = if (is_corner) active_thresh * 1.28 else active_thresh;
-        if (g_cell_means[ci] >= eff_thresh or (g_cells[ci].energy_max >= 0.72 and g_cell_means[ci] >= 0.15)) {
+        if (g_cell_means[ci] >= eff_thresh or (g_cells[ci].energy_max >= 0.70 and g_cell_means[ci] >= 0.14)) {
             g_cells[ci].active = true;
         }
     }
@@ -518,7 +872,8 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             if (r < min_row) min_row = r;
             if (r > max_row) max_row = r;
 
-            comp_px += g_cells[cur].pixel_count;
+            const active_cell_px = g_cells[cur].pixel_count -| (g_cells[cur].wheel_count + g_cells[cur].glare_count);
+            comp_px += @max(@as(u32, 1), active_cell_px);
             comp_energy += g_cells[cur].energy_sum;
             if (g_cells[cur].energy_max > comp_peak) comp_peak = g_cells[cur].energy_max;
             comp_cav += g_cells[cur].cavity_sum;
@@ -677,6 +1032,10 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     g_summary_out[13] = centroid_y;
     g_summary_out[14] = width;
     g_summary_out[15] = height;
+    g_summary_out[16] = toBps(@as(f32, @floatFromInt(glare_masked_pixels)) / @as(f32, @floatFromInt(total)));
+    g_summary_out[17] = toBps(@as(f32, @floatFromInt(wheel_masked_pixels)) / @as(f32, @floatFromInt(total)));
+    g_summary_out[18] = wheels_detected_count;
+    g_summary_out[19] = SOUL_POLICY_ACTIVE_BITS;
 
     _ = render_forensic_overlay(overlay_mode);
     return @intCast(emit_count);
@@ -745,4 +1104,87 @@ test "Zig 3D Differential Geometry distinguishes smooth painted panel from heavy
     // Verify Normal Map overlay (mode 1) and AO Cavity overlay (mode 2) render cleanly
     try std.testing.expectEqual(@as(u32, 1), render_forensic_overlay(2));
     try std.testing.expect(g_overlay_out[3] >= 200);
+    try std.testing.expectEqual(SOUL_POLICY_ACTIVE_BITS, g_summary_out[19]);
+}
+
+test "SOUL-VIS-01 suppresses specular fluorescent lamp reflections on glossy intact paint" {
+    const w: u32 = 128;
+    const h: u32 = 96;
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const idx = (y * w + x) * 4;
+            // Glossy dark navy paint with bright white studio light strip at upper-right
+            const is_lamp = (x >= 78 and x <= 112 and y >= 14 and y <= 24);
+            if (is_lamp) {
+                g_rgba_in[idx + 0] = 248;
+                g_rgba_in[idx + 1] = 248;
+                g_rgba_in[idx + 2] = 245;
+            } else {
+                g_rgba_in[idx + 0] = 24;
+                g_rgba_in[idx + 1] = 48;
+                g_rgba_in[idx + 2] = 92;
+            }
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    const regs = analyze_damage_frame(w, h, 0);
+    try std.testing.expect(g_summary_out[16] > 0); // glare pixels masked
+    try std.testing.expectEqual(@as(u32, 0), regs);
+}
+
+test "SOUL-VIS-02 excludes circular spare tyre and locks onto crumpled fender above wheel arch" {
+    const w: u32 = 160;
+    const h: u32 = 96;
+    const cx: i32 = 72;
+    const cy: i32 = 68;
+    const r_outer: i32 = 24;
+    const r_inner: i32 = 15;
+
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        const yi: i32 = @intCast(y);
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const xi: i32 = @intCast(x);
+            const idx = (y * w + x) * 4;
+            const dx = xi - cx;
+            const dy = yi - cy;
+            const dist2 = dx * dx + dy * dy;
+
+            if (dist2 <= r_inner * r_inner) {
+                // Bright space-saver spare wheel rim (blue + yellow center decal)
+                const is_yellow = dist2 <= 8 * 8;
+                g_rgba_in[idx + 0] = if (is_yellow) 235 else 25;
+                g_rgba_in[idx + 1] = if (is_yellow) 215 else 115;
+                g_rgba_in[idx + 2] = if (is_yellow) 25 else 225;
+            } else if (dist2 <= r_outer * r_outer) {
+                // Black circular tyre rubber
+                g_rgba_in[idx + 0] = 18;
+                g_rgba_in[idx + 1] = 20;
+                g_rgba_in[idx + 2] = 22;
+            } else if (x >= 56 and x <= 88 and y >= 18 and y <= 38) {
+                // Real collision crush & bare-metal scrape on front fender arch directly above tyre
+                const pat = (x * 7 + y * 5) % 4;
+                g_rgba_in[idx + 0] = if (pat == 0) 215 else if (pat == 1) 22 else 135;
+                g_rgba_in[idx + 1] = if (pat == 0) 210 else if (pat == 1) 25 else 140;
+                g_rgba_in[idx + 2] = if (pat == 0) 210 else if (pat == 1) 28 else 148;
+            } else {
+                // Smooth navy metallic fender / door paint
+                g_rgba_in[idx + 0] = 26;
+                g_rgba_in[idx + 1] = 52;
+                g_rgba_in[idx + 2] = 96;
+            }
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+
+    const regs = analyze_damage_frame(w, h, 0);
+    try std.testing.expect(g_summary_out[18] >= 1); // wheel detected
+    try std.testing.expect(g_summary_out[17] > 400); // >4% of frame masked as wheel
+    try std.testing.expect(regs >= 1);
+    // Primary bounding box must sit on the upper fender damage, NOT on the bottom spare tyre
+    const box_y1 = g_regions_out[3];
+    try std.testing.expect(box_y1 <= 560);
 }

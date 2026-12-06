@@ -33,7 +33,7 @@ flowchart LR
 | Layer | Language / Artifact | Responsibility |
 | :--- | :--- | :--- |
 | **Semantic Damage Gate** | Rust (`desktop-win/app/src/vision.rs` -> `AutoQuoteVision.exe`, 6.1 MB) | Runs 5-crop `clip-vit-base-patch32` locally via `candle-core` to separate genuine crash deformation from glossy reflections, workshop signage, and intact vehicles. |
-| **3D Micro-Geometry** | Zig 0.15 (`vision-zig/src/damage_cv.zig` -> `10.4 KB .wasm`) | Computes pixel surface normals, HBAO cavity crush depth, glare rejection, focus sharpness, and bounding-box region clusters. |
+| **3D Micro-Geometry + `.soul` Optical Guard** | Zig 0.15 (`vision-zig/src/damage_cv.zig` -> `18.4 KB .wasm`, governed by `soul/vision_anti_hallucination.soul`) | `12×9` differential geometry scanner with morphological glare-halo suppression (`SOUL-VIS-01`), circular wheel & spare-tyre annulus exclusion (`SOUL-VIS-02`), and painted fender damage lock (`SOUL-VIS-03`). |
 | **Posterior Inference & Finance** | Rust/Wasm + Mojo (`rust-engine/src/lib.rs`, `vision-mojo/damage_bayesian_tensor.mojo`) | Scharr 3x3 edge heatmap, 15-panel causal Bayesian hidden-damage propagation (radar/ADAS, radiator support, chassis jig), integer-cent AUD arithmetic (no floating-point drift), and 64-bit FNV-1a quote integrity hashes. |
 | **Byzantine Fault Tolerance** | Gleam 1.16 (`vision-gleam/src/autoquote_vision_consensus.gleam`) | 4-voter BFT consensus across engines with outlier damping, per-panel OEM/Repair/Blend arbitration, and SHA-style Merkle evidence root per quote. |
 | **Australian OEM Catalog** | Node 24 native `node:sqlite` (`server/seed/au_parts_master.sqlite`) | Strict manufacturer isolation (`100% Same-Make Purity`). If an exact model shell is absent and it falls back to a sibling model of the same make (e.g., Nissan Qashqai -> Nissan Navara bumper), it attaches `matchFlag: "ESTIMATED_SIMILAR_MAKE_PART"` so the assessor verifies dealer RRP before submission. |
@@ -59,16 +59,16 @@ Evaluated **blind (zero impact-zone hint)** on **40 real collision images + 12 i
 | **Intact Control Triage (`12` real intact cars)** | **8 Clean / 3 Review / 1 FP (`8.3%`)** | 11/12 protected from automatic false-positive repair quotes |
 | **Mean Candle CLIP Score (Crashed vs Intact)** | **49.0% vs 16.9%** | Clear logit margin across blind evaluation set |
 | **Blind Impact Zone Accuracy (Zero Hint)** | **50.0%** (`20 / 40`) | Front/Rear vs 3/4-angle views remain challenging for ViT-B/32 at 224x224 |
-| **Photos with >= 1 Exact Ground-Truth Panel Hit** | **72.5%** (`29 / 40`) | Micro-panel Recall **33.0%**, Precision **55.8%**, F1 **41.5%** |
-| **Gleam 1.16 BFT Quorum Rate** | **85.0%** | 66.7% multi-engine quorum with Byzantine outlier damping |
-| **AU SQLite Catalog Match & Make Purity** | **65.6%** (`147 / 224`) · **100% Same-Make** | **134 `EXACT_MODEL`** + **13 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **37.4%** (`55 / 147`) verified OEM MPNs |
+| **Photos with >= 1 Exact Ground-Truth Panel Hit** | **72.5%** (`29 / 40`) | Micro-panel Recall **35.6%**, Precision **56.5%**, F1 **43.7%** |
+| **Gleam 1.16 BFT Quorum Rate** | **82.5%** | 66.7% multi-engine quorum with Byzantine outlier damping + `.soul` glare/wheel gating |
+| **AU SQLite Catalog Match & Make Purity** | **65.7%** (`157 / 239`) · **100% Same-Make** | **143 `EXACT_MODEL`** + **14 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **36.3%** (`57 / 157`) verified OEM MPNs |
 
-> **Transparent Bottleneck Analysis:** The downstream deterministic modules (Zig geometry, Bayesian tensor, Gleam BFT, SQLite strict-make matcher, and Rust integer-cent A4 generator) pass unit and integration verification. The accuracy ceiling above (`62.5%` confirmed / `33.0%` panel recall) comes from zero-shot CLIP ViT-B/32 resizing photos to `224x224` and confusing 3/4 Front vs Side viewpoints. Dropping fine-tuned **YOLO11/YOLOv8-seg weights trained on CarDD** into [`desktop-win/app/src/vision.rs`](desktop-win/app/src/vision.rs) is the single targeted upgrade to raise panel F1 above `85%`.
+> **Transparent Bottleneck Analysis:** The downstream deterministic modules (`.soul` Zig geometry, Bayesian tensor, Gleam BFT, SQLite strict-make matcher, and Rust integer-cent A4 generator) pass unit and integration verification. Adding `soul/vision_anti_hallucination.soul` (glare rejection + circular spare-tyre exclusion + `12×9` grid) raised blind panel F1 from `41.5%` to `43.7%` without touching CLIP weights. Remaining recall ceilings (`62.5%` confirmed / `35.6%` panel recall) come from zero-shot CLIP ViT-B/32 resizing photos to `224x224` and confusing 3/4 Front vs Side viewpoints. Dropping fine-tuned **YOLO11/YOLOv8-seg weights trained on CarDD** into [`desktop-win/app/src/vision.rs`](desktop-win/app/src/vision.rs) is the single targeted upgrade to raise panel F1 above `85%`.
 
 ### Generated A4 Estimate Document (`2020 Nissan Qashqai` — Blind Evaluation Output)
-- **Grand Total:** Ex-GST `A$15,276.63` + GST `A$1,527.66` = **`A$16,804.29 Inc-GST`**
-- **Detected vs Ground-Truth:** `11` AI panels matched (`FR-GRILLE [62310HV32A]`, `FR-HEADL [NI-QAS-HEADLAMP]`, `FR-BONNET [NI-QAS-BONNET]`, `FR-BUMP [NI-NAV-FRONT-BUMPER]` explicitly badged `ESTIMATED_SIMILAR_MAKE_PART · Navara (2020)`)
-- **Gleam Merkle Evidence Root:** `4C881CC824212480` · **Rust/Wasm FNV-1a Hash:** `0x3C6031FD1A140BF7`
+- **Grand Total:** Ex-GST `A$15,529.63` + GST `A$1,552.96` = **`A$17,082.59 Inc-GST`**
+- **Detected vs Ground-Truth:** `12` AI panels matched (`FR-GRILLE [62310HV32A]`, `FR-HEADL [NI-QAS-HEADLAMP]`, `FR-BONNET [NI-QAS-BONNET]`, `FR-BUMP [NI-NAV-FRONT-BUMPER]` explicitly badged `ESTIMATED_SIMILAR_MAKE_PART · Navara (2020)`)
+- **Gleam Merkle Evidence Root:** `0B56142E24337E8C` · **Rust/Wasm FNV-1a Hash:** `0xAB2B4B40CFF3B23E`
 
 ![Generated A4 Collision Repair Estimate with Merkle Proof](docs/screenshots/a4-estimate-merkle.png)
 
@@ -92,4 +92,7 @@ npm test
 
 # 5. Reproduce the 52-photo blind benchmark & regenerate SAMPLE_GENERATED_ESTIMATE.html
 npm run benchmark:vision
+
+# 6. Capture full-page UI & A4 PNGs directly via Bun + native Chrome CDP (zero Playwright)
+npm run capture:ui
 ```

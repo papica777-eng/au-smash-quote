@@ -187,6 +187,10 @@ export interface DamagePixelMetrics {
   hiddenDamageAlerts?: string[];
   triageZone?: DamageTriageZone;
   triageScorePct?: number;
+  glareMaskedPct?: number;
+  wheelMaskedPct?: number;
+  wheelsExcludedCount?: number;
+  soulGuardActive?: boolean;
 }
 
 export interface DamagePhoto {

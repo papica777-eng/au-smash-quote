@@ -253,6 +253,10 @@ export interface ZigDamageFrameOutput {
   focusSharpnessBps: number;
   dominantDamageTypeCode: number;
   structuralCrushFlag: boolean;
+  glareMaskedBps: number;
+  wheelMaskedBps: number;
+  wheelsExcludedCount: number;
+  soulPolicyMask: number;
   regions: DamageBoundingBox[];
   regionsFlat: Uint32Array;
   heatmapRgba: Uint8ClampedArray;
@@ -360,6 +364,10 @@ export function runZigDamageFrame(
       focusSharpnessBps: 5000,
       dominantDamageTypeCode: 0,
       structuralCrushFlag: false,
+      glareMaskedBps: 0,
+      wheelMaskedBps: 0,
+      wheelsExcludedCount: 0,
+      soulPolicyMask: 0,
       regions: [],
       regionsFlat: new Uint32Array(0),
       heatmapRgba: new Uint8ClampedArray(byteLen),
@@ -391,7 +399,7 @@ export function runZigDamageFrame(
   const aoCavityRgba = new Uint8ClampedArray(byteLen);
   aoCavityRgba.set(new Uint8Array(zig.memory.buffer, outPtr, byteLen));
 
-  const summary = new Uint32Array(zig.memory.buffer, sumPtr, 16);
+  const summary = new Uint32Array(zig.memory.buffer, sumPtr, 20);
   const regionsRaw = new Uint32Array(zig.memory.buffer, regPtr, Math.min(8, regionCount) * 12);
   const regionsFlat = new Uint32Array(regionsRaw);
 
@@ -430,6 +438,10 @@ export function runZigDamageFrame(
     focusSharpnessBps: summary[9],
     dominantDamageTypeCode: Math.min(5, summary[10]),
     structuralCrushFlag: summary[11] === 1,
+    glareMaskedBps: summary[16] ?? 0,
+    wheelMaskedBps: summary[17] ?? 0,
+    wheelsExcludedCount: summary[18] ?? 0,
+    soulPolicyMask: summary[19] ?? 0,
     regions,
     regionsFlat,
     heatmapRgba,
@@ -910,6 +922,10 @@ export async function runPolyglotDamageAssessment(
     vehicleClassGuess,
     triageZone,
     triageScorePct: Math.round(triageScoreBps / 100),
+    glareMaskedPct: Math.round(zigOut.glareMaskedBps / 100),
+    wheelMaskedPct: Math.round(zigOut.wheelMaskedBps / 100),
+    wheelsExcludedCount: zigOut.wheelsExcludedCount,
+    soulGuardActive: zigOut.soulPolicyMask > 0,
     hiddenDamageAlerts: uniqueAlerts,
   };
 }

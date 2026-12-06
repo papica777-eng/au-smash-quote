@@ -503,11 +503,11 @@
 <div class="vision-cockpit">
   <!-- 1. Sovereign Polyglot AI Engine Telemetry Strip -->
   <div class="vision-engine-strip">
-    <strong style="color:#fff;margin-right:0.25rem;">AETERNA VISION MATRIX v4.0</strong>
+    <strong style="color:#fff;margin-right:0.25rem;">AETERNA VISION MATRIX v4.1</strong>
     <span class="vision-badge vision-badge--zig">Zig 0.15 3D-CV Wasm (Normals + HBAO + BBox)</span>
     <span class="vision-badge vision-badge--rust">Rust/Wasm Scharr 3×3</span>
     <span class="vision-badge vision-badge--mojo">Mojo Bayesian Panel Tensor</span>
-    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT 66.7% Quorum</span>
+    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT + .soul Optical Guard</span>
     {#if desktopClipReady}
       <span class="vision-badge vision-badge--clip">Desktop Candle CLIP-5Crop Active</span>
     {/if}
@@ -1027,6 +1027,11 @@
                 </span>
                 {#if bft.byzantineDamped}
                   <span class="pill--aftermarket">Outlier Damped</span>
+                {/if}
+                {#if pa.soulGuardActive}
+                  <span class="pill--emerald" title=".soul optical anti-hallucination guard active">
+                    .soul Guard: {pa.wheelsExcludedCount ?? 0} wheel{(pa.wheelsExcludedCount ?? 0) === 1 ? '' : 's'} · {pa.glareMaskedPct ?? 0}% glare
+                  </span>
                 {/if}
                 <span class="vision-photo-card__mono">
                   H={pa.shannonEntropyBits?.toFixed(2) ?? '0.00'}b · {bft.latencyMs}ms · {bft.merkleEvidenceRoot.slice(0, 8)}

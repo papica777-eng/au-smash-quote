@@ -419,7 +419,7 @@ async function main() {
     const zIn = zig.get_input_rgba_ptr();
     new Uint8Array(zig.memory.buffer, zIn, byteLen).set(rgba);
     const regCount = zig.analyze_damage_frame(w, h, 0);
-    const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 16));
+    const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 20));
     const zRegionsFlat = new Uint32Array(
       new Uint32Array(zig.memory.buffer, zig.get_regions_ptr(), Math.min(8, regCount) * 12)
     );
@@ -566,6 +566,10 @@ async function main() {
       neuralClipBps,
       scharrSev,
       zigSev: zSummary[0],
+      glareMaskedPct: Number(((zSummary[16] ?? 0) / 100).toFixed(1)),
+      wheelMaskedPct: Number(((zSummary[17] ?? 0) / 100).toFixed(1)),
+      wheelsExcludedCount: zSummary[18] ?? 0,
+      soulGuardActive: (zSummary[19] ?? 0) > 0,
       regCount: effectiveRegions.length,
       regions: effectiveRegions,
       adasReq: triageZone === 'confirmed' ? adasReq : false,
@@ -937,6 +941,10 @@ async function main() {
       vehicleClassGuess: res.vehicle?.classId || 'suv',
       triageZone: res.triageZone,
       triageScorePct: Math.round(res.neuralClipBps / 100),
+      glareMaskedPct: res.glareMaskedPct ?? 0,
+      wheelMaskedPct: res.wheelMaskedPct ?? 0,
+      wheelsExcludedCount: res.wheelsExcludedCount ?? 0,
+      soulGuardActive: res.soulGuardActive ?? true,
       hiddenDamageAlerts: res.adasReq ? ['ADAS front radar / camera static & dynamic calibration required after bumper/grille R&R'] : [],
     },
   });
@@ -982,7 +990,7 @@ async function main() {
     ],
   };
   fs.writeFileSync(
-    path.join(CORPUS_DIR, 'PLAYWRIGHT_COCKPIT_ESTIMATE.json'),
+    path.join(CORPUS_DIR, 'COCKPIT_SHOWCASE_ESTIMATE.json'),
     JSON.stringify([showcaseEstimate], null, 2)
   );
 

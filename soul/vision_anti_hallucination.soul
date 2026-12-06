@@ -1,0 +1,73 @@
+// AutoQuote AU — Anti-Hallucination Optical & Collision Vision Policy (.soul)
+// Compiled into Zig 0.15 Bare-Metal Wasm (vision-zig/src/damage_cv.zig -> aeterna_zig_damage_cv.wasm)
+// Architect: Dimitar Stavrev Prodromov | Authority: 0x41_45_54_45_52_4e_41_5f_4c_4f_47_4f_53_DIMITAR_PRODROMOV!
+// Zero-Entropy Fixed-Point Basis Points (10000 bps = 100.00%)
+
+manifold AETERNA_VISION_ANTI_HALLUCINATION {
+    resonate AUTHORITY(0x41_45_54_45_52_4e_41_5f_4c_4f_47_4f_53_44_49_4d_49_54_41_52_5f_50_52_4f_44_52_4f_4d_56_21);
+    resonate VERSION("v4.1-SOUL");
+    collapse ENTROPY(0.0000);
+
+    // ── SOUL-VIS-01: Specular Glare, Ceiling Lamp & Clearcoat Reflection Rejection ──
+    directive SOUL_VIS_01_SPECULAR_GLARE_GUARD {
+        catuskoti_state: "FALSE";
+        property lum_threshold_bps: 8200;
+        property sat_max_bps: 1500;
+        property halo_dilation_px: 2;
+        property border_sky_y_ratio_bps: 1250;
+        property coherent_glare_min_bps: 7200;
+        property attenuation_bps: 9400;
+        body desc {
+            Suppresses high-luminance white specular blowouts, overhead ceiling lights,
+            and smooth coherent clearcoat reflections on mirrors, glass, and intact paint.
+        }
+    }
+
+    // ── SOUL-VIS-02: Circular Alloy Wheel & Spare-Tyre Donut Exclusion ──
+    directive SOUL_VIS_02_WHEEL_TYRE_EXCLUSION {
+        catuskoti_state: "FALSE";
+        property min_y_ratio_bps: 4500;
+        property tyre_lum_max_bps: 2500;
+        property tyre_sat_max_bps: 3400;
+        property ring_hit_min_of_16: 11;
+        property quadrants_min: 3;
+        property radius_pad_bps: 10600;
+        property cell_exclude_ratio_bps: 4200;
+        body desc {
+            Detects dark rubber tyre annuli enclosing bright/chromatic alloys or space-saver
+            spare wheels (blue/yellow donut rims) in the lower frame and excludes pixels
+            inside 1.06*R so tyre tread/rim contrast never steals bounding boxes from fenders.
+        }
+    }
+
+    // ── SOUL-VIS-03: Fine 12x9 Spatial Grid & Painted Fender / Panel Damage Lock ──
+    directive SOUL_VIS_03_PAINTED_FENDER_LOCK {
+        catuskoti_state: "TRUE";
+        property grid_cols: 12;
+        property grid_rows: 9;
+        property crease_weight_bps: 4000;
+        property cavity_weight_bps: 2400;
+        property chroma_scrape_weight_bps: 2400;
+        property glass_weight_bps: 1200;
+        body desc {
+            Preserves unmasked bodywork around wheel arches, torn bumper brackets,
+            paint-transfer scuffs, and folded sheetmetal above excluded tyres.
+        }
+    }
+
+    // ── SOUL-VIS-04: Three-Zone Triage Gates ──
+    directive SOUL_VIS_04_TRIAGE_GATES {
+        catuskoti_state: "BOTH";
+        property clean_lt_bps: 1800;         // FALSE -> Green Clean / Intact (0 bboxes)
+        property review_range_bps: "1800..3500"; // BOTH  -> Yellow Cosmetic Review
+        property confirmed_gt_bps: 3500;     // TRUE  -> Red Confirmed Auto-Quote
+    }
+
+    // ── SOUL-VIS-05: Strict Manufacturer Isolation ──
+    directive SOUL_VIS_05_STRICT_MAKE_PURITY {
+        catuskoti_state: "TRUE";
+        property reject_foreign_make_titles: true;
+        property reject_bullbar_for_guard: true;
+        property fallback_flag: "ESTIMATED_SIMILAR_MAKE_PART";
+    }
+}

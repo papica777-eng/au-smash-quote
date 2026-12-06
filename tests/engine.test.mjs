@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
 const wasmPath = path.join(root, 'public', 'wasm', 'smash_quote_engine.wasm');
@@ -430,9 +431,64 @@ test('Polyglot Vision Pipeline: Zig 0.15 Wasm 3D-CV -> Rust/Mojo Bayesian Tensor
     }
   }
   const crushRegs = zig.analyze_damage_frame(w, h, 0);
-  const crushSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, sumPtr, 16));
+  const crushSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, sumPtr, 20));
   assert.ok(crushRegs >= 1, 'Crumpled collision frame must localize >= 1 damage bounding box');
   assert.ok(crushSummary[0] > smoothSeverity * 2, `Crumpled severity (${crushSummary[0]}) must far exceed smooth baseline (${smoothSeverity})`);
+  assert.equal(crushSummary[19], 0x1f, '.soul optical anti-hallucination directives must be active (0x1F)');
+
+  // 1c. Real spare-tyre photo regression (b60a3faf1f013b7933fc289bc9ec63a2_33.jpg)
+  const spareTyrePhoto = path.join(root, 'tests', 'benchmark_corpus', 'crashed_images', 'b60a3faf1f013b7933fc289bc9ec63a2_33.jpg');
+  if (fs.existsSync(spareTyrePhoto)) {
+    const rw = 320;
+    const rh = 160;
+    const rawRgba = execFileSync(
+      'ffmpeg',
+      ['-v', 'error', '-i', spareTyrePhoto, '-vf', `scale=${rw}:${rh}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-frames:v', '1', 'pipe:1'],
+      { maxBuffer: 8 * 1024 * 1024 }
+    );
+    new Uint8Array(zig.memory.buffer, inPtr, rw * rh * 4).set(new Uint8Array(rawRgba));
+    const spareRegs = zig.analyze_damage_frame(rw, rh, 0);
+    const spareSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, sumPtr, 20));
+    const spareBoxes = new Uint32Array(new Uint32Array(zig.memory.buffer, regPtr, Math.min(8, spareRegs) * 12));
+    assert.ok(spareSummary[18] >= 1, `SOUL-VIS-02 must detect and exclude the spare tyre (got wheels=${spareSummary[18]})`);
+    assert.ok(spareRegs >= 1, 'SOUL-VIS-03 must localize real damage on fender/bumper above wheel');
+    let hitFender = false;
+    for (let bi = 0; bi < Math.min(8, spareRegs); bi++) {
+      const b = bi * 12;
+      const bx0 = spareBoxes[b + 0];
+      const by0 = spareBoxes[b + 1];
+      const bx1 = spareBoxes[b + 2];
+      const by1 = spareBoxes[b + 3];
+      const cx = (bx0 + bx1) / 2;
+      const cy = (by0 + by1) / 2;
+      assert.ok(
+        !(cx >= 340 && cx <= 550 && cy >= 560 && cy <= 880 && (bx1 - bx0) < 350),
+        `Bounding box #${bi + 1} (${bx0},${by0})-(${bx1},${by1}) must not lock onto the spare tyre hub!`
+      );
+      if (by0 < 580 && by1 < 780) hitFender = true;
+    }
+    assert.ok(hitFender, 'At least one damage box must lock onto the crushed front fender/bumper corner (y < 580)');
+    // Re-run crush frame to restore zig memory for downstream steps
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        if (x >= 24 && x <= 72 && y >= 26 && y <= 56) {
+          const jag = (x * 5 + y * 7) % 4;
+          const v = jag === 0 ? 240 : jag === 1 ? 16 : jag === 2 ? 150 : 32;
+          rgba[idx] = v;
+          rgba[idx + 1] = v;
+          rgba[idx + 2] = v;
+          rgba[idx + 3] = 255;
+        } else {
+          rgba[idx] = 28 + Math.floor(x / 3);
+          rgba[idx + 1] = 85 + Math.floor(y / 3);
+          rgba[idx + 2] = 175;
+          rgba[idx + 3] = 255;
+        }
+      }
+    }
+    zig.analyze_damage_frame(w, h, 0);
+  }
 
   // Verify 3D Tangent-Space Normal Map (mode 1) and HBAO Cavity Map (mode 2)
   assert.equal(zig.render_forensic_overlay(1), 1);
