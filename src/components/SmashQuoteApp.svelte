@@ -515,6 +515,25 @@
       }
     }
 
+    // Allow ?tab=photos|auditor|... deep link once authenticated cleanly
+    if (typeof window !== 'undefined' && hasValidLicense) {
+      const requestedTab = new URLSearchParams(window.location.search).get('tab') as TabId | null;
+      const validTabs: TabId[] = [
+        'editor',
+        'auditor',
+        'parts',
+        'photos',
+        'history',
+        'integrations',
+        'print',
+        'billing',
+        'admin',
+      ];
+      if (requestedTab && validTabs.includes(requestedTab)) {
+        activeTab = requestedTab;
+      }
+    }
+
     authChecking = false;
   });
 
