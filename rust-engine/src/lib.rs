@@ -424,6 +424,287 @@ pub unsafe extern "C" fn analyze_damage_pixels_scharr(
     (severity_score & 0xFFFF) | ((crease_bps & 0xFFFF) << 16) | ((severity_tier & 0xFF) << 32)
 }
 
+#[inline]
+fn clamp01_f64(v: f64) -> f64 {
+    if v < 0.0 {
+        0.0
+    } else if v > 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
+#[inline]
+fn spatial_overlap_f64(cx: f64, cy: f64, tx: f64, ty: f64, rx: f64, ry: f64) -> f64 {
+    let dx = (cx - tx) / rx;
+    let dy = (cy - ty) / ry;
+    let d2 = dx * dx + dy * dy;
+    if d2 >= 2.25 {
+        return 0.0;
+    }
+    clamp01_f64(1.0 - (d2 / 2.25))
+}
+
+/// Bit-exact Rust/Wasm execution kernel mirrored from `vision-mojo/damage_bayesian_tensor.mojo`.
+/// Maps Zig 3D Geometry localized regions (`region_count * 12` `u32` words) + impact `zone_id`
+/// into Bayesian posterior probabilities across 15 AU collision panels, causal hidden-damage
+/// risk propagation, ADAS/structural flags, and Shannon entropy.
+///
+/// `out_panels_ptr` must have capacity for `15 * 4 = 60` `u32` entries:
+///   `[panel_idx, prob_bps (0..10000), hidden_risk_bps (0..10000), action_code (0..4)]`
+///
+/// # Safety
+/// `regions_ptr` must be valid for `region_count * 12` `u32` words (if `region_count > 0`);
+/// `out_panels_ptr` must be valid for `60` `u32` words.
+#[no_mangle]
+pub unsafe extern "C" fn eval_bayesian_panel_tensor(
+    regions_ptr: *const u32,
+    region_count: u32,
+    zone_id: u32,
+    out_panels_ptr: *mut u32,
+) -> u64 {
+    if out_panels_ptr.is_null() {
+        return 0;
+    }
+    let out = slice::from_raw_parts_mut(out_panels_ptr, 15 * 4);
+    for slot in out.iter_mut() {
+        *slot = 0;
+    }
+
+    let mut probs = [0.0f64; 15];
+    let mut hidden = [0.0f64; 15];
+    let mut max_cavity_for_panel = [0.0f64; 15];
+    let mut max_glass_for_panel = [0.0f64; 15];
+    let mut max_region_cavity = 0.0f64;
+    let mut has_structural_region = false;
+
+    let count = (region_count as usize).min(8);
+    if !regions_ptr.is_null() && count > 0 {
+        let regs = slice::from_raw_parts(regions_ptr, count * 12);
+        for i in 0..count {
+            let b = i * 12;
+            let x0 = regs[b] as f64 / 1000.0;
+            let y0 = regs[b + 1] as f64 / 1000.0;
+            let x1 = regs[b + 2] as f64 / 1000.0;
+            let y1 = regs[b + 3] as f64 / 1000.0;
+            let dmg_type = regs[b + 4];
+            let severity = regs[b + 5] as f64 / 10000.0;
+            let cavity = regs[b + 7] as f64 / 10000.0;
+            let paint_loss = regs[b + 8] as f64 / 10000.0;
+            let glass_shatter = regs[b + 9] as f64 / 10000.0;
+            let crease = regs[b + 10] as f64 / 10000.0;
+
+            if cavity > max_region_cavity {
+                max_region_cavity = cavity;
+            }
+            if dmg_type == 5 || (cavity >= 0.52 && crease >= 0.55) {
+                has_structural_region = true;
+            }
+
+            let cx = (x0 + x1) * 0.5;
+            let cy = (y0 + y1) * 0.5;
+            let base_energy = clamp01_f64(severity * 0.65 + crease * 0.20 + cavity * 0.15);
+            if base_energy < 0.18 {
+                continue;
+            }
+
+            let mut add_p = |idx: usize, delta: f64| {
+                if delta > 0.01 {
+                    probs[idx] = clamp01_f64(probs[idx] + delta);
+                    if cavity > max_cavity_for_panel[idx] {
+                        max_cavity_for_panel[idx] = cavity;
+                    }
+                    if glass_shatter > max_glass_for_panel[idx] {
+                        max_glass_for_panel[idx] = glass_shatter;
+                    }
+                }
+            };
+
+            match zone_id {
+                0 => {
+                    // Front
+                    let w_bump = spatial_overlap_f64(cx, cy, 0.50, 0.72, 0.44, 0.26);
+                    let w_bonnet = spatial_overlap_f64(cx, cy, 0.50, 0.34, 0.36, 0.22);
+                    let w_grille = spatial_overlap_f64(cx, cy, 0.50, 0.56, 0.24, 0.18);
+                    let w_headl = spatial_overlap_f64(cx, cy, 0.22, 0.50, 0.19, 0.18)
+                        .max(spatial_overlap_f64(cx, cy, 0.78, 0.50, 0.19, 0.18));
+                    let w_guard = spatial_overlap_f64(cx, cy, 0.14, 0.48, 0.18, 0.28)
+                        .max(spatial_overlap_f64(cx, cy, 0.86, 0.48, 0.18, 0.28));
+                    let w_wind = spatial_overlap_f64(cx, cy, 0.50, 0.14, 0.40, 0.18);
+
+                    add_p(0, base_energy * w_bump * (0.85 + 0.30 * paint_loss));
+                    add_p(1, base_energy * w_bonnet * (0.82 + 0.35 * crease));
+                    add_p(2, base_energy * w_guard * (0.80 + 0.30 * crease));
+                    add_p(3, base_energy * w_headl * (0.65 + 0.70 * glass_shatter));
+                    add_p(4, base_energy * w_grille * (0.75 + 0.40 * cavity));
+                    add_p(14, base_energy * w_wind * (0.45 + 0.85 * glass_shatter));
+                    if cavity > 0.38 && w_bump.max(w_grille) > 0.35 {
+                        add_p(5, base_energy * cavity * 0.92);
+                    }
+                }
+                1 => {
+                    // Rear
+                    let w_rbump = spatial_overlap_f64(cx, cy, 0.50, 0.74, 0.44, 0.25);
+                    let w_tgate = spatial_overlap_f64(cx, cy, 0.50, 0.44, 0.34, 0.24);
+                    let w_tlamp = spatial_overlap_f64(cx, cy, 0.22, 0.48, 0.18, 0.18)
+                        .max(spatial_overlap_f64(cx, cy, 0.78, 0.48, 0.18, 0.18));
+                    let w_qtr = spatial_overlap_f64(cx, cy, 0.13, 0.52, 0.18, 0.32)
+                        .max(spatial_overlap_f64(cx, cy, 0.87, 0.52, 0.18, 0.32));
+
+                    add_p(6, base_energy * w_rbump * (0.88 + 0.25 * paint_loss));
+                    add_p(7, base_energy * w_tgate * (0.84 + 0.32 * cavity));
+                    add_p(8, base_energy * w_qtr * (0.82 + 0.30 * crease));
+                    add_p(9, base_energy * w_tlamp * (0.65 + 0.72 * glass_shatter));
+                }
+                2 => {
+                    // LH Side (front on left)
+                    let w_fguard = spatial_overlap_f64(cx, cy, 0.16, 0.56, 0.20, 0.28);
+                    let w_fdoor = spatial_overlap_f64(cx, cy, 0.40, 0.55, 0.22, 0.28);
+                    let w_rdoor = spatial_overlap_f64(cx, cy, 0.62, 0.55, 0.22, 0.28);
+                    let w_rqtr = spatial_overlap_f64(cx, cy, 0.85, 0.54, 0.20, 0.30);
+                    let w_mirror = spatial_overlap_f64(cx, cy, 0.33, 0.34, 0.16, 0.16);
+                    let w_sill = spatial_overlap_f64(cx, cy, 0.50, 0.82, 0.46, 0.16);
+
+                    add_p(2, base_energy * w_fguard * 0.85);
+                    add_p(10, base_energy * w_fdoor * (0.88 + 0.25 * crease));
+                    add_p(11, base_energy * w_rdoor * (0.88 + 0.25 * crease));
+                    add_p(8, base_energy * w_rqtr * (0.86 + 0.28 * crease));
+                    add_p(12, base_energy * w_mirror * (0.72 + 0.50 * glass_shatter));
+                    add_p(13, base_energy * w_sill * (0.85 + 0.30 * cavity));
+                }
+                3 => {
+                    // RH Side (front on right)
+                    let w_fguard = spatial_overlap_f64(cx, cy, 0.84, 0.56, 0.20, 0.28);
+                    let w_fdoor = spatial_overlap_f64(cx, cy, 0.60, 0.55, 0.22, 0.28);
+                    let w_rdoor = spatial_overlap_f64(cx, cy, 0.38, 0.55, 0.22, 0.28);
+                    let w_rqtr = spatial_overlap_f64(cx, cy, 0.15, 0.54, 0.20, 0.30);
+                    let w_mirror = spatial_overlap_f64(cx, cy, 0.67, 0.34, 0.16, 0.16);
+                    let w_sill = spatial_overlap_f64(cx, cy, 0.50, 0.82, 0.46, 0.16);
+
+                    add_p(2, base_energy * w_fguard * 0.85);
+                    add_p(10, base_energy * w_fdoor * (0.88 + 0.25 * crease));
+                    add_p(11, base_energy * w_rdoor * (0.88 + 0.25 * crease));
+                    add_p(8, base_energy * w_rqtr * (0.86 + 0.28 * crease));
+                    add_p(12, base_energy * w_mirror * (0.72 + 0.50 * glass_shatter));
+                    add_p(13, base_energy * w_sill * (0.85 + 0.30 * cavity));
+                }
+                4 => {
+                    // Roof / Glass
+                    add_p(14, base_energy * (0.72 + 0.65 * glass_shatter));
+                    add_p(1, base_energy * spatial_overlap_f64(cx, cy, 0.50, 0.78, 0.40, 0.25) * 0.55);
+                }
+                _ => {
+                    // Underbody / Mechanical
+                    add_p(5, base_energy * 0.78);
+                    add_p(13, base_energy * 0.68);
+                }
+            }
+        }
+    }
+
+    // Causal DAG hidden structural damage propagation (matches Mojo tensor)
+    if probs[0] > 0.52 {
+        hidden[4] = clamp01_f64(hidden[4] + probs[0] * 0.48);
+        hidden[5] = clamp01_f64(hidden[5] + probs[0] * 0.62);
+        hidden[3] = clamp01_f64(hidden[3] + probs[0] * 0.34);
+    }
+    if probs[1] > 0.50 {
+        hidden[2] = clamp01_f64(hidden[2] + probs[1] * 0.38);
+        hidden[5] = clamp01_f64(hidden[5] + probs[1] * 0.54);
+    }
+    let rear_peak = probs[6].max(probs[7]);
+    if rear_peak > 0.52 {
+        hidden[7] = clamp01_f64(hidden[7] + rear_peak * 0.56);
+        hidden[8] = clamp01_f64(hidden[8] + rear_peak * 0.42);
+        hidden[9] = clamp01_f64(hidden[9] + rear_peak * 0.36);
+    }
+    let side_peak = probs[10].max(probs[11]);
+    if side_peak > 0.50 {
+        hidden[13] = clamp01_f64(hidden[13] + side_peak * 0.44);
+        hidden[8] = clamp01_f64(hidden[8] + side_peak * 0.36);
+    }
+
+    // Shannon entropy & action codes
+    let mut prob_sum = 0.0f64;
+    for &p in &probs {
+        prob_sum += p;
+    }
+    let mut entropy = 0.0f64;
+    if prob_sum > 1e-6 {
+        for &p in &probs {
+            if p > 1e-6 {
+                let norm = p / prob_sum;
+                entropy -= norm * norm.log2();
+            }
+        }
+    }
+
+    let mut active_count: u64 = 0;
+    let mut max_hidden_bps: u64 = 0;
+    for idx in 0..15 {
+        let prob_bps = (clamp01_f64(probs[idx]) * 10_000.0).round() as u32;
+        let hid_bps = (clamp01_f64(hidden[idx]) * 10_000.0).round() as u32;
+        if (hid_bps as u64) > max_hidden_bps {
+            max_hidden_bps = hid_bps as u64;
+        }
+        let is_glass_or_lamp = idx == 3 || idx == 9 || idx == 12 || idx == 14;
+        let action_code: u32 = if prob_bps < 2800 {
+            if hid_bps >= 4200 { 1 } else { 0 }
+        } else {
+            active_count += 1;
+            if is_glass_or_lamp && (prob_bps >= 5200 || max_glass_for_panel[idx] >= 0.45) {
+                3 // Replace lamp/mirror/glass
+            } else if idx == 5 && prob_bps >= 5000 {
+                4 // Structural radiator support / jig
+            } else if prob_bps >= 7600 || max_cavity_for_panel[idx] >= 0.62 {
+                if idx == 8 && max_cavity_for_panel[idx] >= 0.68 {
+                    4 // Cut & weld quarter panel
+                } else {
+                    3 // Replace + Paint
+                }
+            } else if prob_bps >= 4600 {
+                2 // Repair + Paint
+            } else {
+                1 // Inspect / Blend
+            }
+        };
+
+        let base = idx * 4;
+        out[base] = idx as u32;
+        out[base + 1] = prob_bps;
+        out[base + 2] = hid_bps;
+        out[base + 3] = action_code;
+    }
+
+    let adas_required: u64 = if probs[0] >= 0.45
+        || probs[4] >= 0.45
+        || probs[6] >= 0.45
+        || probs[12] >= 0.45
+        || probs[14] >= 0.50
+    {
+        1
+    } else {
+        0
+    };
+    let jig_required: u64 = if has_structural_region
+        || probs[5] >= 0.50
+        || max_region_cavity >= 0.62
+        || (probs[6] >= 0.78 && probs[7] >= 0.65)
+    {
+        1
+    } else {
+        0
+    };
+
+    let entropy_milli = (entropy * 1000.0).clamp(0.0, 65535.0).round() as u64;
+    (entropy_milli & 0xFFFF)
+        | ((active_count & 0xFF) << 16)
+        | ((max_hidden_bps & 0xFFFF) << 24)
+        | ((adas_required & 0xFF) << 40)
+        | ((jig_required & 0xFF) << 48)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,5 +851,38 @@ mod tests {
         let tier_crush = (res_crush >> 32) & 0xFF;
         assert!(score_crush > score_smooth * 3);
         assert!(tier_crush >= 1, "Crumpled pixels must trigger Medium/Heavy damage tier");
+    }
+
+    #[test]
+    fn bayesian_panel_tensor_matches_mojo_and_propagates_hidden_risk() {
+        // 3 regions matching vision-mojo/damage_bayesian_tensor.mojo Rear-End verification test:
+        // Region 0: Lower-center rear bumper structural crush (cx=0.50, cy=0.72)
+        // Region 1: Mid-center tailgate sharp crease (cx=0.50, cy=0.45)
+        // Region 2: Left tail lamp shattered lens (cx=0.22, cy=0.48)
+        let regions: [u32; 36] = [
+            300, 600, 700, 840, 5, 8800, 2800, 7600, 6200, 1200, 8100, 9100,
+            320, 330, 680, 570, 2, 7400, 2200, 5500, 4400, 800, 7200, 8500,
+            140, 400, 300, 560, 4, 6800, 800, 2500, 3000, 8600, 5000, 8200,
+        ];
+        let mut out_panels = [0u32; 60];
+        let packed = unsafe {
+            eval_bayesian_panel_tensor(regions.as_ptr(), 3, 1, out_panels.as_mut_ptr())
+        };
+
+        let entropy_milli = packed & 0xFFFF;
+        let active_count = (packed >> 16) & 0xFF;
+        let max_hidden_bps = (packed >> 24) & 0xFFFF;
+        let adas_req = (packed >> 40) & 0xFF;
+        let jig_req = (packed >> 48) & 0xFF;
+
+        assert!(active_count >= 3, "Must detect bumper, tailgate, and tail lamp");
+        assert_eq!(out_panels[6 * 4 + 1], 10000, "RR-BUMP posterior must match Mojo 1.00");
+        assert_eq!(out_panels[7 * 4 + 1], 10000, "RR-TAILGATE posterior must match Mojo 1.00");
+        assert_eq!(out_panels[7 * 4 + 2], 5600, "RR-TAILGATE causal hidden risk must match Mojo 0.56");
+        assert!(out_panels[9 * 4 + 1] >= 7000, "RR-TAILLAMP posterior must be >= 70%");
+        assert!(entropy_milli > 1500 && entropy_milli < 2500);
+        assert!(max_hidden_bps >= 5600);
+        assert_eq!(adas_req, 1, "Rear bumper crush must flag rear sensor/BSM calibration");
+        assert_eq!(jig_req, 1, "Heavy rear structural crush must flag chassis jig setup");
     }
 }

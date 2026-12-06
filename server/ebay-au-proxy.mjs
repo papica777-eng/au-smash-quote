@@ -50,6 +50,7 @@ import {
   verifyStripeWebhookSignature,
 } from './stripe.mjs';
 import { parseAustralianQuotePdf } from './pdf-parser.mjs';
+import { analyzeDamagePayloadOnServer } from './vision-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -421,8 +422,8 @@ function readRawBody(req, maxBytes = 65_536) {
   });
 }
 
-async function readJsonBody(req) {
-  const raw = await readRawBody(req, 32_768);
+async function readJsonBody(req, maxBytes = 32_768) {
+  const raw = await readRawBody(req, maxBytes);
   try {
     return raw ? JSON.parse(raw) : {};
   } catch {
@@ -836,6 +837,20 @@ export function startServer() {
           matchedCount: matched.length,
           parts: matched,
         });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/vision/analyze' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, 8 * 1024 * 1024);
+          const result = await analyzeDamagePayloadOnServer(body);
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Vision assessment failed.',
+          });
+        }
         return;
       }
 

@@ -6,5 +6,8 @@ dist/
 server/cache/
 server/data/
 rust-engine/target/
-
 desktop-win/target/
+vision-gleam/build/
+vision-zig/zig-cache/
+vision-zig/zig-out/
+tests/benchmark_corpus/

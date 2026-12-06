@@ -105,7 +105,7 @@ test('Astro production build outputs clean dist/ with Zero-Trust pre-auth shell 
   assert.doesNotMatch(html, /LYLE B JONES/, 'Pre-auth SSR HTML must not leak estimate owner PII');
   assert.doesNotMatch(html, /\b(TODO|FIXME)\b|lorem ipsum/i);
 
-  for (const rel of ['wasm/smash_quote_engine.wasm', 'favicon.svg']) {
+  for (const rel of ['wasm/smash_quote_engine.wasm', 'wasm/aeterna_zig_damage_cv.wasm', 'favicon.svg']) {
     assert.ok(fs.existsSync(path.join(distDir, rel)), `Missing dist asset: ${rel}`);
   }
 });
@@ -382,4 +382,146 @@ test('1-Click Australian PDF Quote Parser extracts real Estimate #107 PDF cleanl
   assert.ok(sensors, 'Must extract MI-8651A253WB parking sensors');
   assert.equal(sensors.qty, 2);
   assert.equal(sensors.unitPriceCents, 49992);
+});
+
+test('Polyglot Vision Pipeline: Zig 0.15 Wasm 3D-CV -> Rust/Mojo Bayesian Tensor -> Gleam 1.16 BFT Consensus -> Server OEM Matcher', async () => {
+  // 1. Load compiled Zig 0.15 Wasm 3D Differential Geometry binary
+  const zigWasmPath = path.join(root, 'public', 'wasm', 'aeterna_zig_damage_cv.wasm');
+  assert.ok(fs.existsSync(zigWasmPath), 'Compiled aeterna_zig_damage_cv.wasm must exist');
+  const zigBytes = fs.readFileSync(zigWasmPath);
+  const { instance: zigInst } = await WebAssembly.instantiate(zigBytes);
+  const zig = zigInst.exports;
+
+  const w = 96;
+  const h = 64;
+  const inPtr = zig.get_input_rgba_ptr();
+  const outPtr = zig.get_overlay_rgba_ptr();
+  const regPtr = zig.get_regions_ptr();
+  const sumPtr = zig.get_summary_ptr();
+  const rgba = new Uint8Array(zig.memory.buffer, inPtr, w * h * 4);
+
+  // 1a. Smooth glossy undamaged car panel -> 0 regions, low severity
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      rgba[idx] = 28 + Math.floor(x / 3);
+      rgba[idx + 1] = 85 + Math.floor(y / 3);
+      rgba[idx + 2] = 175;
+      rgba[idx + 3] = 255;
+    }
+  }
+  const smoothRegs = zig.analyze_damage_frame(w, h, 0);
+  const smoothSeverity = new Uint32Array(zig.memory.buffer, sumPtr, 16)[0];
+  assert.equal(smoothRegs, 0, 'Undamaged glossy panel must produce 0 damage bounding boxes');
+  assert.ok(smoothSeverity < 1800, `Smooth severity expected < 1800 bps, got ${smoothSeverity}`);
+
+  // 1b. Heavy localized Rear Bumper + Tailgate crush cavity + bare-metal scrape
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (x >= 24 && x <= 72 && y >= 26 && y <= 56) {
+        const jag = (x * 5 + y * 7) % 4;
+        const v = jag === 0 ? 240 : jag === 1 ? 16 : jag === 2 ? 150 : 32;
+        rgba[idx] = v;
+        rgba[idx + 1] = v;
+        rgba[idx + 2] = v;
+        rgba[idx + 3] = 255;
+      }
+    }
+  }
+  const crushRegs = zig.analyze_damage_frame(w, h, 0);
+  const crushSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, sumPtr, 16));
+  assert.ok(crushRegs >= 1, 'Crumpled collision frame must localize >= 1 damage bounding box');
+  assert.ok(crushSummary[0] > smoothSeverity * 2, `Crumpled severity (${crushSummary[0]}) must far exceed smooth baseline (${smoothSeverity})`);
+
+  // Verify 3D Tangent-Space Normal Map (mode 1) and HBAO Cavity Map (mode 2)
+  assert.equal(zig.render_forensic_overlay(1), 1);
+  const normOverlay = new Uint8Array(zig.memory.buffer, outPtr, w * h * 4);
+  assert.ok(normOverlay[3] >= 200, '3D Normal Map overlay alpha must be populated');
+  assert.equal(zig.render_forensic_overlay(2), 1);
+
+  const zigRegionsCopy = new Uint32Array(
+    new Uint32Array(zig.memory.buffer, regPtr, Math.min(8, crushRegs) * 12)
+  );
+
+  // 2. Pipe Zig localized bounding boxes directly into Rust/Wasm Mojo Bayesian Panel Tensor (Zone 1 = Rear)
+  const rust = await loadWasm();
+  const inRegBytes = zigRegionsCopy.byteLength;
+  const outPanelBytes = 15 * 4 * 4;
+  const rInPtr = rust.alloc(inRegBytes);
+  const rOutPtr = rust.alloc(outPanelBytes);
+  let rearBumperProbBps = 0;
+  let adasRequired = 0;
+  try {
+    new Uint32Array(rust.memory.buffer, rInPtr, zigRegionsCopy.length).set(zigRegionsCopy);
+    const packed = rust.eval_bayesian_panel_tensor(rInPtr, crushRegs, 1, rOutPtr);
+    const activePanels = Number((packed >> 16n) & 0xFFn);
+    adasRequired = Number((packed >> 40n) & 0xFFn);
+    const outView = new Uint32Array(rust.memory.buffer, rOutPtr, 15 * 4);
+    rearBumperProbBps = outView[6 * 4 + 1]; // Panel 6 = RR-BUMP
+    assert.ok(activePanels >= 1, 'Mojo/Rust Bayesian tensor must activate >= 1 rear panel');
+    assert.ok(rearBumperProbBps >= 4000, `RR-BUMP posterior expected >= 4000 bps, got ${rearBumperProbBps}`);
+    assert.equal(adasRequired, 1, 'Rear bumper impact must flag rear sensor / ADAS calibration');
+  } finally {
+    rust.dealloc(rInPtr, inRegBytes);
+    rust.dealloc(rOutPtr, outPanelBytes);
+  }
+
+  // 3. Arbitrate through real compiled Gleam 1.16 ES Module (BFT 66.7% Quorum + Merkle Evidence Chain)
+  const gleam = await import('../src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.mjs');
+  const { toList } = await import('../src/lib/gleam/prelude.mjs');
+
+  const bft = gleam.arbitrate_bft_damage_consensus(
+    6400,
+    crushSummary[0],
+    rearBumperProbBps,
+    8200,
+    true
+  );
+  assert.equal(bft.quorum_reached, true, 'Gleam 4-engine BFT quorum must converge');
+  assert.equal(bft.active_voters, 4);
+  assert.ok(bft.consensus_bps >= 5000);
+
+  const rootA = gleam.compute_evidence_merkle_root(
+    toList([`ZIG:${crushSummary[0]}`, `RR-BUMP:${rearBumperProbBps}`, 'ADAS:1'])
+  );
+  const rootB = gleam.compute_evidence_merkle_root(
+    toList([`ZIG:${crushSummary[0]}`, `RR-BUMP:${rearBumperProbBps}`, 'ADAS:1'])
+  );
+  const rootTampered = gleam.compute_evidence_merkle_root(
+    toList([`ZIG:${crushSummary[0]}`, `RR-BUMP:100`, 'ADAS:0'])
+  );
+  assert.equal(rootA.length, 16);
+  assert.equal(rootA, rootB, 'Gleam Merkle root must be deterministic');
+  assert.notEqual(rootA, rootTampered, 'Gleam Merkle root must detect evidence tampering');
+
+  // 4. Server Vision Engine + AU Master SQLite OEM Parts Matching + Make-Fallback Flagging
+  const { analyzeDamagePayloadOnServer } = await import('../server/vision-engine.mjs');
+  const srv = await analyzeDamagePayloadOnServer({
+    make: 'Mitsubishi',
+    model: 'Outlander',
+    year: '2019',
+    zone: 'Rear',
+    panelCodes: ['RR-BUMP', 'RR-TAILGATE', 'RR-TAILLAMP'],
+  });
+  assert.equal(srv.ok, true);
+  assert.ok(srv.matchedCount >= 1, 'AU Master SQLite DB must match real OEM parts for detected panels');
+  const outlanderMatch = srv.panelParts['RR-BUMP'] ?? Object.values(srv.panelParts)[0];
+  assert.equal(outlanderMatch.make, 'Mitsubishi');
+  assert.equal(outlanderMatch.matchFlag, 'EXACT_MODEL');
+
+  // Sibling-model fallback for same make must set ESTIMATED_SIMILAR_MAKE_PART flag
+  const qashqai = await analyzeDamagePayloadOnServer({
+    make: 'Nissan',
+    model: 'Qashqai',
+    year: '2019',
+    zone: 'Front',
+    panelCodes: ['FR-BUMP'],
+  });
+  assert.equal(qashqai.ok, true);
+  const qashqaiBump = qashqai.panelParts['FR-BUMP'];
+  assert.ok(qashqaiBump, 'Nissan Qashqai FR-BUMP should fall back to same-make Nissan catalog');
+  assert.equal(qashqaiBump.make, 'Nissan', 'Fallback must never cross manufacturer brands');
+  assert.equal(qashqaiBump.matchFlag, 'ESTIMATED_SIMILAR_MAKE_PART');
+  assert.equal(qashqaiBump.isEstimatedSimilarMake, true);
 });

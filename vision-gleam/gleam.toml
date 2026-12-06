@@ -1,0 +1,11 @@
+name = "autoquote_vision_consensus"
+version = "1.0.0"
+target = "javascript"
+description = "AutoQuote AU — Gleam BFT Multi-Engine Damage Consensus, Macro Governor & Forensic Merkle Chain"
+
+[javascript]
+typescript_declarations = true
+
+[dependencies]
+
+[dev-dependencies]

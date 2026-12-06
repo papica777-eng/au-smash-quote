@@ -6,13 +6,35 @@ interface DesktopNativeBridge {
   hwid?: string;
   deviceLabel?: string;
   savedKey?: string;
+  hasCandleVision?: boolean;
   version?: string;
+}
+
+export interface DesktopCandlePanelHit {
+  code: string;
+  name: string;
+  zone: string;
+  partKeyword: string;
+  confidencePct: number;
+  action: string;
+  spatialCrop?: string;
+}
+
+export interface DesktopCandleVisionResult {
+  ok: boolean;
+  engine: string;
+  overallDamageBps?: number;
+  dominantDamageType?: string;
+  vehicleClassGuess?: 'sedan' | 'suv' | 'ute' | 'prestige';
+  detectedPanels: DesktopCandlePanelHit[];
+  error?: string | null;
 }
 
 declare global {
   interface Window {
     __AUTOQUOTE_DESKTOP__?: DesktopNativeBridge;
     ipc?: { postMessage: (msg: string) => void };
+    __onAutoQuoteVisionResult?: (requestId: string, payload: DesktopCandleVisionResult) => void;
   }
 }
 
@@ -760,4 +782,114 @@ export function formatRemainingCountdown(totalSeconds: number): string {
   if (days > 0) return `${days}d ${hours}h ${mins}m`;
   if (hours > 0) return `${hours}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
   return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+// ─── DESKTOP RUST CANDLE CLIP ViT-B/32 IPC BRIDGE ─────────────────────────────
+
+const pendingDesktopVision = new Map<string, (res: DesktopCandleVisionResult) => void>();
+
+export function hasDesktopCandleVision(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.__AUTOQUOTE_DESKTOP__?.hasCandleVision && window.ipc?.postMessage);
+}
+
+export function analyzeImageWithDesktopCandle(
+  dataUrl: string,
+  zone: string,
+  timeoutMs = 20_000
+): Promise<DesktopCandleVisionResult | null> {
+  if (!hasDesktopCandleVision()) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const requestId = `vis-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    window.__onAutoQuoteVisionResult = (reqId: string, payload: DesktopCandleVisionResult) => {
+      const cb = pendingDesktopVision.get(reqId);
+      if (cb) {
+        pendingDesktopVision.delete(reqId);
+        cb(payload);
+      }
+    };
+    const timer = setTimeout(() => {
+      if (pendingDesktopVision.has(requestId)) {
+        pendingDesktopVision.delete(requestId);
+        resolve(null);
+      }
+    }, timeoutMs);
+
+    pendingDesktopVision.set(requestId, (payload) => {
+      clearTimeout(timer);
+      resolve(payload);
+    });
+
+    try {
+      window.ipc!.postMessage(
+        JSON.stringify({
+          type: 'ANALYZE_DAMAGE_IMAGE',
+          requestId,
+          dataUrl,
+          zone,
+        })
+      );
+    } catch {
+      clearTimeout(timer);
+      pendingDesktopVision.delete(requestId);
+      resolve(null);
+    }
+  });
+}
+
+// ─── SERVER HYBRID VISION + AU OEM PARTS MATCHING API ─────────────────────────
+
+export interface ServerVisionAssessResponse {
+  ok: boolean;
+  engine: string;
+  vlmUsed: boolean;
+  vlmSummary?: string;
+  vlmDetectedPanels?: Array<{
+    code: string;
+    name: string;
+    confidencePct: number;
+    damageType: string;
+    action: string;
+    notes?: string;
+  }>;
+  vlmOverallDamageBps?: number;
+  vlmVehicleClassGuess?: 'sedan' | 'suv' | 'ute' | 'prestige';
+  panelParts: Record<
+    string,
+    {
+      description: string;
+      partNo: string;
+      supplyType: 'OEM' | 'Aftermarket' | 'Recycled';
+      supplier: string;
+      priceAudExGst: number;
+      itemWebUrl?: string;
+      matchFlag?: 'EXACT_MODEL' | 'ESTIMATED_SIMILAR_MAKE_PART';
+      isEstimatedSimilarMake?: boolean;
+      model?: string;
+    }
+  >;
+  matchedCount: number;
+  error?: string;
+}
+
+export async function assessDamageWithServer(payload: {
+  make: string;
+  model: string;
+  year?: string;
+  zone: string;
+  panelCodes: string[];
+  partKeywords: Record<string, string>;
+  imageDataUrl?: string;
+}): Promise<ServerVisionAssessResponse> {
+  const res = await apiFetch('/api/vision/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error('Could not complete server damage & AU OEM parts analysis.');
+  }
+  return (await res.json()) as ServerVisionAssessResponse;
 }

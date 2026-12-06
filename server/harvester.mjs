@@ -26,6 +26,7 @@ import {
   upsertMakes,
   upsertModels,
 } from './db.mjs';
+import { extractRealOemFromTitle, isSyntheticPartTag } from './vision-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -235,10 +236,7 @@ function classifySupplyType(title, condition, seller) {
 }
 
 function extractPartNo(title) {
-  const m = String(title || '')
-    .toUpperCase()
-    .match(/\b([0-9]{4,5}[A-Z]{1,2}[0-9]{2,4}[A-Z0-9]{0,3}|[A-Z]{2,4}[0-9]{4,}[A-Z0-9-]*)\b/);
-  return m ? m[1] : '';
+  return extractRealOemFromTitle(title);
 }
 
 async function runStageMakes(opts) {
@@ -488,20 +486,44 @@ async function runStageAuTop30(opts) {
 
 async function runStageEnrichOem(opts) {
   const db = getMasterDb();
-  const candidates = db
-    .prepare(`
-      SELECT item_id, part_no FROM oem_parts_catalog
-      WHERE supply_type = 'OEM'
-        AND part_no LIKE '%-%-%'
-      LIMIT ?
-    `)
-    .all(opts.maxRequests);
-
+  // First pass (instant offline): extract real OEM/MPN codes already sitting in listing titles
+  const allRows = db.prepare(`SELECT item_id, part_no, description FROM oem_parts_catalog`).all();
   const updateStmt = db.prepare(`
     UPDATE oem_parts_catalog
     SET part_no = ?, normalized_part_no = ?, updated_at = ?
     WHERE item_id = ?
   `);
+  let titleExtracted = 0;
+  const nowIso = new Date().toISOString();
+  db.exec('BEGIN');
+  try {
+    for (const row of allRows) {
+      if (!isSyntheticPartTag(row.part_no)) continue;
+      const realCode = extractRealOemFromTitle(row.description);
+      if (realCode && !isSyntheticPartTag(realCode)) {
+        updateStmt.run(realCode, realCode.replace(/[^A-Z0-9]/g, ''), nowIso, row.item_id);
+        titleExtracted++;
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  if (titleExtracted > 0) {
+    console.log(`[Stage enrich-oem] Offline title pass extracted ${titleExtracted} real OEM codes.`);
+  }
+
+  // Second pass (live eBay Item API): fetch MPN / Reference OE/OEM Number for remaining synthetic tags
+  const candidates = db
+    .prepare(`
+      SELECT item_id, part_no FROM oem_parts_catalog
+      WHERE part_no LIKE '%-%'
+      ORDER BY CASE supply_type WHEN 'OEM' THEN 0 WHEN 'Aftermarket' THEN 1 ELSE 2 END, price_ex_gst_cents DESC
+      LIMIT ?
+    `)
+    .all(opts.maxRequests * 3)
+    .filter((r) => isSyntheticPartTag(r.part_no));
 
   let requests = 0;
   let enriched = 0;

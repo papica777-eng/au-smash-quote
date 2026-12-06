@@ -80,11 +80,112 @@ export interface PartLineItem {
   sourceUrl?: string;
 }
 
+export type DamageTypeLabel =
+  | 'Light Scuff / Scratch'
+  | 'Panel Dent'
+  | 'Sharp Crease / Buckle'
+  | 'Cracked Plastic / Trim'
+  | 'Shattered Glass / Lamp'
+  | 'Severe Structural Crush';
+
+export type PanelRepairAction =
+  | 'Replace + Paint'
+  | 'Cut & Weld Replace + Align'
+  | 'Replace (Genuine OEM)'
+  | 'Panel Repair + Paint'
+  | 'Minor Repair / Blend'
+  | 'Inspect & Aim / Test';
+
+export interface DamageBoundingBox {
+  id: string;
+  x0: number; // 0..1000 normalized
+  y0: number; // 0..1000 normalized
+  x1: number; // 0..1000 normalized
+  y1: number; // 0..1000 normalized
+  damageTypeCode: number; // 0..5
+  damageType: DamageTypeLabel;
+  severityBps: number; // 0..10000
+  areaBps: number; // 0..10000
+  cavityDepthBps: number; // 0..10000
+  paintLossBps: number; // 0..10000
+  glassShatterBps: number; // 0..10000
+  creaseBps: number; // 0..10000
+  confidenceBps: number; // 0..10000
+}
+
+export interface DetectedDamagedPanel {
+  code: string; // e.g. 'RR-BUMP', 'FR-HEADL'
+  name: string;
+  zone: string;
+  partKeyword: string;
+  confidencePct: number; // 0..100
+  bayesianProbBps: number; // 0..10000
+  hiddenRiskBps: number; // 0..10000
+  action: PanelRepairAction;
+  actionCode: number; // 1..4
+  supplyMandate: 'OEM_MANDATORY' | 'OEM_PREFERRED';
+  labourMultiplierBps: number; // 10000 = 1.00x
+  requiresBlend: boolean;
+  requiresHiddenInspection: boolean;
+  sources: string[]; // e.g. ['Zig-3D', 'Mojo-Bayes', 'Candle-CLIP', 'Gleam-BFT']
+  selected: boolean;
+  estimatedRrHours: number;
+  estimatedRepairHours: number;
+  estimatedPaintHours: number;
+  matchedPart?: {
+    description: string;
+    partNo: string;
+    supplyType: PartSupplyType;
+    supplier: string;
+    priceAudExGst: number;
+    itemWebUrl?: string;
+    matchFlag?: 'EXACT_MODEL' | 'ESTIMATED_SIMILAR_MAKE_PART';
+    matchedModel?: string;
+  };
+}
+
+export type DamageTriageZone = 'clean' | 'review' | 'confirmed';
+
+export interface BftConsensusReport {
+  consensusBps: number;
+  agreementBps: number;
+  quorumReached: boolean;
+  byzantineDamped: boolean;
+  activeVoters: number;
+  severityTier: 0 | 1 | 2 | 3;
+  merkleEvidenceRoot: string;
+  scanGovernorMode: string;
+  enginesUsed: string[];
+  latencyMs: number;
+  voterScores: {
+    rustScharrBps: number;
+    zigGeometryBps: number;
+    mojoBayesianBps: number;
+    neuralClipBps: number | null;
+  };
+}
+
 export interface DamagePixelMetrics {
   severityScore: number; // 0..10000
   creasePct: number; // 0.0..100.0
   severityTier: 0 | 1 | 2; // 0=Light, 1=Medium, 2=Heavy
   heatmapDataUrl?: string;
+  normalMapDataUrl?: string;
+  aoCavityDataUrl?: string;
+  zigHeatmapDataUrl?: string;
+  regions?: DamageBoundingBox[];
+  detectedPanels?: DetectedDamagedPanel[];
+  consensus?: BftConsensusReport;
+  shannonEntropyBits?: number;
+  adasCalibrationRequired?: boolean;
+  structuralJigRequired?: boolean;
+  focusSharpnessPct?: number;
+  specularGlarePct?: number;
+  dominantDamageType?: DamageTypeLabel;
+  vehicleClassGuess?: 'sedan' | 'suv' | 'ute' | 'prestige';
+  hiddenDamageAlerts?: string[];
+  triageZone?: DamageTriageZone;
+  triageScorePct?: number;
 }
 
 export interface DamagePhoto {

@@ -1,0 +1,398 @@
+import { searchLocalCatalog } from './db.mjs';
+
+const VALID_PANEL_CODES = new Set([
+  'FR-BUMP',
+  'FR-BONNET',
+  'FR-GUARD',
+  'FR-HEADL',
+  'FR-GRILLE',
+  'FR-RADSUP',
+  'RR-BUMP',
+  'RR-TAILGATE',
+  'RR-QTR-REP',
+  'RR-TAILLAMP',
+  'SD-FDOOR-REP',
+  'SD-RDOOR-REP',
+  'SD-MIRROR',
+  'SD-SILL',
+  'GL-WIND',
+]);
+
+const DEFAULT_PANEL_KEYWORDS = {
+  'FR-BUMP': 'front bumper',
+  'FR-BONNET': 'bonnet',
+  'FR-GUARD': 'front guard',
+  'FR-HEADL': 'headlight',
+  'FR-GRILLE': 'grille',
+  'FR-RADSUP': 'radiator support',
+  'RR-BUMP': 'rear bumper',
+  'RR-TAILGATE': 'tailgate',
+  'RR-QTR-REP': 'quarter panel',
+  'RR-TAILLAMP': 'tail light',
+  'SD-FDOOR-REP': 'front door',
+  'SD-RDOOR-REP': 'rear door',
+  'SD-MIRROR': 'door mirror',
+  'SD-SILL': 'rocker panel',
+  'GL-WIND': 'windscreen',
+};
+
+const KEYWORD_SYNONYMS = {
+  'front bumper': ['front bumper', 'bumper bar'],
+  bonnet: ['bonnet', 'hood'],
+  'front guard': ['front guard', 'guard', 'fender'],
+  headlight: ['headlight', 'headlamp'],
+  grille: ['grille', 'grill'],
+  'radiator support': ['radiator support', 'core support', 'front panel'],
+  'rear bumper': ['rear bumper', 'rear bar'],
+  tailgate: ['tailgate', 'bootlid', 'boot lid', 'trunk'],
+  'quarter panel': ['quarter panel', 'rear guard'],
+  'tail light': ['tail light', 'tail lamp', 'taillight'],
+  'front door': ['front door', 'door shell'],
+  'rear door': ['rear door', 'door shell'],
+  'door mirror': ['door mirror', 'wing mirror', 'side mirror'],
+  'rocker panel': ['rocker panel', 'sill panel', 'side sill'],
+  windscreen: ['windscreen', 'windshield'],
+};
+
+const ACCESSORY_NOISE_RE =
+  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit)\b/i;
+
+const PANEL_MATCH_RULES = {
+  'FR-BUMP': { req: /\bbumper\b/i, forbid: /\b(tail\s*lamp|tail\s*light|rear\s*bumper|fog\s*light|sensor|grille|front\s*guard|bumper\s*guard|bull\s*bar|bullbar)\b/i, minPrice: 120 },
+  'FR-BONNET': { req: /\b(bonnet|hood)\b/i, forbid: /\b(protector|badge|decal|strut|hinge|scoop)\b/i, minPrice: 150 },
+  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter)\b/i, minPrice: 100 },
+  'FR-HEADL': { req: /\b(head\s*lamp|headlight)\b/i, forbid: /\b(protector|cover|switch|stalk|bulb|washer|tail)\b/i, minPrice: 120 },
+  'FR-GRILLE': { req: /\bgrill/i, forbid: /\b(badge|emblem|lower\s*lip)\b/i, minPrice: 70 },
+  'FR-RADSUP': { req: /\b(radiator\s*support|core\s*support|rad\s*support)\b/i, forbid: /\b(hose|cap|fan)\b/i, minPrice: 100 },
+  'RR-BUMP': { req: /\b(rear\s*bumper|rear\s*bar|r\/bar)\b/i, forbid: /\b(tail\s*lamp|tail\s*light|taillight|tailgate|front\s*bumper|sensor|camera|reflector)\b/i, minPrice: 120 },
+  'RR-TAILGATE': { req: /\b(tailgate|boot\s*lid|bootlid)\b/i, forbid: /\b(strut|handle|latch|switch|garnish|spoiler)\b/i, minPrice: 150 },
+  'RR-QTR-REP': { req: /\b(quarter\s*panel|rear\s*guard)\b/i, forbid: /\b(glass|mould|flare|liner)\b/i, minPrice: 150 },
+  'RR-TAILLAMP': { req: /\b(tail\s*lamp|tail\s*light|taillight)\b/i, forbid: /\b(bulb|socket|tint|cover|headlight)\b/i, minPrice: 70 },
+  'SD-FDOOR-REP': { req: /\b(front\s*door|door\s*shell)\b/i, forbid: /\b(mirror|tailgate|sill|handle|switch|speaker|trim|seal)\b/i, minPrice: 150 },
+  'SD-RDOOR-REP': { req: /\b(rear\s*door|door\s*shell)\b/i, forbid: /\b(mirror|tailgate|boot|sill|handle|switch|speaker|trim|seal)\b/i, minPrice: 150 },
+  'SD-MIRROR': { req: /\bmirror\b/i, forbid: /\b(indicator|cover|cap|glass\s*only|switch)\b/i, minPrice: 80 },
+  'SD-SILL': { req: /\b(sill|rocker)\b/i, forbid: /\b(protector|sticker|scuff\s*plate)\b/i, minPrice: 80 },
+  'GL-WIND': { req: /\b(windscreen|windshield)\b/i, forbid: /\b(wiper|washer|sunshade|trim)\b/i, minPrice: 150 },
+};
+
+const SYNTHETIC_TAG_RE = /^[A-Z]{2,3}-(?:[A-Z0-9-]+-)?(?:FRONT|REAR|DOOR|TAIL|HEAD|BONNET|GRILLE|PARKING|REVERSE|GUARD|MIRROR|RADIATOR|ROCKER|WINDSCREEN)/;
+
+export function isSyntheticPartTag(partNo) {
+  return SYNTHETIC_TAG_RE.test(String(partNo || '').trim().toUpperCase());
+}
+
+/**
+ * Extracts real OEM/MPN part numbers from eBay AU listing titles while ignoring
+ * vehicle year ranges (e.g. 2018-2022), engine/chassis codes (TGN128, KUN136, NZE164),
+ * and model generation tags (MY22, PX3, W205).
+ */
+export function extractRealOemFromTitle(title) {
+  const up = String(title || '').toUpperCase();
+  const ignoreRe = /^(MY\d{2}|PX\d|MK\d|SERIES|GEN\d|19\d{2}|20\d{2}|TGN\d+|KUN\d+|GGN\d+|NZE\d+|ZRE\d+|GSU\d+|W\d{3}|G\d{2}|F\d{2}|E\d{2}|12V|24V|LED|HID|OEM|4WD|AWD|SUV|UTE)$/;
+
+  // 1. Hyphenated OEM codes (e.g. 52119-0K992, 8651A-253WB, KB8A-50-221, 5K0-807-217)
+  const hyphenMatches = up.match(/\b[A-Z0-9]{2,6}-[A-Z0-9]{2,6}(?:-[A-Z0-9]{2,5})?\b/g) || [];
+  for (const cand of hyphenMatches) {
+    if (/^(19|20)\d{2}-(19|20)\d{2}$/.test(cand)) continue;
+    if (/^\d{2}-\d{2}$/.test(cand)) continue;
+    if (!/\d/.test(cand)) continue;
+    const compact = cand.replace(/-/g, '');
+    if (compact.length >= 7 && compact.length <= 15 && !ignoreRe.test(compact)) {
+      return cand;
+    }
+  }
+
+  // 2. Compact alphanumeric OEM codes (e.g. 6410F220, 8651A253WB, MZ574707EX, 5271142140B1, 9018906065)
+  const tokens = up.match(/\b[A-Z0-9]{7,15}\b/g) || [];
+  for (const tok of tokens) {
+    if (ignoreRe.test(tok)) continue;
+    if (!/\d/.test(tok)) continue;
+    // Skip pure 7-8 digit dates or 4-digit years
+    if (/^\d{7}$/.test(tok)) continue;
+    // Require either >=9 digits (Toyota/Hyundai 10-digit OEM like 5271142140) or mixed letters+digits >=7 chars
+    const hasLetter = /[A-Z]/.test(tok);
+    if ((hasLetter && tok.length >= 7) || (!hasLetter && tok.length >= 9)) {
+      return tok;
+    }
+  }
+
+  return '';
+}
+
+function makeMatches(rowMake, targetMake) {
+  if (!targetMake) return true;
+  const a = String(rowMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const b = String(targetMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!a || !b) return false;
+  return a === b || a.includes(b) || b.includes(a);
+}
+
+/**
+ * Matches each detected collision panel code to the best Australian part inside
+ * `au_parts_master.sqlite`. Strictly locked to `make` (never substitutes a different brand!).
+ */
+export function matchDetectedPanelsToAuCatalog({
+  make = '',
+  model = '',
+  panelCodes = [],
+  partKeywords = {},
+}) {
+  const cleanMake = String(make || '').trim();
+  const cleanModel = String(model || '').trim();
+  const panelParts = {};
+  const seenItemIds = new Set();
+
+  for (const rawCode of panelCodes.slice(0, 12)) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) continue;
+    const baseKw = String(partKeywords[code] || DEFAULT_PANEL_KEYWORDS[code] || '').trim();
+    if (!baseKw) continue;
+
+    const synonyms = KEYWORD_SYNONYMS[baseKw.toLowerCase()] || [baseKw];
+    const rule = PANEL_MATCH_RULES[code];
+
+    const scorePool = (rawItems) => {
+      const uniq = [];
+      const seenIds = new Set();
+      for (const item of rawItems) {
+        if (cleanMake && !makeMatches(item.make, cleanMake)) continue;
+        if (!seenIds.has(item.itemId)) {
+          seenIds.add(item.itemId);
+          uniq.push(item);
+        }
+      }
+      return uniq
+        .filter((item) => {
+          const desc = String(item.description || '');
+          if (rule) {
+            if (!rule.req.test(desc)) return false;
+            if (rule.forbid.test(desc)) return false;
+          }
+          return true;
+        })
+        .map((item) => {
+          const desc = String(item.description || '');
+          const extractedOem = isSyntheticPartTag(item.partNo) ? extractRealOemFromTitle(desc) : item.partNo;
+          const hasRealOem = Boolean(extractedOem && !isSyntheticPartTag(extractedOem));
+          const isNoise = ACCESSORY_NOISE_RE.test(desc);
+          const modelHit = cleanModel && String(item.model || '').toLowerCase().includes(cleanModel.toLowerCase());
+          const price = Number(item.priceAudExGst || 0);
+          const meetsMinPrice = !rule || price >= rule.minPrice;
+
+          let score = 0;
+          if (!isNoise) score += 1000;
+          if (meetsMinPrice) score += 600;
+          if (modelHit) score += 400;
+          if (item.supplyType === 'OEM') score += 250;
+          else if (item.supplyType === 'Aftermarket') score += 120;
+          if (hasRealOem) score += 220;
+          if (price >= 120 && price <= 3500) score += 80;
+          score += Math.min(60, price / 50);
+
+          return {
+            item,
+            resolvedPartNo: extractedOem || item.partNo,
+            hasRealOem,
+            meetsMinPrice,
+            isNoise,
+            score,
+          };
+        })
+        .filter((s) => !s.isNoise && s.meetsMinPrice);
+    };
+
+    let pool = [];
+    for (const kw of synonyms) {
+      pool.push(...searchLocalCatalog({ q: kw, make: cleanMake, model: cleanModel, limit: 25 }));
+    }
+    let scored = scorePool(pool);
+    let matchFlag = 'EXACT_MODEL';
+
+    // Fallback to other models of the SAME make if exact model only had accessories/trim strips
+    if (scored.length === 0 && cleanModel && cleanMake) {
+      const makePool = [];
+      for (const kw of synonyms) {
+        makePool.push(...searchLocalCatalog({ q: kw, make: cleanMake, model: '', limit: 25 }));
+      }
+      scored = scorePool(makePool);
+      if (scored.length > 0) {
+        matchFlag = 'ESTIMATED_SIMILAR_MAKE_PART';
+      }
+    }
+
+    if (scored.length === 0 && !cleanMake) {
+      scored = scorePool(searchLocalCatalog({ q: baseKw, make: '', model: '', limit: 15 }));
+      if (scored.length > 0) {
+        matchFlag = 'ESTIMATED_SIMILAR_MAKE_PART';
+      }
+    }
+    if (scored.length === 0) continue;
+
+    scored.sort((a, b) => b.score - a.score);
+    const pick = scored.find((s) => !seenItemIds.has(s.item.itemId)) || scored[0];
+    if (pick) {
+      seenItemIds.add(pick.item.itemId);
+      const exactModelHit =
+        cleanModel &&
+        String(pick.item.model || '')
+          .toLowerCase()
+          .includes(cleanModel.toLowerCase());
+      const effectiveFlag = exactModelHit || !cleanModel ? matchFlag : 'ESTIMATED_SIMILAR_MAKE_PART';
+      panelParts[code] = {
+        description: pick.item.description,
+        partNo: pick.resolvedPartNo,
+        isRealOemCode: pick.hasRealOem,
+        matchFlag: effectiveFlag,
+        isEstimatedSimilarMake: effectiveFlag === 'ESTIMATED_SIMILAR_MAKE_PART',
+        make: pick.item.make,
+        model: pick.item.model,
+        supplyType: pick.item.supplyType || 'OEM',
+        supplier: pick.item.supplier || 'AU Master DB',
+        priceAudExGst: Number(pick.item.priceAudExGst || 0),
+        itemWebUrl: pick.item.itemWebUrl || '',
+      };
+    }
+  }
+
+  return {
+    panelParts,
+    matchedCount: Object.keys(panelParts).length,
+  };
+}
+
+/**
+ * Optional VLM semantic boost if `GEMINI_API_KEY` is present in server runtime env.
+ * Returns `null` cleanly when unconfigured so AutoQuote AU stays 100% sovereign offline.
+ */
+async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || !imageDataUrl || typeof imageDataUrl !== 'string') {
+    return null;
+  }
+
+  const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  const mimeType = match[1];
+  const base64Data = match[2];
+  if (base64Data.length > 6_000_000) return null;
+
+  const prompt = [
+    'You are an Australian certified collision repair assessor (IAG / Suncorp / Allianz AU standards).',
+    `Inspect this vehicle collision photo (Zone: ${zone || 'Unknown'}, Vehicle: ${year || ''} ${make || ''} ${model || ''}).`,
+    'Identify damaged body panels strictly using these panel codes:',
+    'FR-BUMP, FR-BONNET, FR-GUARD, FR-HEADL, FR-GRILLE, FR-RADSUP, RR-BUMP, RR-TAILGATE, RR-QTR-REP, RR-TAILLAMP, SD-FDOOR-REP, SD-RDOOR-REP, SD-MIRROR, SD-SILL, GL-WIND.',
+    'Return strict JSON with keys:',
+    '- overallDamageBps (integer 0..10000)',
+    '- vehicleClassGuess ("sedan" | "suv" | "ute" | "prestige")',
+    '- summary (short 1-sentence assessor summary)',
+    '- detectedPanels (array of { code, name, confidencePct (0..99), damageType, action ("Replace + Paint" | "Panel Repair + Paint" | "Minor Repair / Blend"), notes })',
+  ].join('\n');
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 14_000);
+  try {
+    const modelId = process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType, data: base64Data } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+
+    if (!resp.ok) return null;
+    const json = await resp.json();
+    const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!rawText) return null;
+    const parsed = JSON.parse(rawText);
+
+    const panels = Array.isArray(parsed.detectedPanels)
+      ? parsed.detectedPanels
+          .filter((p) => p && VALID_PANEL_CODES.has(String(p.code || '').toUpperCase()))
+          .map((p) => ({
+            code: String(p.code).toUpperCase(),
+            name: String(p.name || p.code),
+            confidencePct: Math.min(99, Math.max(10, Math.round(Number(p.confidencePct || 70)))),
+            damageType: String(p.damageType || 'Panel Dent'),
+            action: String(p.action || 'Panel Repair + Paint'),
+            notes: String(p.notes || ''),
+          }))
+      : [];
+
+    const validClass = ['sedan', 'suv', 'ute', 'prestige'].includes(parsed.vehicleClassGuess)
+      ? parsed.vehicleClassGuess
+      : undefined;
+
+    return {
+      engine: `gemini-vlm:${modelId}`,
+      vlmSummary: String(parsed.summary || ''),
+      vlmOverallDamageBps: Math.min(10000, Math.max(0, Math.round(Number(parsed.overallDamageBps || 0)))),
+      vlmVehicleClassGuess: validClass,
+      vlmDetectedPanels: panels,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function analyzeDamagePayloadOnServer(body = {}) {
+  const make = String(body.make || '').trim();
+  const model = String(body.model || '').trim();
+  const year = String(body.year || '').trim();
+  const zone = String(body.zone || '').trim();
+  const partKeywords =
+    body.partKeywords && typeof body.partKeywords === 'object' ? body.partKeywords : {};
+  const panelCodes = Array.isArray(body.panelCodes)
+    ? body.panelCodes.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean)
+    : [];
+
+  const vlm = await tryGeminiVisionBoost({
+    imageDataUrl: body.imageDataUrl,
+    zone,
+    make,
+    model,
+    year,
+  });
+
+  const mergedCodes = Array.from(
+    new Set([
+      ...panelCodes,
+      ...(vlm?.vlmDetectedPanels?.map((p) => p.code) || []),
+    ])
+  );
+
+  const catalogResult = matchDetectedPanelsToAuCatalog({
+    make,
+    model,
+    panelCodes: mergedCodes,
+    partKeywords,
+  });
+
+  return {
+    ok: true,
+    engine: vlm ? vlm.engine : 'aeterna-sovereign-sqlite-oem-matcher',
+    vlmUsed: Boolean(vlm),
+    vlmSummary: vlm?.vlmSummary,
+    vlmDetectedPanels: vlm?.vlmDetectedPanels,
+    vlmOverallDamageBps: vlm?.vlmOverallDamageBps,
+    vlmVehicleClassGuess: vlm?.vlmVehicleClassGuess,
+    panelParts: catalogResult.panelParts,
+    matchedCount: catalogResult.matchedCount,
+  };
+}

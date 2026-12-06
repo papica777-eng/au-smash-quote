@@ -1,16 +1,24 @@
 #![windows_subsystem = "windows"]
 
 mod security;
+mod vision;
 
 use serde::Deserialize;
 use std::ptr;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use wry::{WebContext, WebViewBuilder};
+
+enum UserEvent {
+    VisionResult {
+        request_id: String,
+        json_payload: String,
+    },
+}
 
 #[derive(Deserialize)]
 struct DesktopIpcMessage {
@@ -18,6 +26,12 @@ struct DesktopIpcMessage {
     kind: String,
     #[serde(default)]
     key: String,
+    #[serde(default, rename = "requestId")]
+    request_id: String,
+    #[serde(default, rename = "dataUrl")]
+    data_url: String,
+    #[serde(default)]
+    zone: String,
 }
 
 fn open_external_url(url: &str) {
@@ -40,6 +54,7 @@ fn build_init_script(hwid: &str, device_label: &str, saved_key: &str) -> String 
         "hwid": hwid,
         "deviceLabel": device_label,
         "savedKey": saved_key,
+        "hasCandleVision": true,
         "version": "2.0.0"
     });
     format!(
@@ -81,7 +96,8 @@ fn main() {
     let (hwid, device_label) = security::compute_hardware_hwid();
     let saved_key = security::dpapi_load_key();
 
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("AutoQuote AU — Australian Smash Repairs Assessor")
         .with_inner_size(LogicalSize::new(1380.0, 880.0))
@@ -96,11 +112,11 @@ fn main() {
     let origin_for_nav = origin.clone();
     let init_script = build_init_script(&hwid, &device_label, &saved_key);
 
-    let _webview = WebViewBuilder::with_web_context(&mut web_context)
+    let webview = WebViewBuilder::with_web_context(&mut web_context)
         .with_url(&origin)
         .with_devtools(false)
         .with_initialization_script(&init_script)
-        .with_ipc_handler(|req| {
+        .with_ipc_handler(move |req| {
             if let Ok(msg) = serde_json::from_str::<DesktopIpcMessage>(req.body()) {
                 match msg.kind.as_str() {
                     "SAVE_KEY" => {
@@ -108,6 +124,22 @@ fn main() {
                     }
                     "CLEAR_KEY" => {
                         security::dpapi_clear_key();
+                    }
+                    "ANALYZE_DAMAGE_IMAGE" => {
+                        let proxy = proxy.clone();
+                        let request_id = msg.request_id;
+                        let data_url = msg.data_url;
+                        let zone = msg.zone;
+                        std::thread::spawn(move || {
+                            let res = vision::analyze_damage_data_url(&data_url, &zone);
+                            let json_payload = serde_json::to_string(&res).unwrap_or_else(|_| {
+                                r#"{"ok":false,"engine":"candle-clip-vit-b32","detectedPanels":[],"error":"serialize failed"}"#.to_string()
+                            });
+                            let _ = proxy.send_event(UserEvent::VisionResult {
+                                request_id,
+                                json_payload,
+                            });
+                        });
                     }
                     _ => {}
                 }
@@ -134,12 +166,24 @@ fn main() {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
-        {
-            *control_flow = ControlFlow::Exit;
+        match event {
+            Event::UserEvent(UserEvent::VisionResult {
+                request_id,
+                json_payload,
+            }) => {
+                let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
+                let script = format!(
+                    "window.__onAutoQuoteVisionResult && window.__onAutoQuoteVisionResult({req_json}, {json_payload});"
+                );
+                let _ = webview.evaluate_script(&script);
+            }
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                *control_flow = ControlFlow::Exit;
+            }
+            _ => {}
         }
     });
 }

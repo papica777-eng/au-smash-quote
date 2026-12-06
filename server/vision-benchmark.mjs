@@ -1,0 +1,737 @@
+#!/usr/bin/env node
+/**
+ * AutoQuote AU — Honest Blind-Zone Polyglot Vision & AU OEM Parts Benchmark Harness
+ *
+ * Evaluates the complete 5-engine production pipeline on:
+ *   - 40 real ground-truth annotated crashed-car photos (HuggingFace `kadireks/cardamagepanel-originals` test split)
+ *   - 12 real clean intact control car photos (Wikimedia Commons) for top makes in `au_parts_master.sqlite`
+ *
+ * ZERO ground-truth leakage:
+ *   `AutoQuoteVision.exe` (Candle CLIP ViT-B/32 5-Crop) + Zig 0.15 Wasm + Rust Scharr
+ *   + Mojo Bayesian Tensor + Gleam 1.16 BFT Consensus run blindly (`zone = ""`).
+ *   Strict Same-Make OEM part matching guarantees zero cross-brand part substitutions.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { matchDetectedPanelsToAuCatalog } from './vision-engine.mjs';
+import { getMasterStats } from './db.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const CORPUS_DIR = path.join(ROOT, 'tests', 'benchmark_corpus');
+const CRASH_IMG_DIR = path.join(CORPUS_DIR, 'crashed_images');
+const CRASH_LBL_DIR = path.join(CORPUS_DIR, 'crashed_labels');
+const INTACT_IMG_DIR = path.join(CORPUS_DIR, 'intact_controls');
+
+const RUST_WASM_PATH = path.join(ROOT, 'public', 'wasm', 'smash_quote_engine.wasm');
+const ZIG_WASM_PATH = path.join(ROOT, 'public', 'wasm', 'aeterna_zig_damage_cv.wasm');
+const VISION_CLI_PATH = path.join(ROOT, 'desktop-win', 'target', 'release', 'AutoQuoteVision.exe');
+
+const ARCHIVE_VEHICLES = [
+  { make: 'Toyota', model: 'Hilux', year: '2021', classId: 'ute', classMult: 1.2, pabvCents: 4600000, vin: 'MR0KA3CD001248901' },
+  { make: 'Mitsubishi', model: 'Outlander', year: '2022', classId: 'suv', classMult: 1.15, pabvCents: 3650000, vin: 'JMFXTGF8WKZ010280' },
+  { make: 'Mitsubishi', model: 'Triton', year: '2020', classId: 'ute', classMult: 1.2, pabvCents: 3800000, vin: 'MMBJLKL10LH045219' },
+  { make: 'Ford', model: 'Ranger', year: '2022', classId: 'ute', classMult: 1.2, pabvCents: 5200000, vin: 'MPBUMFF60NX412890' },
+  { make: 'Holden', model: 'Commodore', year: '2016', classId: 'sedan', classMult: 1.0, pabvCents: 2450000, vin: '6G1FB5E34GL218944' },
+  { make: 'Hyundai', model: 'Tucson', year: '2021', classId: 'suv', classMult: 1.15, pabvCents: 3400000, vin: 'KMHJ3813MMU319820' },
+  { make: 'Hyundai', model: 'i30', year: '2020', classId: 'sedan', classMult: 1.0, pabvCents: 2350000, vin: 'KMHH351EMLU128741' },
+  { make: 'Kia', model: 'Cerato', year: '2020', classId: 'sedan', classMult: 1.0, pabvCents: 2250000, vin: 'KNAF241CML5087123' },
+  { make: 'Kia', model: 'Carnival', year: '2021', classId: 'suv', classMult: 1.15, pabvCents: 4950000, vin: 'KNAMC81BMM6042198' },
+  { make: 'Mazda', model: 'CX-5', year: '2021', classId: 'suv', classMult: 1.15, pabvCents: 3550000, vin: 'JM0KF4WLA00541289' },
+  { make: 'Nissan', model: 'Qashqai', year: '2020', classId: 'suv', classMult: 1.15, pabvCents: 2650000, vin: 'SJNFAAJ11A2719042' },
+  { make: 'Volkswagen', model: 'Amarok', year: '2020', classId: 'ute', classMult: 1.2, pabvCents: 4850000, vin: 'WV1ZZZ2HZLA029418' },
+  { make: 'Honda', model: 'Civic', year: '2020', classId: 'sedan', classMult: 1.0, pabvCents: 2600000, vin: 'MRHFC1660LT062194' },
+  { make: 'Mercedes Benz', model: 'C-Class', year: '2019', classId: 'prestige', classMult: 1.3, pabvCents: 4900000, vin: 'WDD2050402R482190' },
+  { make: 'Isuzu', model: 'D-Max', year: '2021', classId: 'ute', classMult: 1.2, pabvCents: 4750000, vin: 'MPATFS40JMT018492' },
+  { make: 'Suzuki', model: 'Swift', year: '2020', classId: 'sedan', classMult: 1.0, pabvCents: 1950000, vin: 'JSAAZC83S00319842' },
+  { make: 'BMW', model: '3 Series', year: '2020', classId: 'prestige', classMult: 1.3, pabvCents: 5400000, vin: 'WBA5R12060FH81924' },
+];
+
+const YOLO_TO_PANEL = {
+  0: 'RR-BUMP',
+  1: 'SD-RDOOR-REP',
+  3: 'RR-TAILLAMP',
+  4: 'FR-BUMP',
+  5: 'SD-FDOOR-REP',
+  6: 'GL-WIND',
+  7: 'FR-HEADL',
+  8: 'FR-BONNET',
+  9: 'SD-MIRROR',
+  10: 'RR-TAILGATE',
+  12: 'FR-GUARD',
+  13: 'RR-QTR-REP',
+  17: 'SD-SILL',
+  19: 'FR-GRILLE',
+};
+
+const PANEL_CATALOG = [
+  { idx: 0, code: 'FR-BUMP', name: 'Front Bumper Bar', zone: 'Front', kw: 'front bumper', isGlass: false, isStruct: false, rr: 1.8, rep: 0, pnt: 2.8, fallback: 89000 },
+  { idx: 1, code: 'FR-BONNET', name: 'Bonnet / Hood Panel', zone: 'Front', kw: 'bonnet', isGlass: false, isStruct: false, rr: 1.5, rep: 0, pnt: 3.6, fallback: 128000 },
+  { idx: 2, code: 'FR-GUARD', name: 'Front Guard / Fender', zone: 'Front', kw: 'front guard', isGlass: false, isStruct: false, rr: 1.8, rep: 0, pnt: 2.4, fallback: 64000 },
+  { idx: 3, code: 'FR-HEADL', name: 'Headlamp Assembly', zone: 'Front', kw: 'headlight', isGlass: true, isStruct: false, rr: 0.8, rep: 0, pnt: 0, fallback: 115000 },
+  { idx: 4, code: 'FR-GRILLE', name: 'Front Grille & Badge', zone: 'Front', kw: 'grille', isGlass: false, isStruct: false, rr: 0.6, rep: 0, pnt: 0, fallback: 42000 },
+  { idx: 5, code: 'FR-RADSUP', name: 'Radiator Support & Core', zone: 'Front', kw: 'radiator support', isGlass: false, isStruct: true, rr: 4.5, rep: 0, pnt: 1.2, fallback: 98000 },
+  { idx: 6, code: 'RR-BUMP', name: 'Rear Bumper Bar', zone: 'Rear', kw: 'rear bumper', isGlass: false, isStruct: false, rr: 2.0, rep: 0, pnt: 2.8, fallback: 87519 },
+  { idx: 7, code: 'RR-TAILGATE', name: 'Tailgate / Bootlid', zone: 'Rear', kw: 'tailgate', isGlass: false, isStruct: false, rr: 5.5, rep: 0, pnt: 4.2, fallback: 201101 },
+  { idx: 8, code: 'RR-QTR-REP', name: 'Rear Quarter Panel', zone: 'Rear', kw: 'quarter panel', isGlass: false, isStruct: true, rr: 2.2, rep: 3.5, pnt: 3.2, fallback: 158000 },
+  { idx: 9, code: 'RR-TAILLAMP', name: 'Tail Lamp Assembly', zone: 'Rear', kw: 'tail light', isGlass: true, isStruct: false, rr: 0.4, rep: 0, pnt: 0, fallback: 42813 },
+  { idx: 10, code: 'SD-FDOOR-REP', name: 'Front Door Panel', zone: 'Side', kw: 'front door', isGlass: false, isStruct: false, rr: 1.8, rep: 2.5, pnt: 2.6, fallback: 145000 },
+  { idx: 11, code: 'SD-RDOOR-REP', name: 'Rear Door Panel', zone: 'Side', kw: 'rear door', isGlass: false, isStruct: false, rr: 1.6, rep: 2.5, pnt: 2.5, fallback: 138000 },
+  { idx: 12, code: 'SD-MIRROR', name: 'Exterior Door Mirror', zone: 'Side', kw: 'door mirror', isGlass: true, isStruct: false, rr: 0.7, rep: 0, pnt: 0.5, fallback: 48500 },
+  { idx: 13, code: 'SD-SILL', name: 'Sill / Rocker Panel', zone: 'Side', kw: 'rocker panel', isGlass: false, isStruct: true, rr: 1.1, rep: 0, pnt: 1.6, fallback: 72000 },
+  { idx: 14, code: 'GL-WIND', name: 'Front Windscreen Glass', zone: 'Glass', kw: 'windscreen', isGlass: true, isStruct: false, rr: 2.0, rep: 0, pnt: 0, fallback: 94000 },
+];
+
+const DAMAGE_TYPES = [
+  'Light Scuff / Scratch',
+  'Panel Dent',
+  'Sharp Crease / Buckle',
+  'Cracked Plastic / Trim',
+  'Shattered Glass / Lamp',
+  'Severe Structural Crush',
+];
+
+function formatAud(cents) {
+  const neg = cents < 0 ? '-' : '';
+  const abs = Math.abs(Math.trunc(cents));
+  const d = Math.floor(abs / 100);
+  const r = String(abs % 100).padStart(2, '0');
+  return `${neg}$${d.toLocaleString('en-AU')}.${r}`;
+}
+
+function makeMatches(rowMake, targetMake) {
+  const a = String(rowMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const b = String(targetMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
+}
+
+function decodeImageToRgba(filePath, maxDim = 320) {
+  const probe = execFileSync(
+    'ffprobe',
+    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=s=x:p=0', filePath],
+    { encoding: 'utf8' }
+  ).trim();
+  const [rawW, rawH] = probe.split('x').map((n) => parseInt(n, 10));
+  if (!rawW || !rawH) throw new Error(`Cannot probe dimensions for ${filePath}`);
+
+  const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+  const w = Math.max(32, Math.min(maxDim, Math.round(rawW * scale)));
+  const h = Math.max(32, Math.min(maxDim, Math.round(rawH * scale)));
+
+  const rawRgba = execFileSync(
+    'ffmpeg',
+    ['-v', 'error', '-i', filePath, '-vf', `scale=${w}:${h}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-frames:v', '1', 'pipe:1'],
+    { maxBuffer: 16 * 1024 * 1024 }
+  );
+  return { w, h, rgba: new Uint8Array(rawRgba) };
+}
+
+function parseGroundTruthYolo(lblPath) {
+  if (!fs.existsSync(lblPath)) return { panels: [], zone: 'Front', zoneId: 0 };
+  const raw = fs.readFileSync(lblPath, 'utf8').trim();
+  if (!raw) return { panels: [], zone: 'Front', zoneId: 0 };
+
+  const panelSet = new Set();
+  let frontVotes = 0;
+  let rearVotes = 0;
+  let sideVotes = 0;
+
+  for (const line of raw.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 5) continue;
+    const cls = parseInt(parts[0], 10);
+    const code = YOLO_TO_PANEL[cls];
+    if (code) {
+      panelSet.add(code);
+      if (code.startsWith('FR-')) frontVotes += 2;
+      else if (code.startsWith('RR-')) rearVotes += 2;
+      else if (code.startsWith('SD-')) sideVotes += 2;
+      else if (code === 'GL-WIND') frontVotes += 1;
+    }
+  }
+
+  let zone = 'Front';
+  let zoneId = 0;
+  if (rearVotes > frontVotes && rearVotes >= sideVotes) {
+    zone = 'Rear';
+    zoneId = 1;
+  } else if (sideVotes > frontVotes && sideVotes > rearVotes) {
+    zone = 'Side';
+    zoneId = 2;
+  }
+  return { panels: Array.from(panelSet), zone, zoneId };
+}
+
+/**
+ * Infers the primary impact zone purely from Candle CLIP's zero-hint predictions
+ * (never touches ground-truth labels).
+ */
+function inferZoneFromClip(clipResult) {
+  const scores = { Front: 0, Rear: 0, Side: 0 };
+  for (const hit of clipResult?.detectedPanels || []) {
+    if (hit.zone === 'Front' || hit.zone === 'Rear' || hit.zone === 'Side') {
+      scores[hit.zone] += hit.confidencePct;
+    } else if (hit.zone === 'Glass') {
+      scores.Front += Math.round(hit.confidencePct * 0.6);
+    }
+  }
+  if (scores.Rear > scores.Front && scores.Rear >= scores.Side) return { zone: 'Rear', zoneId: 1 };
+  if (scores.Side > scores.Front && scores.Side > scores.Rear) return { zone: 'Side', zoneId: 2 };
+  return { zone: 'Front', zoneId: 0 };
+}
+
+async function runCandleClipBatch(tasks) {
+  if (!fs.existsSync(VISION_CLI_PATH)) {
+    throw new Error(`AutoQuoteVision.exe not found at ${VISION_CLI_PATH}`);
+  }
+  console.log(`[CLIP] Running Candle CLIP ViT-B/32 5-Crop batch on ${tasks.length} real photos...`);
+  const child = spawn(VISION_CLI_PATH, ['--batch'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const rl = readline.createInterface({ input: child.stdout });
+  const results = new Map();
+
+  rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    try {
+      const msg = JSON.parse(trimmed);
+      results.set(msg.id, msg.result);
+    } catch {
+      // Ignore non-JSON lines
+    }
+  });
+
+  for (const t of tasks) {
+    child.stdin.write(`${JSON.stringify({ id: t.id, file: t.file, zone: '' })}\n`);
+  }
+  child.stdin.end();
+
+  await new Promise((resolve, reject) => {
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`AutoQuoteVision.exe exited with code ${code}`));
+    });
+    child.on('error', reject);
+  });
+
+  return results;
+}
+
+function buildEstimateDocumentHtml(sample) {
+  const { vehicle, fileName, zone, consensus, regions, panels, totals, merkleRoot, integrityHash } = sample;
+  const rowsHtml = (items) =>
+    items
+      .map(
+        (it) => `<tr><td>${it.description}</td><td class="num">${it.hours > 0 ? it.hours.toFixed(1) : '—'}</td><td class="num">${formatAud(it.amountCents)}</td></tr>`
+      )
+      .join('\n');
+
+  const partRowsHtml = totals.parts
+    .map(
+      (p) =>
+        `<tr><td><strong>${p.partNo}</strong></td><td>${p.description}</td><td>${p.supplyType}</td><td>${p.supplier}</td><td class="num">${p.qty}</td><td class="num">${formatAud(p.unitPriceCents * p.qty)}</td></tr>`
+    )
+    .join('\n');
+
+  const imgB64 = fs.readFileSync(sample.imagePath).toString('base64');
+  const bboxSvg = regions
+    .map(
+      (r, idx) =>
+        `<rect x="${r.x0}" y="${r.y0}" width="${Math.max(20, r.x1 - r.x0)}" height="${Math.max(20, r.y1 - r.y0)}" fill="#ef4444" fill-opacity="0.16" stroke="#ef4444" stroke-width="7" rx="8"/>
+         <rect x="${r.x0}" y="${Math.max(4, r.y0 - 30)}" width="340" height="30" fill="rgba(11,17,28,0.88)" rx="4"/>
+         <text x="${r.x0 + 8}" y="${Math.max(24, r.y0 - 9)}" fill="#fff" font-size="20" font-family="monospace" font-weight="700">#${idx + 1} ${r.damageType} · ${Math.round(r.severityBps / 100)}%</text>`
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8"/>
+<title>AutoQuote AU — AI Collision Assessment Estimate #AI-BENCH-002</title>
+<style>
+  body { font-family: Inter, Segoe UI, sans-serif; background: #f3f6fa; color: #0f172a; margin: 0; padding: 24px; }
+  .sheet { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 28px 32px; box-shadow: 0 10px 30px rgba(15,23,42,0.08); }
+  .hdr { display: flex; justify-content: space-between; border-bottom: 3px solid #b91c1c; padding-bottom: 14px; margin-bottom: 18px; }
+  .hdr h1 { margin: 0; font-size: 20px; color: #0f172a; }
+  .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; background: #f8fafc; border: 1px solid #dbe3ee; border-radius: 8px; padding: 12px; font-size: 12px; margin-bottom: 18px; }
+  .photo-wrap { position: relative; max-width: 520px; margin: 0 auto 18px; border-radius: 8px; overflow: hidden; border: 1px solid #cbd5e1; }
+  .photo-wrap img { width: 100%; display: block; }
+  .photo-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 12px; }
+  th { background: #0f172a; color: #fff; text-align: left; padding: 7px 9px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  td { padding: 6px 9px; border-bottom: 1px solid #e2e8f0; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; font-family: Consolas, monospace; }
+  .sec { font-size: 13px; font-weight: 800; color: #b91c1c; text-transform: uppercase; margin: 16px 0 4px; letter-spacing: 0.04em; }
+  .totals { margin-left: auto; max-width: 360px; border: 2px solid #0f172a; border-radius: 8px; padding: 12px 16px; background: #f8fafc; }
+  .totals div { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; }
+  .totals .grand { border-top: 2px solid #b91c1c; margin-top: 6px; padding-top: 8px; font-size: 16px; font-weight: 800; color: #b91c1c; }
+  .proof { margin-top: 18px; padding: 10px 14px; background: #0d1420; color: #e2e8f0; border-radius: 8px; font-family: Consolas, monospace; font-size: 11px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="hdr">
+    <div>
+      <h1>AUTOQUOTE AU — INDEPENDENT COLLISION REPAIR ESTIMATE</h1>
+      <div style="font-size:12px;color:#475569;margin-top:3px;">DigitalWorld AU · Melbourne VIC · ABN 45 652 310 793 (ATO Mod-89 Verified)</div>
+    </div>
+    <div style="text-align:right;font-size:12px;">
+      <div><strong>Estimate No:</strong> #AI-BENCH-002</div>
+      <div><strong>Date:</strong> ${new Date().toLocaleDateString('en-AU')}</div>
+      <div><strong>Blind AI Zone:</strong> ${zone}</div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div><strong>Vehicle:</strong> ${vehicle.year} ${vehicle.make} ${vehicle.model}</div>
+    <div><strong>VIN (ISO-3779):</strong> ${vehicle.vin}</div>
+    <div><strong>Body Class:</strong> ${vehicle.classId.toUpperCase()} (${vehicle.classMult.toFixed(2)}×)</div>
+    <div><strong>Pre-Accident Value:</strong> ${formatAud(vehicle.pabvCents)}</div>
+    <div><strong>Write-Off Ratio (IAG 65%):</strong> ${(totals.writeoffRatioBps / 100).toFixed(1)}% (${totals.writeoffLabel})</div>
+    <div><strong>AI Engines:</strong> Candle CLIP + Zig 0.15 + Rust + Mojo + Gleam BFT</div>
+  </div>
+
+  <div class="photo-wrap">
+    <img src="data:image/jpeg;base64,${imgB64}" alt="${fileName}"/>
+    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none">${bboxSvg}</svg>
+  </div>
+
+  <div class="sec">1. Remove &amp; Replace (R&amp;R) Labour — A$110.00/hr Ex-GST</div>
+  <table><thead><tr><th>Operation</th><th class="num">Hours</th><th class="num">AUD Ex-GST</th></tr></thead><tbody>${rowsHtml(totals.rr)}</tbody></table>
+
+  <div class="sec">2. Panel Repair &amp; Structural Alignment</div>
+  <table><thead><tr><th>Operation</th><th class="num">Hours</th><th class="num">AUD Ex-GST</th></tr></thead><tbody>${rowsHtml(totals.repair)}</tbody></table>
+
+  <div class="sec">3. Refinish &amp; Paint Operations</div>
+  <table><thead><tr><th>Operation</th><th class="num">Hours</th><th class="num">AUD Ex-GST</th></tr></thead><tbody>${rowsHtml(totals.paint)}</tbody></table>
+
+  <div class="sec">4. Direct AU SQLite Master DB Parts (Strict Same-Make OEM Match)</div>
+  <table><thead><tr><th>OEM Part Code</th><th>Description</th><th>Type</th><th>Supplier</th><th class="num">Qty</th><th class="num">AUD Ex-GST</th></tr></thead><tbody>${partRowsHtml}</tbody></table>
+
+  <div class="sec">5. Sublets, OBD Diagnostics &amp; ADAS Calibration</div>
+  <table><thead><tr><th>Item</th><th class="num">Hours</th><th class="num">AUD Ex-GST</th></tr></thead><tbody>${rowsHtml(totals.other)}</tbody></table>
+
+  <div class="totals">
+    <div><span>Total Labour (R&amp;R + Repair + Paint)</span><span class="num">${formatAud(totals.labourCents)}</span></div>
+    <div><span>Total Parts (OEM + Sundries)</span><span class="num">${formatAud(totals.partsCents)}</span></div>
+    <div><span>Sublets, ADAS &amp; Diagnostics</span><span class="num">${formatAud(totals.otherCents)}</span></div>
+    <div><span>Subtotal (Ex-GST)</span><span class="num">${formatAud(totals.exGstCents)}</span></div>
+    <div><span>Australian GST (10%)</span><span class="num">${formatAud(totals.gstCents)}</span></div>
+    <div class="grand"><span>GRAND TOTAL (INC-GST)</span><span class="num">${formatAud(totals.grandTotalCents)}</span></div>
+  </div>
+
+  <div class="proof">
+    <div><strong>FORENSIC CRYPTOGRAPHIC AUDIT TRAIL (GLEAM 1.16 BFT + RUST/WASM FNV-1a):</strong></div>
+    <div>Photo File: ${fileName} | BFT Consensus: ${(consensus.consensus_bps / 100).toFixed(1)}% | Agreement: ${(consensus.agreement_bps / 100).toFixed(1)}% | Quorum: ${consensus.quorum_reached ? 'REACHED' : 'SPLIT'}</div>
+    <div>Gleam Merkle Evidence Root: ${merkleRoot}</div>
+    <div>Rust/Wasm Quote FNV-1a Hash: 0x${integrityHash}</div>
+    <div>Detected Panels (${panels.length}): ${panels.map((p) => `${p.code}(${p.confidencePct}%:${p.action})`).join(', ')}</div>
+  </div>
+</div>
+</body>
+</html>`;
+}
+
+async function main() {
+  const stats = getMasterStats();
+  console.log('===============================================================================');
+  console.log('AUTOQUOTE AU — HONEST BLIND-ZONE POLYGLOT VISION & STRICT OEM BENCHMARK');
+  console.log(`Master SQLite Archive: ${stats.makesCount} makes | ${stats.modelsCount} models | ${stats.partsCount} crash parts`);
+  console.log('===============================================================================\n');
+
+  const crashFiles = fs.readdirSync(CRASH_IMG_DIR).filter((f) => /\.(jpg|jpeg|png)$/i.test(f)).sort();
+  const intactFiles = fs.readdirSync(INTACT_IMG_DIR).filter((f) => /\.(jpg|jpeg|png)$/i.test(f)).sort();
+
+  const clipTasks = [
+    ...crashFiles.map((f, i) => ({ id: `crash-${i}`, file: path.join(CRASH_IMG_DIR, f) })),
+    ...intactFiles.map((f, i) => ({ id: `intact-${i}`, file: path.join(INTACT_IMG_DIR, f) })),
+  ];
+  const clipResults = await runCandleClipBatch(clipTasks);
+
+  const { instance: rustInst } = await WebAssembly.instantiate(fs.readFileSync(RUST_WASM_PATH));
+  const rust = rustInst.exports;
+  const { instance: zigInst } = await WebAssembly.instantiate(fs.readFileSync(ZIG_WASM_PATH));
+  const zig = zigInst.exports;
+  const gleam = await import('../src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.mjs');
+  const { toList } = await import('../src/lib/gleam/prelude.mjs');
+
+  function runSinglePhoto(imagePath, clipRes, vehicle) {
+    const t0 = performance.now();
+    const { w, h, rgba } = decodeImageToRgba(imagePath, 320);
+    const byteLen = w * h * 4;
+
+    // 1. Rust/Wasm Scharr 3x3
+    const rIn = rust.alloc(byteLen);
+    const rOut = rust.alloc(byteLen);
+    let scharrSev = 0;
+    try {
+      new Uint8Array(rust.memory.buffer, rIn, byteLen).set(rgba);
+      const packed = rust.analyze_damage_pixels_scharr(rIn, w, h, rOut);
+      scharrSev = Number(packed & 0xFFFFn);
+    } finally {
+      rust.dealloc(rIn, byteLen);
+      rust.dealloc(rOut, byteLen);
+    }
+
+    // 2. Zig 0.15 Wasm 3D-CV
+    const zIn = zig.get_input_rgba_ptr();
+    new Uint8Array(zig.memory.buffer, zIn, byteLen).set(rgba);
+    const regCount = zig.analyze_damage_frame(w, h, 0);
+    const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 16));
+    const zRegionsFlat = new Uint32Array(
+      new Uint32Array(zig.memory.buffer, zig.get_regions_ptr(), Math.min(8, regCount) * 12)
+    );
+    const regions = [];
+    for (let i = 0; i < Math.min(8, regCount); i++) {
+      const b = i * 12;
+      regions.push({
+        x0: zRegionsFlat[b],
+        y0: zRegionsFlat[b + 1],
+        x1: zRegionsFlat[b + 2],
+        y1: zRegionsFlat[b + 3],
+        damageTypeCode: zRegionsFlat[b + 4],
+        damageType: DAMAGE_TYPES[Math.min(5, zRegionsFlat[b + 4])],
+        severityBps: zRegionsFlat[b + 5],
+      });
+    }
+
+    // 3. Blind Zone Inference solely from Candle CLIP (zero ground-truth leak!)
+    const inferred = inferZoneFromClip(clipRes);
+    const zone = inferred.zone;
+    const zoneId = inferred.zoneId;
+
+    // 4. Rust/Wasm Mojo Bayesian Panel Tensor
+    const bInBytes = Math.max(4, zRegionsFlat.byteLength);
+    const bOutBytes = 15 * 4 * 4;
+    const bIn = rust.alloc(bInBytes);
+    const bOut = rust.alloc(bOutBytes);
+    const panelPosteriors = [];
+    let adasReq = false;
+    let jigReq = false;
+    try {
+      if (zRegionsFlat.length > 0) {
+        new Uint32Array(rust.memory.buffer, bIn, zRegionsFlat.length).set(zRegionsFlat);
+      }
+      const packed = rust.eval_bayesian_panel_tensor(bIn, regCount, zoneId, bOut);
+      adasReq = Number((packed >> 40n) & 0xFFn) === 1;
+      jigReq = Number((packed >> 48n) & 0xFFn) === 1;
+      const view = new Uint32Array(rust.memory.buffer, bOut, 15 * 4);
+      for (let i = 0; i < 15; i++) {
+        panelPosteriors.push({ idx: i, probBps: view[i * 4 + 1], hiddenBps: view[i * 4 + 2] });
+      }
+    } finally {
+      rust.dealloc(bIn, bInBytes);
+      rust.dealloc(bOut, bOutBytes);
+    }
+
+    const clipHitMap = new Map();
+    for (const hit of clipRes?.detectedPanels || []) {
+      clipHitMap.set(hit.code, hit);
+    }
+
+    const neuralClipBps = Number(clipRes?.overallDamageBps ?? 0);
+    const peakBayesBps = panelPosteriors.reduce((m, p) => Math.max(m, p.probBps), 0);
+
+    // 5. Gleam 1.16 BFT Consensus (with Neural CLIP active!)
+    const consensus = gleam.arbitrate_bft_damage_consensus(
+      scharrSev,
+      zSummary[0],
+      peakBayesBps,
+      neuralClipBps,
+      true
+    );
+
+    // Semantic intact suppression: if CLIP strongly sees an intact vehicle (< 32%) and
+    // didn't detect high-confidence panel damage, suppress edge-only false positives
+    const isIntactBySemanticGate = neuralClipBps < 3200 && clipHitMap.size === 0;
+
+    const detectedPanels = [];
+    if (!isIntactBySemanticGate) {
+      for (const spec of PANEL_CATALOG) {
+        const bp = panelPosteriors[spec.idx];
+        const clipHit = clipHitMap.get(spec.code);
+        const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
+        if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) continue;
+
+        const effectiveBps = Math.max(clipBps, Math.round((bp.probBps * 0.5 + clipBps * 0.5)));
+        const arb = gleam.arbitrate_panel_decision(
+          spec.isGlass,
+          spec.isStruct,
+          effectiveBps,
+          zSummary[3],
+          zSummary[6],
+          bp.hiddenBps,
+          4,
+          3
+        );
+        detectedPanels.push({
+          code: spec.code,
+          name: spec.name,
+          kw: spec.kw,
+          confidencePct: Math.min(99, Math.round(Math.max(bp.probBps, clipBps) / 100)),
+          probBps: bp.probBps,
+          clipBps,
+          hiddenBps: bp.hiddenBps,
+          action: arb.action_label,
+          actionCode: arb.action_code,
+          spec,
+        });
+      }
+      detectedPanels.sort((a, b) => b.confidencePct - a.confidencePct);
+    }
+
+    // 6. Strict Same-Make AU SQLite OEM Part-Code Lookup
+    const kwMap = {};
+    for (const p of detectedPanels) kwMap[p.code] = p.kw;
+    const oemMatch = matchDetectedPanelsToAuCatalog({
+      make: vehicle.make,
+      model: vehicle.model,
+      panelCodes: detectedPanels.map((p) => p.code),
+      partKeywords: kwMap,
+    });
+
+    const merkleRoot = gleam.compute_evidence_merkle_root(
+      toList([
+        `PHOTO:${path.basename(imagePath)}:${zone}:${consensus.consensus_bps}`,
+        `CLIP:${neuralClipBps}`,
+        ...detectedPanels.map((p) => `PANEL:${p.code}:${p.action}:${p.confidencePct}`),
+      ])
+    );
+
+    const isDamagedVerdict = !isIntactBySemanticGate && (neuralClipBps >= 3200 || (consensus.severity_tier >= 1 && detectedPanels.length > 0));
+    const elapsedMs = performance.now() - t0;
+
+    return {
+      imagePath,
+      fileName: path.basename(imagePath),
+      vehicle,
+      zone,
+      neuralClipBps,
+      scharrSev,
+      zigSev: zSummary[0],
+      regCount,
+      regions,
+      adasReq,
+      jigReq,
+      consensus,
+      isDamagedVerdict,
+      detectedPanels,
+      oemMatch,
+      merkleRoot,
+      elapsedMs,
+    };
+  }
+
+  // ── RUN ON 40 REAL CRASHED PHOTOS (BLIND ZONE) ──
+  const crashResults = [];
+  let totalGtPanels = 0;
+  let totalPredPanels = 0;
+  let totalTpPanels = 0;
+  let photosWithAtLeastOneHit = 0;
+  let blindZoneHits = 0;
+  let crashedDetected = 0;
+  let quorumCount = 0;
+  let oemQueried = 0;
+  let oemMatched = 0;
+  let oemSameMake = 0;
+  let oemRealCode = 0;
+
+  for (let i = 0; i < crashFiles.length; i++) {
+    const f = crashFiles[i];
+    const stem = f.replace(/\.[^.]+$/, '');
+    const gt = parseGroundTruthYolo(path.join(CRASH_LBL_DIR, `${stem}.txt`));
+    const vehicle = ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length];
+    const clipRes = clipResults.get(`crash-${i}`);
+    const res = runSinglePhoto(path.join(CRASH_IMG_DIR, f), clipRes, vehicle);
+
+    if (res.zone === gt.zone) blindZoneHits++;
+    if (res.isDamagedVerdict) crashedDetected++;
+    if (res.consensus.quorum_reached) quorumCount++;
+
+    const predCodes = new Set(res.detectedPanels.map((p) => p.code));
+    const gtCodes = new Set(gt.panels);
+    let hits = 0;
+    for (const c of predCodes) {
+      if (gtCodes.has(c)) hits++;
+    }
+    totalGtPanels += gtCodes.size;
+    totalPredPanels += predCodes.size;
+    totalTpPanels += hits;
+    if (hits >= 1) photosWithAtLeastOneHit++;
+
+    for (const p of res.detectedPanels) {
+      oemQueried++;
+      const m = res.oemMatch.panelParts[p.code];
+      if (m) {
+        oemMatched++;
+        if (makeMatches(m.make, vehicle.make)) oemSameMake++;
+        if (m.isRealOemCode) oemRealCode++;
+      }
+    }
+
+    crashResults.push({ ...res, gtPanels: gt.panels, gtZone: gt.zone, panelHits: hits });
+  }
+
+  // ── RUN ON 12 REAL INTACT CONTROL PHOTOS (BLIND) ──
+  const intactResults = [];
+  let intactFalsePositives = 0;
+  for (let i = 0; i < intactFiles.length; i++) {
+    const f = intactFiles[i];
+    const vehicle = ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length];
+    const clipRes = clipResults.get(`intact-${i}`);
+    const res = runSinglePhoto(path.join(INTACT_IMG_DIR, f), clipRes, vehicle);
+    if (res.isDamagedVerdict) intactFalsePositives++;
+    intactResults.push(res);
+  }
+
+  // ── GENERATE CLEAN SAMPLE A4 ESTIMATE DOCUMENT ──
+  const bestSample =
+    crashResults
+      .filter((r) => r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2)
+      .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] || crashResults[0];
+
+  const rateCents = 11000n;
+  const rr = [];
+  const repair = [];
+  const paint = [];
+  const other = [];
+  const parts = [];
+
+  for (const p of bestSample.detectedPanels) {
+    const rrH = Math.round(p.spec.rr * bestSample.vehicle.classMult * 10) / 10;
+    const repH = Math.round((p.actionCode === 2 ? Math.max(2.4, p.spec.rep) : p.spec.rep) * bestSample.vehicle.classMult * 10) / 10;
+    const pntH = Math.round(p.spec.pnt * bestSample.vehicle.classMult * 10) / 10;
+
+    if (rrH > 0) rr.push({ description: `${p.name.toUpperCase()} — R&R / STRIP & FIT (${p.action.toUpperCase()})`, hours: rrH, amountCents: Number(rust.calc_labour_line_cents(Math.round(rrH * 100), rateCents)) });
+    if (repH > 0) repair.push({ description: `${p.name.toUpperCase()} — PANEL REPAIR & ALIGN`, hours: repH, amountCents: Number(rust.calc_labour_line_cents(Math.round(repH * 100), rateCents)) });
+    if (pntH > 0) paint.push({ description: `${p.name.toUpperCase()} — REFINISH BASECOAT & 2K CLEAR`, hours: pntH, amountCents: Number(rust.calc_labour_line_cents(Math.round(pntH * 100), rateCents)) });
+
+    const matched = bestSample.oemMatch.panelParts[p.code];
+    if (p.actionCode >= 2) {
+      if (matched) {
+        parts.push({ partNo: matched.partNo, description: matched.description, supplyType: matched.supplyType, supplier: matched.supplier, qty: 1, unitPriceCents: Math.round(matched.priceAudExGst * 100) });
+      } else {
+        parts.push({ partNo: `VERIFY-RRP-${p.code}`, description: `${p.name.toUpperCase()} (VERIFY ${bestSample.vehicle.make.toUpperCase()} DEALER RRP)`, supplyType: 'OEM', supplier: 'AU Dealer RRP', qty: 1, unitPriceCents: p.spec.fallback });
+      }
+    }
+  }
+  paint.push({ description: 'MIX & MATCH COLOUR TINT + SPRAY BOOTH BAKE + DENIB', hours: 0, amountCents: 40000 });
+  other.push({ description: 'PRE & POST OBD-II DIAGNOSTIC SCAN & CLEAR CODES', hours: 0, amountCents: 28000 }, { description: 'ENVIRONMENTAL LEVY, BATTERY ISOLATE & FINAL DETAIL', hours: 0, amountCents: 18500 });
+  if (bestSample.adasReq) other.push({ description: 'ADAS RADAR / SENSOR STATIC & DYNAMIC CALIBRATION', hours: 0, amountCents: 35000 });
+  if (bestSample.jigReq) {
+    repair.push({ description: 'CHASSIS PULLING SYSTEM SETUP & GAP SQUARING', hours: 3.5, amountCents: Number(rust.calc_labour_line_cents(350, rateCents)) });
+    other.push({ description: '4-WHEEL ALIGNMENT & SUSPENSION MEASURE', hours: 0, amountCents: 15000 });
+  }
+  parts.push({ partNo: 'STOCK', description: 'CLIPS, RETAINERS & WORKSHOP SUNDRIES', supplyType: 'Stock', supplier: 'Workshop', qty: 1, unitPriceCents: 3500 });
+
+  const rrCents = BigInt(rr.reduce((a, x) => a + x.amountCents, 0));
+  const repCents = BigInt(repair.reduce((a, x) => a + x.amountCents, 0));
+  const pntCents = BigInt(paint.reduce((a, x) => a + x.amountCents, 0));
+  const othCents = BigInt(other.reduce((a, x) => a + x.amountCents, 0));
+  const prtCents = BigInt(parts.reduce((a, x) => a + Number(rust.calc_part_line_cents(BigInt(x.unitPriceCents), x.qty)), 0));
+  const exGstCents = Number(rust.calc_quote_ex_gst_cents(rrCents, repCents, pntCents, prtCents, 0n, othCents));
+  const gstCents = Number(rust.calc_au_gst_ex_cents(BigInt(exGstCents)));
+  const grandTotalCents = Number(rust.calc_quote_grand_total_cents(rrCents, repCents, pntCents, prtCents, 0n, othCents));
+  const writeoffRatioBps = rust.eval_writeoff_ratio_bps(BigInt(grandTotalCents), BigInt(bestSample.vehicle.pabvCents));
+  const writeoffStatus = rust.eval_insurer_writeoff_status(BigInt(grandTotalCents), BigInt(bestSample.vehicle.pabvCents), 6500);
+  const writeoffLabel = writeoffStatus === 2 ? 'TOTAL LOSS / WRITE-OFF' : writeoffStatus === 1 ? 'BORDERLINE' : 'REPAIRABLE OK';
+
+  const canonicalPayload = `AI-BENCH-002|${bestSample.vehicle.vin}|${grandTotalCents}|${bestSample.merkleRoot}`;
+  const enc = new TextEncoder().encode(canonicalPayload);
+  const hPtr = rust.alloc(enc.length);
+  new Uint8Array(rust.memory.buffer, hPtr, enc.length).set(enc);
+  const integrityHash = BigInt.asUintN(64, rust.fnv1a_quote_hash(hPtr, enc.length)).toString(16).padStart(16, '0').toUpperCase();
+  rust.dealloc(hPtr, enc.length);
+
+  const sampleHtmlPath = path.join(CORPUS_DIR, 'SAMPLE_GENERATED_ESTIMATE.html');
+  fs.writeFileSync(
+    sampleHtmlPath,
+    buildEstimateDocumentHtml({
+      ...bestSample,
+      panels: bestSample.detectedPanels,
+      totals: { rr, repair, paint, other, parts, labourCents: Number(rrCents + repCents + pntCents), partsCents: Number(prtCents), otherCents: Number(othCents), exGstCents, gstCents, grandTotalCents, writeoffRatioBps, writeoffLabel },
+      integrityHash,
+    }),
+    'utf8'
+  );
+
+  const avgCrashClip = crashResults.reduce((a, r) => a + r.neuralClipBps, 0) / Math.max(1, crashResults.length);
+  const avgIntactClip = intactResults.reduce((a, r) => a + r.neuralClipBps, 0) / Math.max(1, intactResults.length);
+  const precision = totalPredPanels > 0 ? (totalTpPanels / totalPredPanels) * 100 : 0;
+  const recall = totalGtPanels > 0 ? (totalTpPanels / totalGtPanels) * 100 : 0;
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+
+  const summary = {
+    crashedCount: crashResults.length,
+    intactCount: intactResults.length,
+    crashedDetectedPct: Number(((crashedDetected / crashResults.length) * 100).toFixed(1)),
+    intactFalsePositivePct: Number(((intactFalsePositives / intactResults.length) * 100).toFixed(1)),
+    blindZoneAccuracyPct: Number(((blindZoneHits / crashResults.length) * 100).toFixed(1)),
+    photoWithAtLeastOnePanelHitPct: Number(((photosWithAtLeastOneHit / crashResults.length) * 100).toFixed(1)),
+    panelPrecisionPct: Number(precision.toFixed(1)),
+    panelRecallPct: Number(recall.toFixed(1)),
+    panelF1Pct: Number(f1.toFixed(1)),
+    avgCrashClipPct: Number((avgCrashClip / 100).toFixed(1)),
+    avgIntactClipPct: Number((avgIntactClip / 100).toFixed(1)),
+    bftQuorumRatePct: Number(((quorumCount / crashResults.length) * 100).toFixed(1)),
+    oemMatchedPct: Number(((oemMatched / Math.max(1, oemQueried)) * 100).toFixed(1)),
+    oemSameMakePct: Number(((oemSameMake / Math.max(1, oemMatched)) * 100).toFixed(1)),
+    oemRealCodePct: Number(((oemRealCode / Math.max(1, oemMatched)) * 100).toFixed(1)),
+    oemQueried,
+    oemMatched,
+    oemSameMake,
+    oemRealCode,
+    intactBreakdown: intactResults.map((r) => ({ file: r.fileName, clipPct: Number((r.neuralClipBps / 100).toFixed(1)), verdict: r.isDamagedVerdict ? 'FALSE_POS' : 'CLEAN', panels: r.detectedPanels.map((p) => p.code) })),
+    sampleEstimate: {
+      htmlPath: sampleHtmlPath,
+      vehicle: `${bestSample.vehicle.year} ${bestSample.vehicle.make} ${bestSample.vehicle.model}`,
+      blindZone: bestSample.zone,
+      gtZone: bestSample.gtZone,
+      fileName: bestSample.fileName,
+      gtPanels: bestSample.gtPanels,
+      detectedPanels: bestSample.detectedPanels.map((p) => ({
+        code: p.code,
+        action: p.action,
+        confidencePct: p.confidencePct,
+        matchedPartNo: bestSample.oemMatch.panelParts[p.code]?.partNo || null,
+        isRealOemCode: bestSample.oemMatch.panelParts[p.code]?.isRealOemCode || false,
+        matchedMake: bestSample.oemMatch.panelParts[p.code]?.make || null,
+        matchedPriceAud: bestSample.oemMatch.panelParts[p.code]?.priceAudExGst || null,
+      })),
+      exGstAud: formatAud(exGstCents),
+      gstAud: formatAud(gstCents),
+      grandTotalAud: formatAud(grandTotalCents),
+      writeoffRatioPct: Number((writeoffRatioBps / 100).toFixed(1)),
+      writeoffLabel,
+      merkleRoot: bestSample.merkleRoot,
+      integrityHash,
+    },
+  };
+
+  fs.writeFileSync(path.join(CORPUS_DIR, 'BENCHMARK_REPORT.json'), JSON.stringify(summary, null, 2));
+
+  console.log('\n=== HONEST BLIND-ZONE BENCHMARK RESULTS (CLIP ViT-B/32 + ZIG + RUST + MOJO + GLEAM) ===');
+  console.log(`  • Crash Damage Recall (Crashed Cars Flagged):    ${summary.crashedDetectedPct}% (${crashedDetected}/${crashResults.length})`);
+  console.log(`  • Intact Controls False Positive Rate:           ${summary.intactFalsePositivePct}% (${intactFalsePositives}/${intactResults.length})`);
+  console.log(`  • Mean Candle CLIP Score (Crashed vs Intact):    ${summary.avgCrashClipPct}% vs ${summary.avgIntactClipPct}%`);
+  console.log(`  • Blind Impact Zone Accuracy (Zero Hint):        ${summary.blindZoneAccuracyPct}% (${blindZoneHits}/${crashResults.length})`);
+  console.log(`  • Photos with >=1 Exact Ground-Truth Panel Hit:  ${summary.photoWithAtLeastOnePanelHitPct}% (${photosWithAtLeastOneHit}/${crashResults.length})`);
+  console.log(`  • Blind Panel Precision / Recall / F1:           ${summary.panelPrecisionPct}% / ${summary.panelRecallPct}% / ${summary.panelF1Pct}%`);
+  console.log(`  • Gleam 1.16 BFT 66.7% Quorum Rate:              ${summary.bftQuorumRatePct}%`);
+  console.log(`  • AU SQLite Catalog Match Rate (Strict Make):    ${summary.oemMatchedPct}% (${oemMatched}/${oemQueried}) | Same-Make Purity: ${summary.oemSameMakePct}%`);
+  console.log(`  • Real OEM MPN Code Rate (Not Synthetic Tag):    ${summary.oemRealCodePct}% (${oemRealCode}/${oemMatched})`);
+  console.log('\n=== SAMPLE GENERATED A4 ESTIMATE DOCUMENT ===');
+  console.log(`  • Vehicle:     ${summary.sampleEstimate.vehicle} (Blind Zone: ${summary.sampleEstimate.blindZone} | GT: ${summary.sampleEstimate.gtZone})`);
+  console.log(`  • GT Panels:   ${summary.sampleEstimate.gtPanels.join(', ')}`);
+  console.log(`  • AI Panels:   ${summary.sampleEstimate.detectedPanels.map((p) => `${p.code}[${p.matchedPartNo || 'VERIFY-RRP'}]`).join(', ')}`);
+  console.log(`  • Estimate:    Ex-GST ${summary.sampleEstimate.exGstAud} + GST ${summary.sampleEstimate.gstAud} = ${summary.sampleEstimate.grandTotalAud}`);
+  console.log(`  • HTML Sheet:  ${sampleHtmlPath}`);
+}
+
+main().catch((err) => {
+  console.error('[Benchmark Error]', err);
+  process.exit(1);
+});

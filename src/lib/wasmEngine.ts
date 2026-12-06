@@ -38,6 +38,23 @@ export interface SmashWasmEngine {
     severityTier: 0 | 1 | 2;
     heatmapRgba: Uint8ClampedArray;
   };
+  evalBayesianPanelTensor: (
+    regionsFlat: Uint32Array,
+    regionCount: number,
+    zoneId: number
+  ) => {
+    panels: Array<{
+      panelIdx: number;
+      probBps: number;
+      hiddenRiskBps: number;
+      actionCode: number;
+    }>;
+    shannonEntropyBits: number;
+    activePanelCount: number;
+    maxHiddenRiskBps: number;
+    adasCalibrationRequired: boolean;
+    structuralJigRequired: boolean;
+  };
   fnv1aQuoteHashHex: (payload: string) => string;
   isWasmActive: boolean;
 }
@@ -223,6 +240,159 @@ function fbAnalyzeDamagePixelsScharr(
   return { severityScore, creasePct: Number((creaseBps / 100).toFixed(1)), severityTier, heatmapRgba };
 }
 
+function fbSpatialOverlap(cx: number, cy: number, tx: number, ty: number, rx: number, ry: number): number {
+  const dx = (cx - tx) / rx;
+  const dy = (cy - ty) / ry;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= 2.25) return 0;
+  return Math.max(0, Math.min(1, 1 - d2 / 2.25));
+}
+
+function fbEvalBayesianPanelTensor(
+  regionsFlat: Uint32Array,
+  regionCount: number,
+  zoneId: number
+) {
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const probs = new Float64Array(15);
+  const hidden = new Float64Array(15);
+  const maxCav = new Float64Array(15);
+  const maxGlass = new Float64Array(15);
+  let maxRegCav = 0;
+  let hasStruct = false;
+  const count = Math.min(8, Math.max(0, Math.trunc(regionCount)));
+
+  const addP = (idx: number, delta: number, cavity: number, glass: number) => {
+    if (delta > 0.01) {
+      probs[idx] = clamp01(probs[idx] + delta);
+      if (cavity > maxCav[idx]) maxCav[idx] = cavity;
+      if (glass > maxGlass[idx]) maxGlass[idx] = glass;
+    }
+  };
+
+  for (let i = 0; i < count; i++) {
+    const b = i * 12;
+    if (b + 11 >= regionsFlat.length) break;
+    const cx = (regionsFlat[b] + regionsFlat[b + 2]) / 2000;
+    const cy = (regionsFlat[b + 1] + regionsFlat[b + 3]) / 2000;
+    const dmgType = regionsFlat[b + 4];
+    const severity = regionsFlat[b + 5] / 10000;
+    const cavity = regionsFlat[b + 7] / 10000;
+    const paint = regionsFlat[b + 8] / 10000;
+    const glass = regionsFlat[b + 9] / 10000;
+    const crease = regionsFlat[b + 10] / 10000;
+
+    if (cavity > maxRegCav) maxRegCav = cavity;
+    if (dmgType === 5 || (cavity >= 0.52 && crease >= 0.55)) hasStruct = true;
+    const base = clamp01(severity * 0.65 + crease * 0.2 + cavity * 0.15);
+    if (base < 0.18) continue;
+
+    if (zoneId === 0) {
+      const wb = fbSpatialOverlap(cx, cy, 0.5, 0.72, 0.44, 0.26);
+      const wn = fbSpatialOverlap(cx, cy, 0.5, 0.34, 0.36, 0.22);
+      const wg = fbSpatialOverlap(cx, cy, 0.5, 0.56, 0.24, 0.18);
+      const wh = Math.max(fbSpatialOverlap(cx, cy, 0.22, 0.5, 0.19, 0.18), fbSpatialOverlap(cx, cy, 0.78, 0.5, 0.19, 0.18));
+      const wf = Math.max(fbSpatialOverlap(cx, cy, 0.14, 0.48, 0.18, 0.28), fbSpatialOverlap(cx, cy, 0.86, 0.48, 0.18, 0.28));
+      const ww = fbSpatialOverlap(cx, cy, 0.5, 0.14, 0.4, 0.18);
+      addP(0, base * wb * (0.85 + 0.3 * paint), cavity, glass);
+      addP(1, base * wn * (0.82 + 0.35 * crease), cavity, glass);
+      addP(2, base * wf * (0.8 + 0.3 * crease), cavity, glass);
+      addP(3, base * wh * (0.65 + 0.7 * glass), cavity, glass);
+      addP(4, base * wg * (0.75 + 0.4 * cavity), cavity, glass);
+      addP(14, base * ww * (0.45 + 0.85 * glass), cavity, glass);
+      if (cavity > 0.38 && Math.max(wb, wg) > 0.35) addP(5, base * cavity * 0.92, cavity, glass);
+    } else if (zoneId === 1) {
+      const wrb = fbSpatialOverlap(cx, cy, 0.5, 0.74, 0.44, 0.25);
+      const wtg = fbSpatialOverlap(cx, cy, 0.5, 0.44, 0.34, 0.24);
+      const wtl = Math.max(fbSpatialOverlap(cx, cy, 0.22, 0.48, 0.18, 0.18), fbSpatialOverlap(cx, cy, 0.78, 0.48, 0.18, 0.18));
+      const wq = Math.max(fbSpatialOverlap(cx, cy, 0.13, 0.52, 0.18, 0.32), fbSpatialOverlap(cx, cy, 0.87, 0.52, 0.18, 0.32));
+      addP(6, base * wrb * (0.88 + 0.25 * paint), cavity, glass);
+      addP(7, base * wtg * (0.84 + 0.32 * cavity), cavity, glass);
+      addP(8, base * wq * (0.82 + 0.3 * crease), cavity, glass);
+      addP(9, base * wtl * (0.65 + 0.72 * glass), cavity, glass);
+    } else if (zoneId === 2 || zoneId === 3) {
+      const flip = zoneId === 3;
+      const sx = (tx: number) => (flip ? 1 - tx : tx);
+      addP(2, base * fbSpatialOverlap(cx, cy, sx(0.16), 0.56, 0.2, 0.28) * 0.85, cavity, glass);
+      addP(10, base * fbSpatialOverlap(cx, cy, sx(0.4), 0.55, 0.22, 0.28) * (0.88 + 0.25 * crease), cavity, glass);
+      addP(11, base * fbSpatialOverlap(cx, cy, sx(0.62), 0.55, 0.22, 0.28) * (0.88 + 0.25 * crease), cavity, glass);
+      addP(8, base * fbSpatialOverlap(cx, cy, sx(0.85), 0.54, 0.2, 0.3) * (0.86 + 0.28 * crease), cavity, glass);
+      addP(12, base * fbSpatialOverlap(cx, cy, sx(0.33), 0.34, 0.16, 0.16) * (0.72 + 0.5 * glass), cavity, glass);
+      addP(13, base * fbSpatialOverlap(cx, cy, 0.5, 0.82, 0.46, 0.16) * (0.85 + 0.3 * cavity), cavity, glass);
+    } else if (zoneId === 4) {
+      addP(14, base * (0.72 + 0.65 * glass), cavity, glass);
+      addP(1, base * fbSpatialOverlap(cx, cy, 0.5, 0.78, 0.4, 0.25) * 0.55, cavity, glass);
+    } else {
+      addP(5, base * 0.78, cavity, glass);
+      addP(13, base * 0.68, cavity, glass);
+    }
+  }
+
+  if (probs[0] > 0.52) {
+    hidden[4] = clamp01(hidden[4] + probs[0] * 0.48);
+    hidden[5] = clamp01(hidden[5] + probs[0] * 0.62);
+    hidden[3] = clamp01(hidden[3] + probs[0] * 0.34);
+  }
+  if (probs[1] > 0.5) {
+    hidden[2] = clamp01(hidden[2] + probs[1] * 0.38);
+    hidden[5] = clamp01(hidden[5] + probs[1] * 0.54);
+  }
+  const rearPeak = Math.max(probs[6], probs[7]);
+  if (rearPeak > 0.52) {
+    hidden[7] = clamp01(hidden[7] + rearPeak * 0.56);
+    hidden[8] = clamp01(hidden[8] + rearPeak * 0.42);
+    hidden[9] = clamp01(hidden[9] + rearPeak * 0.36);
+  }
+  const sidePeak = Math.max(probs[10], probs[11]);
+  if (sidePeak > 0.5) {
+    hidden[13] = clamp01(hidden[13] + sidePeak * 0.44);
+    hidden[8] = clamp01(hidden[8] + sidePeak * 0.36);
+  }
+
+  let probSum = 0;
+  for (let i = 0; i < 15; i++) probSum += probs[i];
+  let entropy = 0;
+  if (probSum > 1e-6) {
+    for (let i = 0; i < 15; i++) {
+      if (probs[i] > 1e-6) {
+        const n = probs[i] / probSum;
+        entropy -= n * Math.log2(n);
+      }
+    }
+  }
+
+  const panels = [];
+  let activePanelCount = 0;
+  let maxHiddenRiskBps = 0;
+  for (let idx = 0; idx < 15; idx++) {
+    const probBps = Math.round(clamp01(probs[idx]) * 10000);
+    const hiddenRiskBps = Math.round(clamp01(hidden[idx]) * 10000);
+    if (hiddenRiskBps > maxHiddenRiskBps) maxHiddenRiskBps = hiddenRiskBps;
+    const isGlass = idx === 3 || idx === 9 || idx === 12 || idx === 14;
+    let actionCode = 0;
+    if (probBps < 2800) {
+      actionCode = hiddenRiskBps >= 4200 ? 1 : 0;
+    } else {
+      activePanelCount++;
+      if (isGlass && (probBps >= 5200 || maxGlass[idx] >= 0.45)) actionCode = 3;
+      else if (idx === 5 && probBps >= 5000) actionCode = 4;
+      else if (probBps >= 7600 || maxCav[idx] >= 0.62) actionCode = idx === 8 && maxCav[idx] >= 0.68 ? 4 : 3;
+      else if (probBps >= 4600) actionCode = 2;
+      else actionCode = 1;
+    }
+    panels.push({ panelIdx: idx, probBps, hiddenRiskBps, actionCode });
+  }
+
+  return {
+    panels,
+    shannonEntropyBits: Number(entropy.toFixed(3)),
+    activePanelCount,
+    maxHiddenRiskBps,
+    adasCalibrationRequired: probs[0] >= 0.45 || probs[4] >= 0.45 || probs[6] >= 0.45 || probs[12] >= 0.45 || probs[14] >= 0.5,
+    structuralJigRequired: hasStruct || probs[5] >= 0.5 || maxRegCav >= 0.62 || (probs[6] >= 0.78 && probs[7] >= 0.65),
+  };
+}
+
 function fbFnv1aQuoteHashHex(payload: string): string {
   const bytes = new TextEncoder().encode(payload);
   let hash = 0xcbf29ce484222325n;
@@ -250,6 +420,7 @@ export const fallbackEngine: SmashWasmEngine = {
   validateAbnAto: fbValidateAbnAto,
   validateVinIso3779: fbValidateVinIso3779,
   analyzeDamagePixelsScharr: fbAnalyzeDamagePixelsScharr,
+  evalBayesianPanelTensor: fbEvalBayesianPanelTensor,
   fnv1aQuoteHashHex: fbFnv1aQuoteHashHex,
   isWasmActive: false,
 };
@@ -405,6 +576,49 @@ export function loadSmashWasm(): Promise<SmashWasmEngine> {
           } finally {
             deallocFn(inPtr, byteLen);
             deallocFn(outPtr, byteLen);
+          }
+        },
+        evalBayesianPanelTensor: (regionsFlat, regionCount, zoneId) => {
+          if (typeof ex.eval_bayesian_panel_tensor !== 'function') {
+            return fbEvalBayesianPanelTensor(regionsFlat, regionCount, zoneId);
+          }
+          const safeCount = Math.min(8, Math.max(0, Math.trunc(regionCount)));
+          const inBytes = Math.max(4, safeCount * 12 * 4);
+          const outBytes = 15 * 4 * 4;
+          const inPtr = allocFn(inBytes);
+          const outPtr = allocFn(outBytes);
+          try {
+            if (safeCount > 0) {
+              const sliceLen = Math.min(safeCount * 12, regionsFlat.length);
+              new Uint32Array(memory.buffer, inPtr, sliceLen).set(regionsFlat.subarray(0, sliceLen));
+            }
+            const packed = (ex.eval_bayesian_panel_tensor as Function)(
+              inPtr,
+              safeCount,
+              Math.max(0, Math.trunc(zoneId)),
+              outPtr
+            ) as bigint;
+            const outView = new Uint32Array(memory.buffer, outPtr, 15 * 4);
+            const panels = [];
+            for (let i = 0; i < 15; i++) {
+              panels.push({
+                panelIdx: outView[i * 4],
+                probBps: outView[i * 4 + 1],
+                hiddenRiskBps: outView[i * 4 + 2],
+                actionCode: outView[i * 4 + 3],
+              });
+            }
+            return {
+              panels,
+              shannonEntropyBits: Number((Number(packed & 0xFFFFn) / 1000).toFixed(3)),
+              activePanelCount: Number((packed >> 16n) & 0xFFn),
+              maxHiddenRiskBps: Number((packed >> 24n) & 0xFFFFn),
+              adasCalibrationRequired: Number((packed >> 40n) & 0xFFn) === 1,
+              structuralJigRequired: Number((packed >> 48n) & 0xFFn) === 1,
+            };
+          } finally {
+            deallocFn(inPtr, inBytes);
+            deallocFn(outPtr, outBytes);
           }
         },
         fnv1aQuoteHashHex: (payload) => {
