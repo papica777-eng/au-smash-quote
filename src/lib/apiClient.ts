@@ -23,10 +23,18 @@ export interface DesktopCandlePanelHit {
 export interface DesktopCandleVisionResult {
   ok: boolean;
   engine: string;
+  segmentationEngine?: string;
   overallDamageBps?: number;
   dominantDamageType?: string;
   vehicleClassGuess?: 'sedan' | 'suv' | 'ute' | 'prestige';
   detectedPanels: DesktopCandlePanelHit[];
+  vehicleMaskWidth?: number;
+  vehicleMaskHeight?: number;
+  vehicleMaskB64?: string | null;
+  vehicleBbox?: [number, number, number, number] | null;
+  vehicleClass?: string | null;
+  vehicleCoverageBps?: number;
+  segmentationError?: string | null;
   error?: string | null;
 }
 

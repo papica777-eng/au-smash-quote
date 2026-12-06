@@ -412,17 +412,54 @@ async function main() {
   const gleam = await import('../src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.mjs');
   const { toList } = await import('../src/lib/gleam/prelude.mjs');
 
+  function decodeResampledFgMask(maskB64, srcW, srcH, dstW, dstH) {
+    if (!maskB64 || !srcW || !srcH || srcW < 8 || srcH < 8) return null;
+    const raw = Buffer.from(maskB64, 'base64');
+    if (raw.length < srcW * srcH) return null;
+    const out = new Uint8Array(dstW * dstH);
+    for (let y = 0; y < dstH; y++) {
+      const sy = Math.min(srcH - 1, Math.floor((y * srcH) / dstH));
+      for (let x = 0; x < dstW; x++) {
+        const sx = Math.min(srcW - 1, Math.floor((x * srcW) / dstW));
+        out[y * dstW + x] = raw[sy * srcW + sx] !== 0 ? 1 : 0;
+      }
+    }
+    return out;
+  }
+
   function runSinglePhoto(imagePath, clipRes, vehicle) {
     const t0 = performance.now();
     const { w, h, rawW, rawH, rgba } = decodeImageToRgba(imagePath, 320);
     const byteLen = w * h * 4;
+    const fgMask = decodeResampledFgMask(
+      clipRes?.vehicleMaskB64,
+      clipRes?.vehicleMaskWidth,
+      clipRes?.vehicleMaskHeight,
+      w,
+      h
+    );
 
-    // 1. Rust/Wasm Scharr 3x3
+    // 1. Rust/Wasm Scharr 3x3 (foreground vehicle only when YOLOv8n-seg mask active)
+    let scharrRgba = rgba;
+    if (fgMask) {
+      scharrRgba = new Uint8Array(byteLen);
+      for (let i = 0; i < w * h; i++) {
+        const b = i * 4;
+        if (fgMask[i] !== 0) {
+          scharrRgba[b] = rgba[b];
+          scharrRgba[b + 1] = rgba[b + 1];
+          scharrRgba[b + 2] = rgba[b + 2];
+          scharrRgba[b + 3] = 255;
+        } else {
+          scharrRgba[b + 3] = 255;
+        }
+      }
+    }
     const rIn = rust.alloc(byteLen);
     const rOut = rust.alloc(byteLen);
     let scharrSev = 0;
     try {
-      new Uint8Array(rust.memory.buffer, rIn, byteLen).set(rgba);
+      new Uint8Array(rust.memory.buffer, rIn, byteLen).set(scharrRgba);
       const packed = rust.analyze_damage_pixels_scharr(rIn, w, h, rOut);
       scharrSev = Number(packed & 0xFFFFn);
     } finally {
@@ -430,9 +467,15 @@ async function main() {
       rust.dealloc(rOut, byteLen);
     }
 
-    // 2. Zig 0.15 Wasm 3D-CV
+    // 2. Zig 0.15 Wasm 3D-CV (hard-zeroed outside YOLOv8n-seg foreground vehicle mask)
     const zIn = zig.get_input_rgba_ptr();
     new Uint8Array(zig.memory.buffer, zIn, byteLen).set(rgba);
+    if (fgMask && typeof zig.get_fg_mask_ptr === 'function' && typeof zig.set_fg_mask_active === 'function') {
+      new Uint8Array(zig.memory.buffer, zig.get_fg_mask_ptr(), w * h).set(fgMask);
+      zig.set_fg_mask_active(1);
+    } else if (typeof zig.set_fg_mask_active === 'function') {
+      zig.set_fg_mask_active(0);
+    }
     const regCount = zig.analyze_damage_frame(w, h, 0);
     const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 20));
     const zRegionsFlat = new Uint32Array(

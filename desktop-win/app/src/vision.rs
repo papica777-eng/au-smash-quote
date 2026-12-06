@@ -14,6 +14,9 @@ const CLIP_WEIGHTS_URL: &str =
     "https://huggingface.co/openai/clip-vit-base-patch32/resolve/refs%2Fpr%2F66/model.safetensors";
 const CLIP_TOKENIZER_URL: &str =
     "https://huggingface.co/openai/clip-vit-base-patch32/resolve/main/tokenizer.json";
+const YOLO_SEG_ONNX_URL: &str =
+    "https://huggingface.co/unileon-robotics/YOLO8-ONNX/resolve/main/yolov8n-seg.onnx";
+const YOLO_INPUT_SIZE: u32 = 640;
 const IMAGE_SIZE: u32 = 224;
 const CLIP_MEAN: [f32; 3] = [0.48145466, 0.4578275, 0.40821073];
 const CLIP_STD: [f32; 3] = [0.26862954, 0.26130258, 0.27577711];
@@ -202,12 +205,37 @@ pub struct DetectedPanel {
 pub struct VisionAnalysisResult {
     pub ok: bool,
     pub engine: String,
+    pub segmentation_engine: String,
     pub overall_damage_bps: u32,
     pub dominant_damage_type: String,
     pub vehicle_class_guess: String,
     pub detected_panels: Vec<DetectedPanel>,
+    pub vehicle_mask_width: u32,
+    pub vehicle_mask_height: u32,
+    pub vehicle_mask_b64: Option<String>,
+    pub vehicle_bbox: Option<[u32; 4]>,
+    pub vehicle_class: Option<String>,
+    pub vehicle_coverage_bps: u32,
+    pub segmentation_error: Option<String>,
     pub error: Option<String>,
 }
+
+struct LoadedYoloSeg {
+    model: std::sync::Arc<tract_onnx::prelude::TypedRunnableModel>,
+    input_h: u32,
+    input_w: u32,
+}
+
+struct VehicleSegOutput {
+    width: u32,
+    height: u32,
+    mask_b64: String,
+    bbox: [u32; 4],
+    class_name: String,
+    coverage_bps: u32,
+}
+
+static SEG_ENGINE: OnceLock<Mutex<Result<LoadedYoloSeg, String>>> = OnceLock::new();
 
 struct LoadedClip {
     model: ClipModel,
@@ -400,14 +428,319 @@ fn decode_data_url_image(data_url: &str) -> Result<image::DynamicImage, String> 
     image::load_from_memory(&bytes).map_err(|e| format!("image decode failed: {e}"))
 }
 
+fn load_yolo_seg_engine() -> Result<LoadedYoloSeg, String> {
+    use tract_onnx::prelude::*;
+    use tract_onnx::tract_hir::infer::Factoid;
+    let model_dir = security::app_data_dir()
+        .join("models")
+        .join("yolov8n-seg");
+    std::fs::create_dir_all(&model_dir)
+        .map_err(|e| format!("create yolov8n-seg dir failed: {e}"))?;
+
+    let onnx_path = model_dir.join("yolov8n-seg.onnx");
+    ensure_file_downloaded(YOLO_SEG_ONNX_URL, &onnx_path, 10_000_000)?;
+
+    let raw_model = tract_onnx::onnx()
+        .model_for_path(&onnx_path)
+        .map_err(|e| format!("tract_onnx model_for_path failed: {e}"))?;
+
+    let mut input_h = YOLO_INPUT_SIZE;
+    let mut input_w = YOLO_INPUT_SIZE;
+    if let Ok(fact) = raw_model.input_fact(0) {
+        if fact.shape.rank().concretize() == Some(4) {
+            if let Some(h) = fact.shape.dims().nth(2).and_then(|d| d.concretize()).and_then(|d| d.to_i64().ok()) {
+                if h > 0 { input_h = h as u32; }
+            }
+            if let Some(w) = fact.shape.dims().nth(3).and_then(|d| d.concretize()).and_then(|d| d.to_i64().ok()) {
+                if w > 0 { input_w = w as u32; }
+            }
+        }
+    }
+
+    let model = raw_model
+        .with_input_fact(0, InferenceFact::dt_shape(f32::datum_type(), tvec!(1usize, 3, input_h as usize, input_w as usize)))
+        .map_err(|e| format!("tract_onnx with_input_fact failed: {e}"))?
+        .into_optimized()
+        .map_err(|e| format!("tract_onnx into_optimized failed: {e}"))?
+        .into_runnable()
+        .map_err(|e| format!("tract_onnx into_runnable failed: {e}"))?;
+
+    Ok(LoadedYoloSeg {
+        model,
+        input_h,
+        input_w,
+    })
+}
+
+fn box_iou(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let ix0 = a[0].max(b[0]);
+    let iy0 = a[1].max(b[1]);
+    let ix1 = a[2].min(b[2]);
+    let iy1 = a[3].min(b[3]);
+    let iw = (ix1 - ix0).max(0.0);
+    let ih = (iy1 - iy0).max(0.0);
+    let inter = iw * ih;
+    let area_a = (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0);
+    let area_b = (b[2] - b[0]).max(0.0) * (b[3] - b[1]).max(0.0);
+    let union = area_a + area_b - inter;
+    if union <= 1e-6 { 0.0 } else { inter / union }
+}
+
+/// Runs YOLOv8n-seg COCO instance segmentation (`car`/`truck`/`bus`) and returns a pixel-exact
+/// binary foreground vehicle mask (`1` = primary foreground vehicle, `0` = background/other cars).
+fn segment_foreground_vehicle(img: &image::DynamicImage) -> Result<VehicleSegOutput, String> {
+    let lock = SEG_ENGINE.get_or_init(|| Mutex::new(load_yolo_seg_engine()));
+    let guard = lock
+        .lock()
+        .map_err(|_| "YOLOv8n-seg lock poisoned".to_string())?;
+    let seg = guard.as_ref().map_err(|e| e.clone())?;
+
+    let orig_w = img.width().max(1);
+    let orig_h = img.height().max(1);
+    let in_w = seg.input_w;
+    let in_h = seg.input_h;
+    let in_w_u = in_w as usize;
+    let in_h_u = in_h as usize;
+    let scale = (in_w as f32 / orig_w as f32).min(in_h as f32 / orig_h as f32);
+    let new_w = ((orig_w as f32 * scale).round().max(1.0) as u32).min(in_w);
+    let new_h = ((orig_h as f32 * scale).round().max(1.0) as u32).min(in_h);
+    let pad_x = (in_w - new_w) / 2;
+    let pad_y = (in_h - new_h) / 2;
+
+    let resized = img.resize_exact(new_w, new_h, FilterType::Triangle).to_rgb8();
+    let raw = resized.as_raw();
+    let hw = in_w_u * in_h_u;
+    let mut chw = vec![114.0f32 / 255.0; 3 * hw];
+    for y in 0..new_h as usize {
+        let dy = y + pad_y as usize;
+        for x in 0..new_w as usize {
+            let dx = x + pad_x as usize;
+            let src_i = (y * new_w as usize + x) * 3;
+            let dst_i = dy * in_w_u + dx;
+            chw[dst_i] = raw[src_i] as f32 / 255.0;
+            chw[hw + dst_i] = raw[src_i + 1] as f32 / 255.0;
+            chw[2 * hw + dst_i] = raw[src_i + 2] as f32 / 255.0;
+        }
+    }
+
+    use tract_onnx::prelude::*;
+    let input_tensor = tract_ndarray::Array4::from_shape_vec((1, 3, in_h_u, in_w_u), chw)
+        .map_err(|e| format!("yolo ndarray failed: {e}"))?
+        .into_tensor();
+
+    let outputs = seg
+        .model
+        .run(tvec!(input_tensor.into()))
+        .map_err(|e| format!("yolov8n-seg tract eval failed: {e}"))?;
+    if outputs.len() < 2 {
+        return Err(format!("expected 2 yolov8n-seg outputs, got {}", outputs.len()));
+    }
+
+    let det_arr = outputs[0]
+        .to_plain_array_view::<f32>()
+        .map_err(|e| format!("det output view failed: {e}"))?;
+    let det_dims = det_arr.shape();
+    if det_dims.len() != 3 {
+        return Err(format!("unexpected det dims: {det_dims:?}"));
+    }
+    let det_rows = det_dims[1];
+    let det_cols = det_dims[2];
+    let det_transposed = det_rows > det_cols;
+    let feat_dim = if det_transposed { det_cols } else { det_rows };
+    let num_anchors = if det_transposed { det_rows } else { det_cols };
+    if feat_dim < 116 {
+        return Err(format!("expected >=116 feature rows, got {feat_dim}"));
+    }
+    let det_val = |feat: usize, anchor: usize| -> f32 {
+        if det_transposed {
+            det_arr[[0, anchor, feat]]
+        } else {
+            det_arr[[0, feat, anchor]]
+        }
+    };
+
+    let proto_arr = outputs[1]
+        .to_plain_array_view::<f32>()
+        .map_err(|e| format!("proto output view failed: {e}"))?;
+    let proto_dims = proto_arr.shape();
+    if proto_dims.len() != 4 || proto_dims[1] != 32 {
+        return Err(format!("unexpected proto dims: {proto_dims:?}"));
+    }
+    let ph = proto_dims[2];
+    let pw = proto_dims[3];
+    let proto_flat: Vec<f32> = proto_arr.iter().copied().collect();
+
+    struct DetCand {
+        box_norm: [f32; 4],
+        conf: f32,
+        class_name: &'static str,
+        coeffs: [f32; 32],
+    }
+
+    // COCO classes: 2 = car, 5 = bus, 7 = truck
+    const VEHICLE_CLASSES: &[(usize, &str)] = &[(2, "car"), (7, "truck"), (5, "bus")];
+    let mut cands: Vec<DetCand> = Vec::new();
+
+    for a in 0..num_anchors {
+        let mut best_conf = 0.0f32;
+        let mut best_cls = "car";
+        for &(cid, cname) in VEHICLE_CLASSES {
+            let s = det_val(4 + cid, a);
+            if s > best_conf {
+                best_conf = s;
+                best_cls = cname;
+            }
+        }
+        if best_conf < 0.25 {
+            continue;
+        }
+        let cx = det_val(0, a);
+        let cy = det_val(1, a);
+        let bw = det_val(2, a);
+        let bh = det_val(3, a);
+        let x0_640 = cx - bw * 0.5;
+        let y0_640 = cy - bh * 0.5;
+        let x1_640 = cx + bw * 0.5;
+        let y1_640 = cy + bh * 0.5;
+
+        let nx0 = ((x0_640 - pad_x as f32) / new_w as f32).clamp(0.0, 1.0);
+        let ny0 = ((y0_640 - pad_y as f32) / new_h as f32).clamp(0.0, 1.0);
+        let nx1 = ((x1_640 - pad_x as f32) / new_w as f32).clamp(0.0, 1.0);
+        let ny1 = ((y1_640 - pad_y as f32) / new_h as f32).clamp(0.0, 1.0);
+        if nx1 <= nx0 + 0.02 || ny1 <= ny0 + 0.02 {
+            continue;
+        }
+
+        let mut coeffs = [0.0f32; 32];
+        for c in 0..32 {
+            coeffs[c] = det_val(84 + c, a);
+        }
+        cands.push(DetCand {
+            box_norm: [nx0, ny0, nx1, ny1],
+            conf: best_conf,
+            class_name: best_cls,
+            coeffs,
+        });
+    }
+
+    if cands.is_empty() {
+        return Err("no COCO vehicle instance detected".to_string());
+    }
+
+    cands.sort_by(|a, b| b.conf.total_cmp(&a.conf));
+    let mut kept: Vec<DetCand> = Vec::new();
+    for cand in cands {
+        if kept.iter().all(|k| box_iou(k.box_norm, cand.box_norm) < 0.45) {
+            kept.push(cand);
+        }
+    }
+
+    // Select ONLY the primary foreground vehicle instance (largest area + closest to image center)
+    let best = kept
+        .into_iter()
+        .max_by(|a, b| {
+            let score = |d: &DetCand| -> f32 {
+                let area = (d.box_norm[2] - d.box_norm[0]) * (d.box_norm[3] - d.box_norm[1]);
+                let icx = (d.box_norm[0] + d.box_norm[2]) * 0.5;
+                let icy = (d.box_norm[1] + d.box_norm[3]) * 0.5;
+                let dist = ((icx - 0.5).powi(2) + (icy - 0.52).powi(2)).sqrt();
+                area * (1.35 - dist).max(0.10) * (0.60 + 0.40 * d.conf)
+            };
+            score(a).total_cmp(&score(b))
+        })
+        .ok_or_else(|| "no foreground vehicle survived NMS".to_string())?;
+
+    // Combine 32 mask prototypes on [ph, pw]
+    let p_plane = ph * pw;
+    let mut proto_logit = vec![0.0f32; p_plane];
+    for c in 0..32 {
+        let w_c = best.coeffs[c];
+        let slice = &proto_flat[c * p_plane..(c + 1) * p_plane];
+        for i in 0..p_plane {
+            proto_logit[i] += w_c * slice[i];
+        }
+    }
+
+    // Render pixel-exact binary mask at Zig target resolution (max dim 320)
+    let mscale = (320.0 / orig_w.max(orig_h) as f32).min(1.0);
+    let mask_w = ((orig_w as f32 * mscale).round() as u32).clamp(32, 320);
+    let mask_h = ((orig_h as f32 * mscale).round() as u32).clamp(32, 320);
+    let mut mask = vec![0u8; (mask_w * mask_h) as usize];
+    let mut fg_count: u32 = 0;
+
+    let sx_proto = pw as f32 / in_w as f32;
+    let sy_proto = ph as f32 / in_h as f32;
+    for y in 0..mask_h {
+        let v = (y as f32 + 0.5) / mask_h as f32;
+        if v < best.box_norm[1] || v > best.box_norm[3] {
+            continue;
+        }
+        let py_f = ((v * new_h as f32 + pad_y as f32) * sy_proto - 0.5).clamp(0.0, (ph - 1) as f32);
+        let py0 = py_f.floor() as usize;
+        let py1 = (py0 + 1).min(ph - 1);
+        let wy = py_f - py0 as f32;
+
+        for x in 0..mask_w {
+            let u = (x as f32 + 0.5) / mask_w as f32;
+            if u < best.box_norm[0] || u > best.box_norm[2] {
+                continue;
+            }
+            let px_f = ((u * new_w as f32 + pad_x as f32) * sx_proto - 0.5).clamp(0.0, (pw - 1) as f32);
+            let px0 = px_f.floor() as usize;
+            let px1 = (px0 + 1).min(pw - 1);
+            let wx = px_f - px0 as f32;
+
+            let v00 = proto_logit[py0 * pw + px0];
+            let v10 = proto_logit[py0 * pw + px1];
+            let v01 = proto_logit[py1 * pw + px0];
+            let v11 = proto_logit[py1 * pw + px1];
+            let top = v00 * (1.0 - wx) + v10 * wx;
+            let bot = v01 * (1.0 - wx) + v11 * wx;
+            let logit = top * (1.0 - wy) + bot * wy;
+            let prob = 1.0 / (1.0 + (-logit).exp());
+            if prob >= 0.45 {
+                mask[(y * mask_w + x) as usize] = 1;
+                fg_count += 1;
+            }
+        }
+    }
+
+    let total_px = (mask_w * mask_h).max(1) as f32;
+    let coverage_bps = ((fg_count as f32 / total_px) * 10_000.0).round() as u32;
+    let mask_b64 = base64::engine::general_purpose::STANDARD.encode(&mask);
+    let bbox = [
+        (best.box_norm[0] * 1000.0).round() as u32,
+        (best.box_norm[1] * 1000.0).round() as u32,
+        (best.box_norm[2] * 1000.0).round() as u32,
+        (best.box_norm[3] * 1000.0).round() as u32,
+    ];
+
+    Ok(VehicleSegOutput {
+        width: mask_w,
+        height: mask_h,
+        mask_b64,
+        bbox,
+        class_name: best.class_name.to_string(),
+        coverage_bps,
+    })
+}
+
 fn empty_error(msg: String) -> VisionAnalysisResult {
     VisionAnalysisResult {
         ok: false,
         engine: "candle-clip-vit-b32-5crop".to_string(),
+        segmentation_engine: "yolov8n-seg-coco".to_string(),
         overall_damage_bps: 0,
         dominant_damage_type: String::new(),
         vehicle_class_guess: "sedan".to_string(),
         detected_panels: Vec::new(),
+        vehicle_mask_width: 0,
+        vehicle_mask_height: 0,
+        vehicle_mask_b64: None,
+        vehicle_bbox: None,
+        vehicle_class: None,
+        vehicle_coverage_bps: 0,
+        segmentation_error: None,
         error: Some(msg),
     }
 }
@@ -597,13 +930,35 @@ pub fn analyze_damage_dynamic_image(
         }
     }
 
+    let (vehicle_mask_width, vehicle_mask_height, vehicle_mask_b64, vehicle_bbox, vehicle_class, vehicle_coverage_bps, segmentation_error) =
+        match segment_foreground_vehicle(img) {
+            Ok(seg) => (
+                seg.width,
+                seg.height,
+                Some(seg.mask_b64),
+                Some(seg.bbox),
+                Some(seg.class_name),
+                seg.coverage_bps,
+                None,
+            ),
+            Err(err) => (0, 0, None, None, None, 0, Some(err)),
+        };
+
     VisionAnalysisResult {
         ok: true,
         engine: "candle-clip-vit-b32-5crop".to_string(),
+        segmentation_engine: "yolov8n-seg-coco".to_string(),
         overall_damage_bps,
         dominant_damage_type: best_dmg_label.to_string(),
         vehicle_class_guess: best_cls.to_string(),
         detected_panels: detected,
+        vehicle_mask_width,
+        vehicle_mask_height,
+        vehicle_mask_b64,
+        vehicle_bbox,
+        vehicle_class,
+        vehicle_coverage_bps,
+        segmentation_error,
         error: None,
     }
 }

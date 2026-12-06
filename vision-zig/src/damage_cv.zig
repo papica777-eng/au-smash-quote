@@ -23,6 +23,7 @@ pub const SUMMARY_LEN: usize = 20;
 pub const SOUL_MASK_BODY: u8 = 0;
 pub const SOUL_MASK_GLARE: u8 = 1;
 pub const SOUL_MASK_WHEEL: u8 = 2;
+pub const SOUL_MASK_BACKGROUND: u8 = 3;
 pub const SOUL_POLICY_ACTIVE_BITS: u32 = 0x1F;
 
 const RING_ANGLES: usize = 16;
@@ -55,6 +56,7 @@ pub const DMG_STRUCTURAL_CRUSH: u32 = 5;
 
 const CellStats = struct {
     pixel_count: u32 = 0,
+    bg_count: u32 = 0,
     glare_count: u32 = 0,
     wheel_count: u32 = 0,
     energy_sum: f32 = 0.0,
@@ -107,6 +109,8 @@ var g_energy: [MAX_PIXELS]f32 = undefined;
 var g_glare_raw: [MAX_PIXELS]u8 = undefined;
 var g_glare_core: [MAX_PIXELS]u8 = undefined;
 var g_soul_mask: [MAX_PIXELS]u8 = undefined;
+var g_fg_mask: [MAX_PIXELS]u8 = [_]u8{1} ** MAX_PIXELS;
+var g_fg_mask_active: u32 = 0;
 
 const WheelCandidate = struct {
     cx: i32 = 0,
@@ -172,6 +176,14 @@ export fn get_cell_energy_ptr() [*]u32 {
     return &g_cell_energy_out;
 }
 
+export fn get_fg_mask_ptr() [*]u8 {
+    return &g_fg_mask;
+}
+
+export fn set_fg_mask_active(active: u32) void {
+    g_fg_mask_active = if (active != 0) 1 else 0;
+}
+
 /// Renders one of 3 forensic visual overlays into `g_overlay_out` from cached geometry:
 ///   mode 0 = Thermal Damage & Crease Energy Overlay (semi-transparent alpha)
 ///   mode 1 = 3D Tangent-Space Normal Map (RGB surface buckling scanner)
@@ -185,12 +197,34 @@ export fn render_forensic_overlay(mode: u32) u32 {
     var i: usize = 0;
     while (i < total) : (i += 1) {
         const b = i * 4;
+        if (g_soul_mask[i] == SOUL_MASK_BACKGROUND) {
+            if (mode == 1) {
+                // Hard-zeroed background -> flat neutral tangent normal [128, 128, 255]
+                g_overlay_out[b] = 128;
+                g_overlay_out[b + 1] = 128;
+                g_overlay_out[b + 2] = 255;
+                g_overlay_out[b + 3] = 255;
+            } else if (mode == 2) {
+                // Hard-zeroed background -> uniform neutral slate (zero cavity)
+                g_overlay_out[b] = 18;
+                g_overlay_out[b + 1] = 24;
+                g_overlay_out[b + 2] = 36;
+                g_overlay_out[b + 3] = 255;
+            } else {
+                // Hard-zeroed background -> dark void matching card backdrop
+                g_overlay_out[b] = 11;
+                g_overlay_out[b + 1] = 17;
+                g_overlay_out[b + 2] = 28;
+                g_overlay_out[b + 3] = 255;
+            }
+            continue;
+        }
         if (mode == 1) {
             // Tangent-space normal map [-1, 1] -> [0, 255]
             g_overlay_out[b] = clampByte((g_nx[i] * 0.5 + 0.5) * 255.0);
             g_overlay_out[b + 1] = clampByte((g_ny[i] * 0.5 + 0.5) * 255.0);
             g_overlay_out[b + 2] = clampByte((g_nz[i] * 0.5 + 0.5) * 255.0);
-            g_overlay_out[b + 3] = 235;
+            g_overlay_out[b + 3] = 255;
         } else if (mode == 2) {
             // AO Cavity & Crush Depth map (deep cavities glow magenta/crimson, intact = cool slate)
             const cav = clamp01(1.0 - g_ao[i]);
@@ -200,19 +234,25 @@ export fn render_forensic_overlay(mode: u32) u32 {
                 g_overlay_out[b] = clampByte(180.0 + 75.0 * t);
                 g_overlay_out[b + 1] = clampByte(30.0 * (1.0 - t));
                 g_overlay_out[b + 2] = clampByte(120.0 * (1.0 - 0.5 * t));
-                g_overlay_out[b + 3] = 240;
+                g_overlay_out[b + 3] = 245;
             } else {
                 const gray = clampByte((0.22 + d * 0.68) * (1.0 - cav * 0.7) * 255.0);
                 g_overlay_out[b] = gray;
                 g_overlay_out[b + 1] = clampByte(@as(f32, @floatFromInt(gray)) * 0.96);
                 g_overlay_out[b + 2] = clampByte(@as(f32, @floatFromInt(gray)) * 1.05);
-                g_overlay_out[b + 3] = 235;
+                g_overlay_out[b + 3] = 240;
             }
         } else {
             // Mode 0: Multi-feature Forensic Damage Heatmap
             const e = clamp01(g_energy[i] * 1.55);
             const glass = g_glass_spike[i];
-            if (glass > 0.55) {
+            if (g_soul_mask[i] == SOUL_MASK_WHEEL) {
+                // Masked wheel/tyre inside foreground silhouette -> muted slate-blue
+                g_overlay_out[b] = 22;
+                g_overlay_out[b + 1] = 36;
+                g_overlay_out[b + 2] = 52;
+                g_overlay_out[b + 3] = 255;
+            } else if (glass > 0.55) {
                 // Shattered glass / fractured lamp lens -> electric cyan
                 g_overlay_out[b] = 14;
                 g_overlay_out[b + 1] = 210;
@@ -233,11 +273,11 @@ export fn render_forensic_overlay(mode: u32) u32 {
                 g_overlay_out[b + 2] = 18;
                 g_overlay_out[b + 3] = clampByte(72.0 + 78.0 * t);
             } else {
-                // Undamaged bodywork -> subtle translucent teal tint
-                g_overlay_out[b] = 15;
-                g_overlay_out[b + 1] = 118;
-                g_overlay_out[b + 2] = 110;
-                g_overlay_out[b + 3] = 16;
+                // Undamaged foreground vehicle bodywork -> subtle translucent teal tint
+                g_overlay_out[b] = 18;
+                g_overlay_out[b + 1] = 94;
+                g_overlay_out[b + 2] = 92;
+                g_overlay_out[b + 3] = if (g_fg_mask_active != 0) 80 else 16;
             }
         }
     }
@@ -304,10 +344,16 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             g_energy[idx] = 0.0;
             g_glare_raw[idx] = 0;
             g_glare_core[idx] = 0;
+            const is_bg = (g_fg_mask_active != 0) and (g_fg_mask[idx] == 0);
+            if (is_bg) {
+                g_soul_mask[idx] = SOUL_MASK_BACKGROUND;
+                g_depth[idx] = 0.0;
+                continue;
+            }
             g_soul_mask[idx] = SOUL_MASK_BODY;
 
-            // SOUL-VIS-01: Specular blowout or top-border sky flare
-            if ((lum > 0.82 and sat < 0.15) or (y < h / 8 and lum > 0.74 and sat < 0.16)) {
+            // SOUL-VIS-01: Specular blowout or top-border sky flare (only inside foreground vehicle)
+            if ((lum > 0.82 and sat < 0.15) or (g_fg_mask_active == 0 and y < h / 8 and lum > 0.74 and sat < 0.16)) {
                 g_glare_raw[idx] = 1;
             }
             if (lum > 0.88 and sat < 0.12) {
@@ -346,6 +392,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         var x: usize = 0;
         while (x < w) : (x += 1) {
             const idx = y * w + x;
+            if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) continue;
             if (g_glare_core[idx] == 1) {
                 g_soul_mask[idx] = SOUL_MASK_GLARE;
                 glare_masked_pixels += 1;
@@ -363,7 +410,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 }
             }
 
-            if (g_soul_mask[idx] == SOUL_MASK_BODY and in_cy and x >= w / 6 and x < (w * 5) / 6) {
+            if (g_soul_mask[idx] == SOUL_MASK_BODY and (g_fg_mask_active != 0 or (in_cy and x >= w / 6 and x < (w * 5) / 6))) {
                 if (g_lum[idx] >= 0.16 and g_lum[idx] <= 0.78) {
                     sat_sum_center += g_sat[idx];
                     lum_sum_center += g_lum[idx];
@@ -408,6 +455,8 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 while (cx_u < cx_end) : (cx_u += stride_x) {
                     const cxi: i32 = @intCast(cx_u);
                     if (cxi < half_r or cxi + half_r >= wi_pre) continue;
+                    // Only detect wheels inside the foreground vehicle silhouette
+                    if (g_fg_mask_active != 0 and g_soul_mask[cy_u * w + cx_u] == SOUL_MASK_BACKGROUND) continue;
 
                     var ring_hits: u32 = 0;
                     var upper_hits: u32 = 0;
@@ -604,7 +653,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                     const ny_w = dy_f / ry_pad;
                     if (nx_w * nx_w + ny_w * ny_w <= 1.0) {
                         const idx = y * w + x;
-                        if (g_soul_mask[idx] != SOUL_MASK_WHEEL) {
+                        if (g_soul_mask[idx] != SOUL_MASK_BACKGROUND and g_soul_mask[idx] != SOUL_MASK_WHEEL) {
                             g_soul_mask[idx] = SOUL_MASK_WHEEL;
                             wheel_masked_pixels += 1;
                         }
@@ -616,6 +665,8 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     }
 
     // ── PASS 2: Scharr 3x3 Directional Gradients + Laplacian Focus Sharpness ──
+    // Hard-zero all background pixels AND 1-px silhouette boundary edges so car-vs-sky
+    // contours never produce false Scharr gradients.
     var lap_abs_sum: f32 = 0.0;
 
     y = 1;
@@ -623,6 +674,19 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         var x: usize = 1;
         while (x < w - 1) : (x += 1) {
             const idx = y * w + x;
+            if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) continue;
+            if (g_fg_mask_active != 0) {
+                const touches_bg =
+                    g_soul_mask[(y - 1) * w + (x - 1)] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[(y - 1) * w + x] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[(y - 1) * w + (x + 1)] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[idx - 1] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[idx + 1] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[(y + 1) * w + (x - 1)] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[(y + 1) * w + x] == SOUL_MASK_BACKGROUND or
+                    g_soul_mask[(y + 1) * w + (x + 1)] == SOUL_MASK_BACKGROUND;
+                if (touches_bg) continue;
+            }
             const tl = g_lum[(y - 1) * w + (x - 1)];
             const tc = g_lum[(y - 1) * w + x];
             const tr = g_lum[(y - 1) * w + (x + 1)];
@@ -657,6 +721,10 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         var x: usize = 0;
         while (x < w) : (x += 1) {
             const idx = y * w + x;
+            if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) {
+                g_depth[idx] = 0.0;
+                continue;
+            }
             const xf: f32 = @floatFromInt(x);
             const dist = @sqrt((xf - cx_f) * (xf - cx_f) + (yf - cy_f) * (yf - cy_f)) / max_r;
             const radial = clamp01(1.0 - dist);
@@ -665,20 +733,28 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     }
 
     // ── PASS 4: Tangent-Space Normal Vectors (nx, ny, nz) from Depth Field ──
+    // Zero-Neumann boundary on silhouette edges + flat neutral normal (0, 0, 1) on background
     const bump_scale: f32 = 3.2;
     y = 1;
     while (y < h - 1) : (y += 1) {
         var x: usize = 1;
         while (x < w - 1) : (x += 1) {
             const idx = y * w + x;
-            const tl = g_depth[(y - 1) * w + (x - 1)];
-            const tc = g_depth[(y - 1) * w + x];
-            const tr = g_depth[(y - 1) * w + (x + 1)];
-            const ml = g_depth[idx - 1];
-            const mr = g_depth[idx + 1];
-            const bl = g_depth[(y + 1) * w + (x - 1)];
-            const bc = g_depth[(y + 1) * w + x];
-            const br = g_depth[(y + 1) * w + (x + 1)];
+            if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) {
+                g_nx[idx] = 0.0;
+                g_ny[idx] = 0.0;
+                g_nz[idx] = 1.0;
+                continue;
+            }
+            const dc = g_depth[idx];
+            const tl = if (g_soul_mask[(y - 1) * w + (x - 1)] == SOUL_MASK_BACKGROUND) dc else g_depth[(y - 1) * w + (x - 1)];
+            const tc = if (g_soul_mask[(y - 1) * w + x] == SOUL_MASK_BACKGROUND) dc else g_depth[(y - 1) * w + x];
+            const tr = if (g_soul_mask[(y - 1) * w + (x + 1)] == SOUL_MASK_BACKGROUND) dc else g_depth[(y - 1) * w + (x + 1)];
+            const ml = if (g_soul_mask[idx - 1] == SOUL_MASK_BACKGROUND) dc else g_depth[idx - 1];
+            const mr = if (g_soul_mask[idx + 1] == SOUL_MASK_BACKGROUND) dc else g_depth[idx + 1];
+            const bl = if (g_soul_mask[(y + 1) * w + (x - 1)] == SOUL_MASK_BACKGROUND) dc else g_depth[(y + 1) * w + (x - 1)];
+            const bc = if (g_soul_mask[(y + 1) * w + x] == SOUL_MASK_BACKGROUND) dc else g_depth[(y + 1) * w + x];
+            const br = if (g_soul_mask[(y + 1) * w + (x + 1)] == SOUL_MASK_BACKGROUND) dc else g_depth[(y + 1) * w + (x + 1)];
 
             const dz_dx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
             const dz_dy = (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr);
@@ -706,6 +782,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     var global_energy_sum: f32 = 0.0;
     var max_cavity_px: f32 = 0.0;
     var high_energy_pixels: u32 = 0;
+    var fg_interior_count: u32 = 0;
 
     y = 2;
     while (y < h - 2) : (y += 1) {
@@ -718,6 +795,18 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             const gx_cell = @min(GRID_COLS - 1, (x * GRID_COLS) / w);
             const c_idx = gy_cell * GRID_COLS + gx_cell;
             g_cells[c_idx].pixel_count += 1;
+
+            // Foreground Vehicle Mask: hard-zero every background pixel (trees, gravel, yard cars)
+            if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) {
+                g_cells[c_idx].bg_count += 1;
+                g_ao[idx] = 1.0;
+                g_curv[idx] = 0.0;
+                g_paint_loss[idx] = 0.0;
+                g_glass_spike[idx] = 0.0;
+                g_energy[idx] = 0.0;
+                continue;
+            }
+            fg_interior_count += 1;
 
             // SOUL-VIS-02: Zero out masked wheel / spare-tyre pixels cleanly before accumulation
             if (g_soul_mask[idx] == SOUL_MASK_WHEEL) {
@@ -788,12 +877,17 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             if (glare_atten > 0.5 and cavity > max_cavity_px) max_cavity_px = cavity;
 
             // 5d. SOUL-VIS-03: Paint scrape, exposed primer, torn bumper bracket & transfer disruption
-            const loc_r = (g_r[idx - 2] + g_r[idx + 2] + g_r[idx - 2 * w] + g_r[idx + 2 * w]) * 0.25;
-            const loc_g = (g_g[idx - 2] + g_g[idx + 2] + g_g[idx - 2 * w] + g_g[idx + 2 * w]) * 0.25;
-            const loc_b = (g_b[idx - 2] + g_b[idx + 2] + g_b[idx - 2 * w] + g_b[idx + 2 * w]) * 0.25;
+            // Zero-Neumann boundary on silhouette edges so outer mask contour never triggers false paint scrapes
+            const n_l = if (g_soul_mask[idx - 2] == SOUL_MASK_BACKGROUND) idx else idx - 2;
+            const n_r = if (g_soul_mask[idx + 2] == SOUL_MASK_BACKGROUND) idx else idx + 2;
+            const n_u = if (g_soul_mask[idx - 2 * w] == SOUL_MASK_BACKGROUND) idx else idx - 2 * w;
+            const n_d = if (g_soul_mask[idx + 2 * w] == SOUL_MASK_BACKGROUND) idx else idx + 2 * w;
+            const loc_r = (g_r[n_l] + g_r[n_r] + g_r[n_u] + g_r[n_d]) * 0.25;
+            const loc_g = (g_g[n_l] + g_g[n_r] + g_g[n_u] + g_g[n_d]) * 0.25;
+            const loc_b = (g_b[n_l] + g_b[n_r] + g_b[n_u] + g_b[n_d]) * 0.25;
             const rgb_dev = (@abs(g_r[idx] - loc_r) + @abs(g_g[idx] - loc_g) + @abs(g_b[idx] - loc_b)) / 3.0;
 
-            const sat_local_avg = (g_sat[idx - 2] + g_sat[idx + 2] + g_sat[idx - 2 * w] + g_sat[idx + 2 * w]) * 0.25;
+            const sat_local_avg = (g_sat[n_l] + g_sat[n_r] + g_sat[n_u] + g_sat[n_d]) * 0.25;
             const sat_drop = @abs(g_sat[idx] - sat_local_avg);
             const lum_contrast = @abs(g_lum[idx] - body_lum_mean);
             const scrape_raw = (sat_drop * 1.5 + rgb_dev * 2.2 + (if (body_sat_mean > 0.12 and g_sat[idx] < body_sat_mean * 0.45) @as(f32, 0.30) else @as(f32, 0.0))) * clamp01(g * 3.0) + lum_contrast * g * 0.85;
@@ -835,9 +929,9 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         }
     }
 
-    const interior_px: f32 = @floatFromInt(@max(@as(usize, 1), (w - 4) * (h - 4)));
+    const interior_px: f32 = @floatFromInt(@max(@as(u32, 1), fg_interior_count));
 
-    // ── PASS 6: Adaptive 12x9 Cell Thresholding with .soul Wheel/Glare Exclusion ──
+    // ── PASS 6: Adaptive 12x9 Cell Thresholding with Foreground Silhouette + .soul Wheel/Glare Exclusion ──
     var mean_cell_energy: f32 = 0.0;
     var valid_cells: f32 = 0.0;
 
@@ -845,10 +939,12 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     while (ci < GRID_CELLS) : (ci += 1) {
         const px_c = g_cells[ci].pixel_count;
         if (px_c > 0) {
-            const wheel_dom = g_cells[ci].wheel_count * 100 >= px_c * 22;
-            const glare_dom = g_cells[ci].glare_count * 100 >= px_c * 55;
-            const unmasked_u = px_c -| (g_cells[ci].wheel_count + g_cells[ci].glare_count);
-            if (wheel_dom or glare_dom or unmasked_u < 4) {
+            const fg_px = px_c -| g_cells[ci].bg_count;
+            const bg_dom = (g_fg_mask_active != 0) and (fg_px * 100 < px_c * 25);
+            const wheel_dom = fg_px > 0 and (g_cells[ci].wheel_count * 100 >= fg_px * 22);
+            const glare_dom = fg_px > 0 and (g_cells[ci].glare_count * 100 >= fg_px * 55);
+            const unmasked_u = fg_px -| (g_cells[ci].wheel_count + g_cells[ci].glare_count);
+            if (bg_dom or wheel_dom or glare_dom or unmasked_u < 4) {
                 g_cell_means[ci] = 0.0;
                 g_cell_energy_out[ci] = 0;
             } else {
@@ -867,12 +963,15 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     while (ci < GRID_CELLS) : (ci += 1) {
         const px_c = g_cells[ci].pixel_count;
         if (px_c == 0) continue;
-        if (g_cells[ci].wheel_count * 100 >= px_c * 22 or g_cells[ci].glare_count * 100 >= px_c * 55) continue;
+        const fg_px = px_c -| g_cells[ci].bg_count;
+        if (g_fg_mask_active != 0 and fg_px * 100 < px_c * 25) continue;
+        if (fg_px == 0 or g_cells[ci].wheel_count * 100 >= fg_px * 22 or g_cells[ci].glare_count * 100 >= fg_px * 55) continue;
         const row = ci / GRID_COLS;
         const col = ci % GRID_COLS;
-        // SOUL-VIS-06: Peripheral Curb / Tree-Canopy / Sky-Border Guard
-        const is_top_sky = row == 0;
-        const is_outer_ring = row == 0 or row == GRID_ROWS - 1 or col == 0 or col == GRID_COLS - 1;
+        // When pixel-exact foreground vehicle segmentation is active, trust the mask directly (zero x/y hacks);
+        // otherwise keep minimal border damping as fallback for unmasked frames.
+        const is_top_sky = (g_fg_mask_active == 0) and (row == 0);
+        const is_outer_ring = (g_fg_mask_active == 0) and (row == 0 or row == GRID_ROWS - 1 or col == 0 or col == GRID_COLS - 1);
         const eff_thresh = if (is_top_sky)
             active_thresh * 1.85
         else if (is_outer_ring)
@@ -921,7 +1020,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             if (r < min_row) min_row = r;
             if (r > max_row) max_row = r;
 
-            const active_cell_px = g_cells[cur].pixel_count -| (g_cells[cur].wheel_count + g_cells[cur].glare_count);
+            const active_cell_px = (g_cells[cur].pixel_count -| g_cells[cur].bg_count) -| (g_cells[cur].wheel_count + g_cells[cur].glare_count);
             comp_px += @max(@as(u32, 1), active_cell_px);
             comp_energy += g_cells[cur].energy_sum;
             if (g_cells[cur].energy_max > comp_peak) comp_peak = g_cells[cur].energy_max;
@@ -982,18 +1081,17 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         const rcx: u32 = (x0 + x1) / 2;
         const rcy: u32 = (y0 + y1) / 2;
 
-        // SOUL-VIS-07: Foreground Vehicle ROI Filter
-        // Reject top ~20% background strip (sky/trees/roofline clutter), upper-corner yard cars,
-        // and low-confidence (<62%) upper-rear/side cabin window contrast boxes
-        if ((y0 < 200 and y1 <= 360) or (rcy < 220 and y1 < 380)) continue;
-        if (rcy < 360 and (rcx < 200 or rcx > 680) and y1 <= 400) continue;
-        if (rcy < 380 and (rcx < 280 or rcx > 740) and severity_f < 0.62) continue;
-        // Require intersection with primary centered foreground vehicle silhouette [200..800] x [320..820]
-        const sil_x0 = @max(x0, @as(u32, 200));
-        const sil_x1 = @min(x1, @as(u32, 800));
-        const sil_y0 = @max(y0, @as(u32, 320));
-        const sil_y1 = @min(y1, @as(u32, 820));
-        if (!(sil_x0 < sil_x1 and sil_y0 < sil_y1)) continue;
+        // Only apply legacy rectangular fallback heuristic when pixel-exact segmentation mask is NOT provided
+        if (g_fg_mask_active == 0) {
+            if ((y0 < 200 and y1 <= 360) or (rcy < 220 and y1 < 380)) continue;
+            if (rcy < 360 and (rcx < 200 or rcx > 680) and y1 <= 400) continue;
+            if (rcy < 380 and (rcx < 280 or rcx > 740) and severity_f < 0.62) continue;
+            const sil_x0 = @max(x0, @as(u32, 200));
+            const sil_x1 = @min(x1, @as(u32, 800));
+            const sil_y0 = @max(y0, @as(u32, 320));
+            const sil_y1 = @min(y1, @as(u32, 820));
+            if (!(sil_x0 < sil_x1 and sil_y0 < sil_y1)) continue;
+        }
 
         // Hard Wheel/Rim BBox Guard: reject any box whose center or >25% area hits a dilated wheel
         if (wheels_detected_count > 0) {
@@ -1330,4 +1428,52 @@ test "SOUL-VIS-07 suppresses top-20% and upper-corner background yard cars while
     // Only centered foreground damage survives
     try std.testing.expect(g_regions_out[1] >= 300);
     try std.testing.expect(g_regions_out[0] >= 250 and g_regions_out[2] <= 850);
+}
+
+test "Pixel-exact foreground vehicle mask hard-zeroes background gradients, normals, HBAO, and clutter boxes" {
+    const w: u32 = 160;
+    const h: u32 = 96;
+    defer set_fg_mask_active(0);
+
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            // Vehicle silhouette occupies x=[30..130], y=[24..84]
+            const in_car = (x >= 30 and x <= 130 and y >= 24 and y <= 84);
+            g_fg_mask[p] = if (in_car) 1 else 0;
+            // Extreme chaotic background clutter (trees/gravel/parked cars) everywhere outside silhouette
+            const is_bg_clutter = !in_car;
+            // Localized damage strictly inside foreground car at x=[85..120], y=[44..72]
+            const is_car_dmg = (x >= 85 and x <= 120 and y >= 44 and y <= 72);
+            if (is_bg_clutter or is_car_dmg) {
+                const pat = (x * 5 + y * 7) % 4;
+                const v: u8 = if (pat == 0) 240 else if (pat == 1) 14 else if (pat == 2) 155 else 28;
+                g_rgba_in[idx + 0] = v;
+                g_rgba_in[idx + 1] = v;
+                g_rgba_in[idx + 2] = v;
+            } else {
+                g_rgba_in[idx + 0] = 28;
+                g_rgba_in[idx + 1] = 82;
+                g_rgba_in[idx + 2] = 162;
+            }
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+
+    set_fg_mask_active(1);
+    const regs = analyze_damage_frame(w, h, 1);
+    try std.testing.expectEqual(@as(u32, 1), regs);
+    // Background pixel (5, 5): gradient == 0, AO == 1.0, normal map == flat neutral blue [128, 128, 255]
+    const bg_p: usize = 5 * w + 5;
+    try std.testing.expectEqual(@as(f32, 0.0), g_grad[bg_p]);
+    try std.testing.expectEqual(@as(f32, 1.0), g_ao[bg_p]);
+    try std.testing.expectEqual(@as(u8, 128), g_overlay_out[bg_p * 4 + 0]);
+    try std.testing.expectEqual(@as(u8, 128), g_overlay_out[bg_p * 4 + 1]);
+    try std.testing.expectEqual(@as(u8, 255), g_overlay_out[bg_p * 4 + 2]);
+    // Detected damage box sits inside foreground car damage zone
+    try std.testing.expect(g_regions_out[0] >= 450 and g_regions_out[2] <= 850);
+    try std.testing.expect(g_regions_out[1] >= 330 and g_regions_out[3] <= 890);
 }

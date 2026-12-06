@@ -274,6 +274,8 @@ interface ZigWasmInstance {
   get_summary_ptr: () => number;
   analyze_damage_frame: (w: number, h: number, mode: number) => number;
   render_forensic_overlay: (mode: number) => number;
+  get_fg_mask_ptr?: () => number;
+  set_fg_mask_active?: (active: number) => void;
 }
 
 let cachedZigPromise: Promise<ZigWasmInstance | null> | null = null;
@@ -334,6 +336,12 @@ export function loadZigDamageWasm(): Promise<ZigWasmInstance | null> {
         get_summary_ptr: ex.get_summary_ptr as () => number,
         analyze_damage_frame: ex.analyze_damage_frame as (w: number, h: number, m: number) => number,
         render_forensic_overlay: ex.render_forensic_overlay as (m: number) => number,
+        get_fg_mask_ptr:
+          typeof ex.get_fg_mask_ptr === 'function' ? (ex.get_fg_mask_ptr as () => number) : undefined,
+        set_fg_mask_active:
+          typeof ex.set_fg_mask_active === 'function'
+            ? (ex.set_fg_mask_active as (a: number) => void)
+            : undefined,
       };
     } catch {
       return null;
@@ -343,11 +351,37 @@ export function loadZigDamageWasm(): Promise<ZigWasmInstance | null> {
   return cachedZigPromise;
 }
 
+function decodeResampledFgMask(
+  maskB64: string | null | undefined,
+  srcW: number | undefined,
+  srcH: number | undefined,
+  dstW: number,
+  dstH: number
+): Uint8Array | null {
+  if (!maskB64 || !srcW || !srcH || srcW < 8 || srcH < 8) return null;
+  try {
+    const bin = atob(maskB64);
+    if (bin.length < srcW * srcH) return null;
+    const out = new Uint8Array(dstW * dstH);
+    for (let y = 0; y < dstH; y++) {
+      const sy = Math.min(srcH - 1, Math.floor((y * srcH) / dstH));
+      for (let x = 0; x < dstW; x++) {
+        const sx = Math.min(srcW - 1, Math.floor((x * srcW) / dstW));
+        out[y * dstW + x] = bin.charCodeAt(sy * srcW + sx) !== 0 ? 1 : 0;
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export function runZigDamageFrame(
   zig: ZigWasmInstance | null,
   rgba: Uint8ClampedArray,
   width: number,
-  height: number
+  height: number,
+  fgMask?: Uint8Array | null
 ): ZigDamageFrameOutput {
   const byteLen = width * height * 4;
   if (!zig || width < 16 || height < 16 || width > zig.get_max_dim() || height > zig.get_max_dim()) {
@@ -383,6 +417,14 @@ export function runZigDamageFrame(
   const sumPtr = zig.get_summary_ptr();
 
   new Uint8Array(zig.memory.buffer, inPtr, byteLen).set(rgba.subarray(0, byteLen));
+
+  // Load pixel-exact foreground vehicle mask (if provided by YOLOv8n-seg) before running 3D-CV
+  if (fgMask && fgMask.length === width * height && zig.get_fg_mask_ptr && zig.set_fg_mask_active) {
+    new Uint8Array(zig.memory.buffer, zig.get_fg_mask_ptr(), width * height).set(fgMask);
+    zig.set_fg_mask_active(1);
+  } else if (zig.set_fg_mask_active) {
+    zig.set_fg_mask_active(0);
+  }
 
   // Analyze & render Mode 0 (Multi-Feature Damage Heatmap)
   const regionCount = zig.analyze_damage_frame(width, height, 0);
@@ -579,14 +621,78 @@ export async function runPolyglotDamageAssessment(
   sctx.drawImage(opts.canvas, 0, 0, sw, sh);
   const imgData = sctx.getImageData(0, 0, sw, sh);
 
+  // 1b. Desktop Rust Candle CLIP ViT-B/32 (5-Crop) + YOLOv8n-seg COCO Foreground Vehicle Mask
+  let neuralClipBps: number | null = null;
+  const clipPanelMap = new Map<string, { confidencePct: number; action: string; crop?: string }>();
+  let vehicleClassGuess: 'sedan' | 'suv' | 'ute' | 'prestige' = opts.vehicleClassId;
+  let clipDominantDamageType: DamageTypeLabel | null = null;
+  let fgMask: Uint8Array | null = null;
+
+  if (hasDesktopCandleVision()) {
+    const clipRes = await analyzeImageWithDesktopCandle(opts.dataUrl, opts.zone);
+    if (clipRes?.ok) {
+      enginesUsed.push('Rust Candle CLIP-5Crop');
+      fgMask = decodeResampledFgMask(
+        clipRes.vehicleMaskB64,
+        clipRes.vehicleMaskWidth,
+        clipRes.vehicleMaskHeight,
+        sw,
+        sh
+      );
+      if (fgMask) {
+        enginesUsed.push('YOLOv8n-seg COCO Mask');
+      }
+      neuralClipBps =
+        typeof clipRes.overallDamageBps === 'number'
+          ? clipRes.overallDamageBps
+          : clipRes.detectedPanels.length > 0
+            ? clipRes.detectedPanels[0].confidencePct * 100
+            : 2500;
+      if (clipRes.vehicleClassGuess) {
+        vehicleClassGuess = clipRes.vehicleClassGuess;
+      }
+      if (
+        clipRes.dominantDamageType &&
+        DAMAGE_TYPE_LABELS.includes(clipRes.dominantDamageType as DamageTypeLabel)
+      ) {
+        clipDominantDamageType = clipRes.dominantDamageType as DamageTypeLabel;
+      }
+      for (const hit of clipRes.detectedPanels) {
+        clipPanelMap.set(hit.code, {
+          confidencePct: hit.confidencePct,
+          action: hit.action,
+          crop: hit.spatialCrop,
+        });
+      }
+    }
+  }
+
+  // Hard-zero background pixels for Scharr when YOLOv8n-seg vehicle mask is active
+  let scharrInput = imgData.data;
+  if (fgMask) {
+    const masked = new Uint8ClampedArray(imgData.data.length);
+    for (let i = 0; i < sw * sh; i++) {
+      const b = i * 4;
+      if (fgMask[i] !== 0) {
+        masked[b] = imgData.data[b];
+        masked[b + 1] = imgData.data[b + 1];
+        masked[b + 2] = imgData.data[b + 2];
+        masked[b + 3] = 255;
+      } else {
+        masked[b + 3] = 255;
+      }
+    }
+    scharrInput = masked;
+  }
+
   // 2. Rust/Wasm Scharr 3x3 Crease & Gradient Engine
-  const scharr = opts.engine.analyzeDamagePixelsScharr(imgData.data, sw, sh);
+  const scharr = opts.engine.analyzeDamagePixelsScharr(scharrInput, sw, sh);
   enginesUsed.push(opts.engine.isWasmActive ? 'Rust/Wasm Scharr' : 'JS Scharr Fallback');
   const scharrHeatmapUrl = rgbaToOverlayDataUrl(scanCanvas, scharr.heatmapRgba, sw, sh, true);
 
   // 3. Zig 0.15 Wasm 3D Differential Geometry, Tangent Normal Map, HBAO Cavity & Bounding Boxes
   const zigMod = await loadZigDamageWasm();
-  const zigOut = runZigDamageFrame(zigMod, imgData.data, sw, sh);
+  const zigOut = runZigDamageFrame(zigMod, imgData.data, sw, sh, fgMask);
   if (zigOut.isZigWasmActive) {
     enginesUsed.push('Zig 0.15 3D-CV Wasm');
   }
@@ -603,7 +709,7 @@ export async function runPolyglotDamageAssessment(
 
   // 4. Mojo Bayesian Panel Damage Tensor & Causal Hidden-Damage DAG (Rust/Wasm bit-exact mirror)
   const zoneId = zoneToZoneId(opts.zone);
-  if (zoneId === 0 && zigOut.regions.length > 0) {
+  if (!fgMask && zoneId === 0 && zigOut.regions.length > 0) {
     zigOut.regions = zigOut.regions.filter((r) => {
       const cx = (r.x0 + r.x1) / 2;
       const cy = (r.y0 + r.y1) / 2;
@@ -620,41 +726,8 @@ export async function runPolyglotDamageAssessment(
   // Peak Bayesian score for BFT voting
   const peakBayesianBps = bayesian.panels.reduce((acc, p) => Math.max(acc, p.probBps), 0);
 
-  // 5. Desktop Rust Candle CLIP ViT-B/32 (5-Crop) if inside AutoQuoteAU.exe
-  let neuralClipBps: number | null = null;
-  const clipPanelMap = new Map<string, { confidencePct: number; action: string; crop?: string }>();
-  let vehicleClassGuess: 'sedan' | 'suv' | 'ute' | 'prestige' = opts.vehicleClassId;
-  let dominantDamageType: DamageTypeLabel =
-    DAMAGE_TYPE_LABELS[zigOut.dominantDamageTypeCode] || 'Panel Dent';
-
-  if (hasDesktopCandleVision()) {
-    const clipRes = await analyzeImageWithDesktopCandle(opts.dataUrl, opts.zone);
-    if (clipRes?.ok) {
-      enginesUsed.push('Rust Candle CLIP-5Crop');
-      neuralClipBps =
-        typeof clipRes.overallDamageBps === 'number'
-          ? clipRes.overallDamageBps
-          : clipRes.detectedPanels.length > 0
-            ? clipRes.detectedPanels[0].confidencePct * 100
-            : 2500;
-      if (clipRes.vehicleClassGuess) {
-        vehicleClassGuess = clipRes.vehicleClassGuess;
-      }
-      if (
-        clipRes.dominantDamageType &&
-        DAMAGE_TYPE_LABELS.includes(clipRes.dominantDamageType as DamageTypeLabel)
-      ) {
-        dominantDamageType = clipRes.dominantDamageType as DamageTypeLabel;
-      }
-      for (const hit of clipRes.detectedPanels) {
-        clipPanelMap.set(hit.code, {
-          confidencePct: hit.confidencePct,
-          action: hit.action,
-          crop: hit.spatialCrop,
-        });
-      }
-    }
-  }
+  const dominantDamageType: DamageTypeLabel =
+    clipDominantDamageType || DAMAGE_TYPE_LABELS[zigOut.dominantDamageTypeCode] || 'Panel Dent';
 
   // 6. Fuse Panel Candidates across Mojo Bayesian Tensor + Zig 3D + Desktop Candle CLIP
   const currentYear = new Date().getFullYear();
