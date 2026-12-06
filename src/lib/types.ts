@@ -140,6 +140,7 @@ export interface DetectedDamagedPanel {
     priceAudExGst: number;
     itemWebUrl?: string;
     matchFlag?: 'EXACT_MODEL' | 'ESTIMATED_SIMILAR_MAKE_PART';
+    matchedMake?: string;
     matchedModel?: string;
   };
 }

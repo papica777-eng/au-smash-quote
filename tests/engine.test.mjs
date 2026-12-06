@@ -524,4 +524,20 @@ test('Polyglot Vision Pipeline: Zig 0.15 Wasm 3D-CV -> Rust/Mojo Bayesian Tensor
   assert.equal(qashqaiBump.make, 'Nissan', 'Fallback must never cross manufacturer brands');
   assert.equal(qashqaiBump.matchFlag, 'ESTIMATED_SIMILAR_MAKE_PART');
   assert.equal(qashqaiBump.isEstimatedSimilarMake, true);
+
+  // Reject bull-bar accessories on FR-GUARD and foreign-make spam titles (e.g. BMW X5 on VW Amarok)
+  const amarok = await analyzeDamagePayloadOnServer({
+    make: 'Volkswagen',
+    model: 'Amarok',
+    year: '2020',
+    zone: 'Front',
+    panelCodes: ['FR-GUARD', 'FR-GRILLE', 'FR-BUMP'],
+  });
+  assert.equal(amarok.ok, true);
+  for (const [code, part] of Object.entries(amarok.panelParts)) {
+    assert.ok(!/\b(bmw|mercedes|audi|suzuki|toyota|nissan)\b/i.test(part.description), `Foreign brand leaked into ${code}: ${part.description}`);
+    if (code === 'FR-GUARD') {
+      assert.ok(!/\bbull\s*bar\b/i.test(part.description), `Bull bar accessory leaked into FR-GUARD: ${part.description}`);
+    }
+  }
 });

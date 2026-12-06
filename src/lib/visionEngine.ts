@@ -813,6 +813,7 @@ export async function runPolyglotDamageAssessment(
               priceAudExGst: hit.priceAudExGst,
               itemWebUrl: hit.itemWebUrl,
               matchFlag: hit.matchFlag,
+              matchedMake: hit.make,
               matchedModel: hit.model,
             };
           }
@@ -836,12 +837,20 @@ export async function runPolyglotDamageAssessment(
   const triageScoreBps = neuralClipBps ?? globalBft.consensus_bps;
   const triageZone: DamageTriageZone =
     triageScoreBps < 1800 ? 'clean' : triageScoreBps <= 3500 ? 'review' : 'confirmed';
+  let effectiveRegions: DamageBoundingBox[] = zigOut.regions;
   if (triageZone === 'clean') {
     candidatePanels.length = 0;
+    effectiveRegions = [];
+    hiddenDamageAlerts.length = 0;
   } else if (triageZone === 'review') {
     for (const panel of candidatePanels) {
       panel.selected = false;
     }
+    effectiveRegions = zigOut.regions.slice(0, 3).map((r) => ({
+      ...r,
+      damageTypeCode: 1,
+      damageType: 'Cosmetic / Review' as DamageTypeLabel,
+    }));
   }
 
   const merkleLeaves = [
@@ -888,15 +897,16 @@ export async function runPolyglotDamageAssessment(
     zigHeatmapDataUrl: zigHeatmapUrl,
     normalMapDataUrl,
     aoCavityDataUrl,
-    regions: zigOut.regions,
+    regions: effectiveRegions,
     detectedPanels: candidatePanels,
     consensus: consensusReport,
     shannonEntropyBits: bayesian.shannonEntropyBits,
-    adasCalibrationRequired: bayesian.adasCalibrationRequired,
-    structuralJigRequired: bayesian.structuralJigRequired || zigOut.structuralCrushFlag,
+    adasCalibrationRequired: triageZone === 'confirmed' ? bayesian.adasCalibrationRequired : false,
+    structuralJigRequired:
+      triageZone === 'confirmed' ? bayesian.structuralJigRequired || zigOut.structuralCrushFlag : false,
     focusSharpnessPct: Math.round(zigOut.focusSharpnessBps / 100),
     specularGlarePct: Math.round(zigOut.specularGlareBps / 100),
-    dominantDamageType,
+    dominantDamageType: triageZone === 'clean' ? ('Light Scuff / Scratch' as DamageTypeLabel) : dominantDamageType,
     vehicleClassGuess,
     triageZone,
     triageScorePct: Math.round(triageScoreBps / 100),
@@ -908,7 +918,10 @@ export async function runPolyglotDamageAssessment(
  * Aggregates detected panels across all attached damage photos (deduplicated by panel code,
  * keeping the highest-confidence/highest-severity observation for each panel).
  */
-export function aggregatePanelsAcrossPhotos(photos: DamagePhoto[]): {
+export function aggregatePanelsAcrossPhotos(
+  photos: DamagePhoto[],
+  expectedMake?: string
+): {
   panels: DetectedDamagedPanel[];
   adasRequired: boolean;
   jigRequired: boolean;
@@ -920,21 +933,32 @@ export function aggregatePanelsAcrossPhotos(photos: DamagePhoto[]): {
   let jigRequired = false;
   const alerts = new Set<string>();
   const leafRoots: string[] = [];
+  const normExpectedMake = (expectedMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
   for (const ph of photos) {
     const m = ph.pixelAnalysis;
     if (!m) continue;
-    if (m.adasCalibrationRequired) adasRequired = true;
-    if (m.structuralJigRequired) jigRequired = true;
     if (m.consensus?.merkleEvidenceRoot) {
       leafRoots.push(`${ph.id}:${m.consensus.merkleEvidenceRoot}`);
+    }
+    if (m.triageZone === 'clean') continue;
+    if (m.triageZone === 'confirmed') {
+      if (m.adasCalibrationRequired) adasRequired = true;
+      if (m.structuralJigRequired) jigRequired = true;
     }
     for (const a of m.hiddenDamageAlerts || []) {
       alerts.add(a);
     }
-    for (const p of m.detectedPanels || []) {
+    for (const rawPanel of m.detectedPanels || []) {
+      let p = rawPanel;
+      if (normExpectedMake && p.matchedPart?.matchedMake) {
+        const pm = p.matchedPart.matchedMake.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (pm && pm !== normExpectedMake && !pm.includes(normExpectedMake) && !normExpectedMake.includes(pm)) {
+          p = { ...p, matchedPart: undefined };
+        }
+      }
       const prev = byCode.get(p.code);
-      if (!prev || p.confidencePct > prev.confidencePct) {
+      if (!prev || p.confidencePct > prev.confidencePct || (!prev.selected && p.selected)) {
         byCode.set(p.code, p);
       }
     }

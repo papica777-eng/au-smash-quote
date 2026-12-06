@@ -84,7 +84,7 @@
     AU_INSURER_PROFILES.find((p) => p.id === selectedInsurerId) || AU_INSURER_PROFILES[0]
   );
 
-  const aggregated = $derived(aggregatePanelsAcrossPhotos(estimate.photos));
+  const aggregated = $derived(aggregatePanelsAcrossPhotos(estimate.photos, estimate.header.make));
 
   const aiQuotePreview = $derived(
     buildQuoteFromDetectedPanels({
@@ -151,6 +151,46 @@
     if (region.damageTypeCode === 5 || region.severityBps >= 6800) return '#ef4444'; // Severe crush -> crimson
     if (region.damageTypeCode === 2 || region.severityBps >= 4500) return '#f59e0b'; // Crease / dent -> amber
     return '#14b8a6'; // Light scuff -> teal
+  }
+
+  function layoutBboxLabels(regions: DamageBoundingBox[]) {
+    const placed: Array<{
+      reg: DamageBoundingBox;
+      idx: number;
+      stroke: string;
+      rw: number;
+      rh: number;
+      lx: number;
+      ly: number;
+      lw: number;
+      text: string;
+    }> = [];
+    for (let idx = 0; idx < regions.length; idx++) {
+      const reg = regions[idx];
+      const text = `#${idx + 1} ${reg.damageType} · ${Math.round(reg.severityBps / 100)}%`;
+      const lw = Math.min(580, Math.max(200, Math.round(text.length * 12.6 + 24)));
+      const lx = Math.max(8, Math.min(1000 - lw - 8, reg.x0));
+      let ly = reg.y0 > 46 ? reg.y0 - 34 : Math.min(962, reg.y0 + 8);
+      for (let pass = 0; pass < 6; pass++) {
+        const hit = placed.find(
+          (p) => lx < p.lx + p.lw + 8 && lx + lw + 8 > p.lx && Math.abs(ly - p.ly) < 33
+        );
+        if (!hit) break;
+        ly = hit.ly + 35 <= 964 ? hit.ly + 35 : Math.max(6, hit.ly - 35);
+      }
+      placed.push({
+        reg,
+        idx,
+        stroke: bboxStrokeColor(reg),
+        rw: Math.max(20, reg.x1 - reg.x0),
+        rh: Math.max(20, reg.y1 - reg.y0),
+        lx,
+        ly,
+        lw,
+        text,
+      });
+    }
+    return placed;
   }
 
   function handleTogglePanel(code: string, checked: boolean) {
@@ -841,6 +881,14 @@
         {@const mode = getOverlayMode(photo.id)}
         {@const pa = photo.pixelAnalysis}
         {@const bft = pa?.consensus}
+        {@const cardTz =
+          pa?.triageZone ??
+          ((pa?.severityScore ?? 0) < 1800
+            ? 'clean'
+            : (pa?.severityScore ?? 0) <= 3500
+              ? 'review'
+              : 'confirmed')}
+        {@const visibleRegions = cardTz === 'clean' ? [] : (pa?.regions ?? [])}
         <article class="vision-photo-card">
           <div class="vision-photo-card__overlay-bar">
             <button
@@ -849,7 +897,7 @@
               class:vision-photo-card__mode-btn--active={mode === 'boxes'}
               onclick={() => setOverlayMode(photo.id, 'boxes')}
             >
-              AI Boxes ({pa?.regions?.length ?? 0})
+              AI Boxes ({visibleRegions.length})
             </button>
             {#if pa?.zigHeatmapDataUrl}
               <button
@@ -904,41 +952,37 @@
           <div class="vision-photo-card__stage">
             <img src={resolveDisplaySrc(photo)} alt={photo.caption} />
 
-            {#if mode === 'boxes' && pa?.regions && pa.regions.length > 0}
+            {#if mode === 'boxes' && visibleRegions.length > 0}
               <svg class="vision-photo-card__svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-                {#each pa.regions as reg, rIdx (reg.id)}
-                  {@const stroke = bboxStrokeColor(reg)}
-                  {@const rw = Math.max(20, reg.x1 - reg.x0)}
-                  {@const rh = Math.max(20, reg.y1 - reg.y0)}
-                  {@const labelY = reg.y0 > 55 ? reg.y0 - 8 : reg.y0 + 30}
+                {#each layoutBboxLabels(visibleRegions) as item (item.reg.id)}
                   <rect
-                    x={reg.x0}
-                    y={reg.y0}
-                    width={rw}
-                    height={rh}
-                    fill={stroke}
+                    x={item.reg.x0}
+                    y={item.reg.y0}
+                    width={item.rw}
+                    height={item.rh}
+                    fill={item.stroke}
                     fill-opacity="0.14"
-                    stroke={stroke}
+                    stroke={item.stroke}
                     stroke-width="6"
                     rx="8"
                   />
                   <rect
-                    x={reg.x0}
-                    y={Math.max(4, labelY - 26)}
-                    width={Math.min(460, Math.max(210, reg.damageType.length * 14 + 95))}
+                    x={item.lx}
+                    y={item.ly}
+                    width={item.lw}
                     height="30"
                     fill="rgba(11,17,28,0.88)"
                     rx="4"
                   />
                   <text
-                    x={reg.x0 + 8}
-                    y={Math.max(24, labelY - 6)}
+                    x={item.lx + 10}
+                    y={item.ly + 21}
                     fill="#ffffff"
                     font-size="20"
                     font-weight="700"
                     font-family="monospace"
                   >
-                    #{rIdx + 1} {reg.damageType} · {Math.round(reg.severityBps / 100)}%
+                    {item.text}
                   </text>
                 {/each}
               </svg>

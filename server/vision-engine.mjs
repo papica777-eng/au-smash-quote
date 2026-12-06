@@ -55,12 +55,12 @@ const KEYWORD_SYNONYMS = {
 };
 
 const ACCESSORY_NOISE_RE =
-  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit)\b/i;
+  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bash\s*plate|sump\s*guard|stone\s*guard|bonnet\s*guard|headlight\s*guard)\b/i;
 
 const PANEL_MATCH_RULES = {
-  'FR-BUMP': { req: /\bbumper\b/i, forbid: /\b(tail\s*lamp|tail\s*light|rear\s*bumper|fog\s*light|sensor|grille|front\s*guard|bumper\s*guard|bull\s*bar|bullbar)\b/i, minPrice: 120 },
-  'FR-BONNET': { req: /\b(bonnet|hood)\b/i, forbid: /\b(protector|badge|decal|strut|hinge|scoop)\b/i, minPrice: 150 },
-  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter)\b/i, minPrice: 100 },
+  'FR-BUMP': { req: /\bbumper\b/i, forbid: /\b(tail\s*lamp|tail\s*light|rear\s*bumper|fog\s*light|sensor|grille|front\s*guard|bumper\s*guard|bull\s*bar|bullbar|nudge\s*bar)\b/i, minPrice: 120 },
+  'FR-BONNET': { req: /\b(bonnet|hood)\b/i, forbid: /\b(protector|badge|decal|strut|hinge|scoop|guard)\b/i, minPrice: 150 },
+  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bumper\s*bar|stone\s*guard|bonnet\s*guard|headlight\s*guard|sump\s*guard|bash\s*plate|grille\s*guard|weather\s*shield|weathershield)\b/i, minPrice: 100 },
   'FR-HEADL': { req: /\b(head\s*lamp|headlight)\b/i, forbid: /\b(protector|cover|switch|stalk|bulb|washer|tail)\b/i, minPrice: 120 },
   'FR-GRILLE': { req: /\bgrill/i, forbid: /\b(badge|emblem|lower\s*lip)\b/i, minPrice: 70 },
   'FR-RADSUP': { req: /\b(radiator\s*support|core\s*support|rad\s*support)\b/i, forbid: /\b(hose|cap|fan)\b/i, minPrice: 100 },
@@ -119,6 +119,54 @@ export function extractRealOemFromTitle(title) {
   return '';
 }
 
+const BRAND_TOKEN_GROUPS = [
+  ['toyota', 'lexus'],
+  ['nissan', 'infiniti'],
+  ['ford'],
+  ['holden', 'hsv'],
+  ['mazda'],
+  ['mitsubishi'],
+  ['hyundai'],
+  ['kia'],
+  ['volkswagen', 'vw'],
+  ['bmw', 'mini'],
+  ['mercedes', 'mercedesbenz', 'benz'],
+  ['audi'],
+  ['honda'],
+  ['subaru'],
+  ['suzuki'],
+  ['isuzu'],
+  ['tesla'],
+  ['mg'],
+  ['jeep'],
+  ['porsche'],
+  ['volvo'],
+  ['peugeot'],
+  ['renault'],
+  ['landrover', 'rangerover'],
+];
+
+function hasForeignMakeInTitle(title, targetMake) {
+  if (!targetMake) return false;
+  const normMake = String(targetMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!normMake) return false;
+  const upTitle = String(title || '').toLowerCase();
+  for (const grp of BRAND_TOKEN_GROUPS) {
+    const isTargetGroup = grp.some((g) => normMake === g || normMake.includes(g) || g.includes(normMake));
+    if (isTargetGroup) continue;
+    for (const token of grp) {
+      if (token.length <= 2) {
+        const shortRe = new RegExp(`\\b${token}\\b`, 'i');
+        if (shortRe.test(upTitle)) return true;
+      } else {
+        const re = new RegExp(`\\b${token.replace(/([a-z])([a-z]+)/, '$1$2')}\\b`, 'i');
+        if (re.test(upTitle)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function makeMatches(rowMake, targetMake) {
   if (!targetMake) return true;
   const a = String(rowMake || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -164,6 +212,7 @@ export function matchDetectedPanelsToAuCatalog({
       return uniq
         .filter((item) => {
           const desc = String(item.description || '');
+          if (cleanMake && hasForeignMakeInTitle(desc, cleanMake)) return false;
           if (rule) {
             if (!rule.req.test(desc)) return false;
             if (rule.forbid.test(desc)) return false;

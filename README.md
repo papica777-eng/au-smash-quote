@@ -61,7 +61,7 @@ Evaluated **blind (zero impact-zone hint)** on **40 real collision images + 12 i
 | **Blind Impact Zone Accuracy (Zero Hint)** | **50.0%** (`20 / 40`) | Front/Rear vs 3/4-angle views remain challenging for ViT-B/32 at 224x224 |
 | **Photos with >= 1 Exact Ground-Truth Panel Hit** | **72.5%** (`29 / 40`) | Micro-panel Recall **33.0%**, Precision **55.8%**, F1 **41.5%** |
 | **Gleam 1.16 BFT Quorum Rate** | **85.0%** | 66.7% multi-engine quorum with Byzantine outlier damping |
-| **AU SQLite Catalog Match & Make Purity** | **66.5%** (`149 / 224`) · **100% Same-Make** | **136 `EXACT_MODEL`** + **13 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **38.3%** (`57 / 149`) verified OEM MPNs |
+| **AU SQLite Catalog Match & Make Purity** | **65.6%** (`147 / 224`) · **100% Same-Make** | **134 `EXACT_MODEL`** + **13 `ESTIMATED_SIMILAR_MAKE_PART`** flagged parts · **37.4%** (`55 / 147`) verified OEM MPNs |
 
 > **Transparent Bottleneck Analysis:** The downstream deterministic modules (Zig geometry, Bayesian tensor, Gleam BFT, SQLite strict-make matcher, and Rust integer-cent A4 generator) pass unit and integration verification. The accuracy ceiling above (`62.5%` confirmed / `33.0%` panel recall) comes from zero-shot CLIP ViT-B/32 resizing photos to `224x224` and confusing 3/4 Front vs Side viewpoints. Dropping fine-tuned **YOLO11/YOLOv8-seg weights trained on CarDD** into [`desktop-win/app/src/vision.rs`](desktop-win/app/src/vision.rs) is the single targeted upgrade to raise panel F1 above `85%`.
 

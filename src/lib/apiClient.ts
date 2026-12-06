@@ -867,6 +867,7 @@ export interface ServerVisionAssessResponse {
       itemWebUrl?: string;
       matchFlag?: 'EXACT_MODEL' | 'ESTIMATED_SIMILAR_MAKE_PART';
       isEstimatedSimilarMake?: boolean;
+      make?: string;
       model?: string;
     }
   >;

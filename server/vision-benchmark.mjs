@@ -127,7 +127,31 @@ function decodeImageToRgba(filePath, maxDim = 320) {
     ['-v', 'error', '-i', filePath, '-vf', `scale=${w}:${h}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-frames:v', '1', 'pipe:1'],
     { maxBuffer: 16 * 1024 * 1024 }
   );
-  return { w, h, rgba: new Uint8Array(rawRgba) };
+  return { w, h, rawW, rawH, rgba: new Uint8Array(rawRgba) };
+}
+
+function resolveIntactControlVehicle(fileName, fallbackVehicle) {
+  const low = String(fileName || '').toLowerCase();
+  const map = [
+    ['toyota-hilux', 'Toyota', 'Hilux'],
+    ['mitsubishi-outlander', 'Mitsubishi', 'Outlander'],
+    ['ford-ranger', 'Ford', 'Ranger'],
+    ['hyundai-tucson', 'Hyundai', 'Tucson'],
+    ['kia-cerato', 'Kia', 'Cerato'],
+    ['mazda-cx5', 'Mazda', 'CX-5'],
+    ['nissan-qashqai', 'Nissan', 'Qashqai'],
+    ['vw-amarok', 'Volkswagen', 'Amarok'],
+    ['honda-civic', 'Honda', 'Civic'],
+    ['mercedes-cclass', 'Mercedes Benz', 'C-Class'],
+    ['suzuki-swift', 'Suzuki', 'Swift'],
+    ['bmw-3series', 'BMW', '3 Series'],
+  ];
+  for (const [prefix, mk, md] of map) {
+    if (low.includes(prefix)) {
+      return ARCHIVE_VEHICLES.find((v) => v.make === mk && v.model === md) || fallbackVehicle;
+    }
+  }
+  return fallbackVehicle;
 }
 
 function parseGroundTruthYolo(lblPath) {
@@ -237,14 +261,28 @@ function buildEstimateDocumentHtml(sample) {
     .join('\n');
 
   const imgB64 = fs.readFileSync(sample.imagePath).toString('base64');
-  const bboxSvg = regions
-    .map((r, idx) => {
-      const labelX = Math.min(r.x0, 620);
-      const labelY = r.y0 > 55 ? r.y0 - 8 : r.y0 + 30;
-      return `<rect x="${r.x0}" y="${r.y0}" width="${Math.max(20, r.x1 - r.x0)}" height="${Math.max(20, r.y1 - r.y0)}" fill="#ef4444" fill-opacity="0.16" stroke="#ef4444" stroke-width="7" rx="8"/>
-         <rect x="${labelX}" y="${Math.max(4, labelY - 26)}" width="370" height="30" fill="rgba(11,17,28,0.88)" rx="4"/>
-         <text x="${labelX + 8}" y="${Math.max(24, labelY - 6)}" fill="#fff" font-size="20" font-family="monospace" font-weight="700">#${idx + 1} ${r.damageType} · ${Math.round(r.severityBps / 100)}%</text>`;
-    })
+  const placedBoxes = [];
+  for (let idx = 0; idx < regions.length; idx++) {
+    const r = regions[idx];
+    const text = `#${idx + 1} ${r.damageType} · ${Math.round(r.severityBps / 100)}%`;
+    const lw = Math.min(580, Math.max(200, Math.round(text.length * 12.6 + 24)));
+    const lx = Math.max(8, Math.min(1000 - lw - 8, r.x0));
+    let ly = r.y0 > 46 ? r.y0 - 34 : Math.min(962, r.y0 + 8);
+    for (let pass = 0; pass < 6; pass++) {
+      const hit = placedBoxes.find(
+        (p) => lx < p.lx + p.lw + 8 && lx + lw + 8 > p.lx && Math.abs(ly - p.ly) < 33
+      );
+      if (!hit) break;
+      ly = hit.ly + 35 <= 964 ? hit.ly + 35 : Math.max(6, hit.ly - 35);
+    }
+    placedBoxes.push({ r, lx, ly, lw, text });
+  }
+  const bboxSvg = placedBoxes
+    .map(
+      (b) => `<rect x="${b.r.x0}" y="${b.r.y0}" width="${Math.max(20, b.r.x1 - b.r.x0)}" height="${Math.max(20, b.r.y1 - b.r.y0)}" fill="#ef4444" fill-opacity="0.16" stroke="#ef4444" stroke-width="7" rx="8"/>
+         <rect x="${b.lx}" y="${b.ly}" width="${b.lw}" height="30" fill="rgba(11,17,28,0.88)" rx="4"/>
+         <text x="${b.lx + 10}" y="${b.ly + 21}" fill="#fff" font-size="20" font-family="monospace" font-weight="700">${b.text}</text>`
+    )
     .join('');
 
   return `<!DOCTYPE html>
@@ -361,7 +399,7 @@ async function main() {
 
   function runSinglePhoto(imagePath, clipRes, vehicle) {
     const t0 = performance.now();
-    const { w, h, rgba } = decodeImageToRgba(imagePath, 320);
+    const { w, h, rawW, rawH, rgba } = decodeImageToRgba(imagePath, 320);
     const byteLen = w * h * 4;
 
     // 1. Rust/Wasm Scharr 3x3
@@ -509,21 +547,29 @@ async function main() {
     const isConfirmedVerdict = triageZone === 'confirmed' || (triageZone !== 'clean' && neuralClipBps >= 3200 && clipHitMap.size > 0);
     const isReviewVerdict = !isConfirmedVerdict && triageZone === 'review';
     const isDamagedVerdict = isConfirmedVerdict;
+    const effectiveRegions =
+      triageZone === 'clean'
+        ? []
+        : triageZone === 'review'
+          ? regions.slice(0, 3).map((rg) => ({ ...rg, damageTypeCode: 1, damageType: 'Cosmetic / Review' }))
+          : regions;
     const elapsedMs = performance.now() - t0;
 
     return {
       imagePath,
       fileName: path.basename(imagePath),
+      rawW,
+      rawH,
       vehicle,
       zone,
       triageZone,
       neuralClipBps,
       scharrSev,
       zigSev: zSummary[0],
-      regCount,
-      regions,
-      adasReq,
-      jigReq,
+      regCount: effectiveRegions.length,
+      regions: effectiveRegions,
+      adasReq: triageZone === 'confirmed' ? adasReq : false,
+      jigReq: triageZone === 'confirmed' ? jigReq : false,
       consensus,
       isConfirmedVerdict,
       isReviewVerdict,
@@ -600,7 +646,7 @@ async function main() {
   let intactClean = 0;
   for (let i = 0; i < intactFiles.length; i++) {
     const f = intactFiles[i];
-    const vehicle = ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length];
+    const vehicle = resolveIntactControlVehicle(f, ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length]);
     const clipRes = clipResults.get(`intact-${i}`);
     const res = runSinglePhoto(path.join(INTACT_IMG_DIR, f), clipRes, vehicle);
     if (res.triageZone === 'confirmed') intactConfirmedFp++;
@@ -609,11 +655,17 @@ async function main() {
     intactResults.push(res);
   }
 
-  // ── GENERATE CLEAN SAMPLE A4 ESTIMATE DOCUMENT ──
+  // ── GENERATE CLEAN SAMPLE A4 ESTIMATE DOCUMENT (Prefer upright landscape photo) ──
+  const hasEstimatedFlag = (r) =>
+    Object.values(r.oemMatch?.panelParts || {}).some((m) => m?.matchFlag === 'ESTIMATED_SIMILAR_MAKE_PART');
   const bestSample =
     crashResults
-      .filter((r) => r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2)
-      .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] || crashResults[0];
+      .filter((r) => r.rawW >= r.rawH && r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2 && hasEstimatedFlag(r))
+      .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] ||
+    crashResults
+      .filter((r) => r.rawW >= r.rawH && r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2)
+      .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] ||
+    crashResults[0];
 
   const rateCents = 11000n;
   const rr = [];
@@ -763,24 +815,49 @@ async function main() {
 
   fs.writeFileSync(path.join(CORPUS_DIR, 'BENCHMARK_REPORT.json'), JSON.stringify(summary, null, 2));
 
-  // Export clean Playwright cockpit snapshot JSON (3 compact triage photos under localStorage quota)
-  const isCompact = (r) => fs.statSync(r.imagePath).size < 900_000;
-  const cleanSample = intactResults.find((r) => r.triageZone === 'clean' && isCompact(r)) || intactResults.find(isCompact) || intactResults[0];
-  const reviewSample = crashResults.find((r) => r.triageZone === 'review' && isCompact(r)) || intactResults.find((r) => r.triageZone === 'review' && isCompact(r)) || crashResults.find(isCompact) || crashResults[0];
-  const hasEstimatedPart = (r) => Object.values(r.oemMatch?.panelParts || {}).some((m) => m?.matchFlag === 'ESTIMATED_SIMILAR_MAKE_PART');
+  // Export clean Playwright cockpit snapshot JSON (3 angles aligned to the SAME vehicle make/model!)
+  const isCompactUpright = (r) => fs.statSync(r.imagePath).size < 900_000 && r.rawW >= r.rawH;
   const confirmedSample =
     crashResults
-      .filter((r) => r.triageZone === 'confirmed' && isCompact(r) && hasEstimatedPart(r))
+      .filter((r) => r.triageZone === 'confirmed' && isCompactUpright(r) && hasEstimatedFlag(r))
       .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] ||
     crashResults
-      .filter((r) => r.triageZone === 'confirmed' && isCompact(r))
+      .filter((r) => r.triageZone === 'confirmed' && isCompactUpright(r))
       .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] ||
     bestSample;
-  const toUiPhoto = (res, id) => ({
+  const targetVeh = confirmedSample.vehicle;
+  const reviewRaw =
+    crashResults.find((r) => r.triageZone === 'review' && isCompactUpright(r)) ||
+    intactResults.find((r) => r.triageZone === 'review' && isCompactUpright(r)) ||
+    crashResults.find(isCompactUpright) ||
+    crashResults[0];
+  const reviewKwMap = {};
+  for (const p of reviewRaw.detectedPanels || []) reviewKwMap[p.code] = p.kw;
+  const reviewSameVehOem = matchDetectedPanelsToAuCatalog({
+    make: targetVeh.make,
+    model: targetVeh.model,
+    panelCodes: (reviewRaw.detectedPanels || []).map((p) => p.code),
+    partKeywords: reviewKwMap,
+  });
+  const reviewSample = {
+    ...reviewRaw,
+    vehicle: targetVeh,
+    oemMatch: reviewSameVehOem,
+  };
+  const cleanRaw =
+    intactResults.find((r) => r.triageZone === 'clean' && makeMatches(r.vehicle.make, targetVeh.make) && isCompactUpright(r)) ||
+    intactResults.find((r) => r.triageZone === 'clean' && isCompactUpright(r)) ||
+    intactResults[0];
+  const cleanSample = {
+    ...cleanRaw,
+    regions: [],
+    detectedPanels: [],
+  };
+  const toUiPhoto = (res, id, customCaption) => ({
     id,
     fileName: res.fileName,
     zone: res.zone,
-    caption: `${res.vehicle.year} ${res.vehicle.make} ${res.vehicle.model} — ${res.triageZone.toUpperCase()} (${Math.round(res.neuralClipBps / 100)}%)`,
+    caption: customCaption || `${res.vehicle.year} ${res.vehicle.make} ${res.vehicle.model} — ${res.triageZone.toUpperCase()} (${Math.round(res.neuralClipBps / 100)}%)`,
     capturedAt: '2026-12-06',
     dataUrl: `data:image/jpeg;base64,${fs.readFileSync(res.imagePath).toString('base64')}`,
     pixelAnalysis: {
@@ -827,6 +904,7 @@ async function main() {
                 priceAudExGst: hit.priceAudExGst,
                 itemWebUrl: '',
                 matchFlag: hit.matchFlag,
+                matchedMake: hit.make,
                 matchedModel: hit.model,
               }
             : undefined,
