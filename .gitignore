@@ -11,3 +11,5 @@ vision-gleam/build/
 vision-zig/zig-cache/
 vision-zig/zig-out/
 tests/benchmark_corpus/
+THECEVAPIPROJECT/
+*.safetensors
