@@ -58,10 +58,10 @@ const DAMAGE_TYPES = [
 function parseCliArgs() {
   const opts = {
     photo: DEFAULT_PHOTO,
-    make: 'Volkswagen',
-    model: 'Amarok',
+    make: 'Ford',
+    model: 'Ranger',
     year: '2020',
-    vin: 'WV1ZZZ2HZLA029418',
+    vin: 'MPBUMFF60LX412890',
     classId: 'ute',
     classMult: 1.2,
     pabvCents: 4850000,
@@ -390,7 +390,9 @@ async function main() {
   const parts = [];
   for (const p of detectedPanels) {
     const m = oemMatch.panelParts?.[p.code];
-    if (p.action === 'Replace (Genuine OEM)' && m && m.supplyType !== 'OEM') {
+    if (p.spec.pnt === 0 && (p.action === 'Replace + Paint' || p.action === 'Replace (Genuine OEM)')) {
+      p.action = m && m.supplyType !== 'OEM' ? 'Replace (Aftermarket)' : 'Replace (Genuine OEM)';
+    } else if (p.action === 'Replace (Genuine OEM)' && m && m.supplyType !== 'OEM') {
       p.action = 'Replace + Paint';
     }
     const rrH = Math.round(p.spec.rr * opts.classMult * 10) / 10;

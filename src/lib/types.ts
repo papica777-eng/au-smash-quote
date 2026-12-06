@@ -92,6 +92,7 @@ export type PanelRepairAction =
   | 'Replace + Paint'
   | 'Cut & Weld Replace + Align'
   | 'Replace (Genuine OEM)'
+  | 'Replace (Aftermarket)'
   | 'Panel Repair + Paint'
   | 'Minor Repair / Blend'
   | 'Inspect & Aim / Test';

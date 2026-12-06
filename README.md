@@ -68,7 +68,7 @@ Evaluated **blind (zero impact-zone hint)** on **80 real collision images + 27 i
 ### Generated A4 Estimate Document (`2021 Toyota Hilux` — 107-Car Blind Evaluation Output)
 - **Grand Total:** Ex-GST `A$10,860.56` + GST `A$1,086.06` = **`A$11,946.62 Inc-GST`**
 - **Detected vs Ground-Truth (`Front`):** `8` AI panels (`FR-BUMP [TO-REAR-BUMPER]`, `FR-BONNET [VERIFY-RRP]`, `FR-GUARD [5380112B10]`, `FR-HEADL [TO-HEADLAMP]`, `FR-GRILLE [TO-GRILLE]`, `GL-WIND [VERIFY-RRP]`, `SD-RDOOR-REP [VERIFY-RRP]`, `FR-RADSUP [VERIFY-RRP]`) — zero opposite-zone `RR-*` leaks
-- **Sample Output:** [`SAMPLE_GENERATED_ESTIMATE.html`](tests/benchmark_corpus/SAMPLE_GENERATED_ESTIMATE.html) · Client 2-Page PDF: [`AutoQuote_AU_Client_Sample_Pack.pdf`](docs/AutoQuote_AU_Client_Sample_Pack.pdf) (`2020 Mitsubishi Outlander`, `A$10,727.31 Inc-GST`)
+- **Sample Output:** [`SAMPLE_GENERATED_ESTIMATE.html`](tests/benchmark_corpus/SAMPLE_GENERATED_ESTIMATE.html) · Client 2-Page PDF: [`AutoQuote_AU_Client_Sample_Pack.pdf`](docs/AutoQuote_AU_Client_Sample_Pack.pdf) (`2020 Ford Ranger`, `A$11,539.08 Inc-GST`)
 
 ![Generated A4 Collision Repair Estimate with Merkle Proof](docs/screenshots/a4-estimate-merkle.png)
 

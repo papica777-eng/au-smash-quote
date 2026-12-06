@@ -61,6 +61,7 @@
     { label: 'Replace + Paint', code: 3 },
     { label: 'Cut & Weld Replace + Align', code: 4 },
     { label: 'Replace (Genuine OEM)', code: 3 },
+    { label: 'Replace (Aftermarket)', code: 3 },
     { label: 'Panel Repair + Paint', code: 2 },
     { label: 'Minor Repair / Blend', code: 1 },
     { label: 'Inspect & Aim / Test', code: 1 },

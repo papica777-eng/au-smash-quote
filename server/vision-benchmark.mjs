@@ -701,7 +701,9 @@ async function main() {
 
   for (const p of bestSample.detectedPanels) {
     const matched = bestSample.oemMatch.panelParts[p.code];
-    if (p.action === 'Replace (Genuine OEM)' && matched && matched.supplyType !== 'OEM') {
+    if (p.spec.pnt === 0 && (p.action === 'Replace + Paint' || p.action === 'Replace (Genuine OEM)')) {
+      p.action = matched && matched.supplyType !== 'OEM' ? 'Replace (Aftermarket)' : 'Replace (Genuine OEM)';
+    } else if (p.action === 'Replace (Genuine OEM)' && matched && matched.supplyType !== 'OEM') {
       p.action = 'Replace + Paint';
     }
     const rrH = Math.round(p.spec.rr * bestSample.vehicle.classMult * 10) / 10;

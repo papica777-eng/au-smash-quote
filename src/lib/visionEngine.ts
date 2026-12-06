@@ -834,7 +834,13 @@ export async function runPolyglotDamageAssessment(
               matchedMake: hit.make,
               matchedModel: hit.model,
             };
-            if (panel.action === 'Replace (Genuine OEM)' && hit.supplyType !== 'OEM') {
+            if (
+              panel.estimatedPaintHours === 0 &&
+              (panel.action === 'Replace + Paint' || panel.action === 'Replace (Genuine OEM)')
+            ) {
+              panel.action =
+                hit.supplyType !== 'OEM' ? 'Replace (Aftermarket)' : 'Replace (Genuine OEM)';
+            } else if (panel.action === 'Replace (Genuine OEM)' && hit.supplyType !== 'OEM') {
               panel.action = 'Replace + Paint';
             }
           }

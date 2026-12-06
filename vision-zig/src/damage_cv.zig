@@ -112,6 +112,7 @@ const WheelCandidate = struct {
     cx: i32 = 0,
     cy: i32 = 0,
     r: i32 = 0,
+    aspect_x: f32 = 1.0,
     score: f32 = 0.0,
 };
 
@@ -375,11 +376,12 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     const body_sat_mean = if (center_count > 0) sat_sum_center / @as(f32, @floatFromInt(center_count)) else 0.15;
     const body_lum_mean = if (center_count > 0) lum_sum_center / @as(f32, @floatFromInt(center_count)) else 0.45;
 
-    // ── PASS 1c: SOUL-VIS-02 Circular Wheel / Spare-Tyre Exclusion Detector ──
+    // ── PASS 1c: SOUL-VIS-02 Circular & 3/4-Elliptical Wheel / Alloy Rim Exclusion Detector ──
     const wi_pre: i32 = @intCast(w);
     const hi_pre: i32 = @intCast(h);
     const min_wh = @min(w, h);
-    const radii_pct = [6]usize{ 11, 14, 17, 21, 25, 29 };
+    const radii_pct = [7]usize{ 9, 12, 15, 18, 22, 26, 30 };
+    const aspect_options = [2]f32{ 1.0, 0.72 };
     const stride_x: usize = @max(@as(usize, 2), w / 28);
     const stride_y: usize = @max(@as(usize, 2), h / 22);
     const cy_start: usize = (h * 45) / 100;
@@ -387,7 +389,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     const cx_start: usize = (w * 10) / 100;
     const cx_end: usize = (w * 90) / 100;
 
-    var wheel_cands: [24]WheelCandidate = [_]WheelCandidate{.{}} ** 24;
+    var wheel_cands: [32]WheelCandidate = [_]WheelCandidate{.{}} ** 32;
     var wheel_cand_count: usize = 0;
 
     for (radii_pct) |rpct| {
@@ -396,123 +398,160 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         const rf_val: f32 = @floatFromInt(r_u);
         const ri: i32 = @intCast(r_u);
 
-        var cy_u: usize = cy_start;
-        while (cy_u < cy_end) : (cy_u += stride_y) {
-            const cyi: i32 = @intCast(cy_u);
-            var cx_u: usize = cx_start;
-            while (cx_u < cx_end) : (cx_u += stride_x) {
-                const cxi: i32 = @intCast(cx_u);
-                const half_r = @divTrunc(ri, 2);
-                if (cxi < half_r or cxi + half_r >= wi_pre) continue;
+        for (aspect_options) |aspect_x| {
+            const half_r = @divTrunc(@as(i32, @intFromFloat(@round(rf_val * aspect_x))), 2);
 
-                var ring_hits: u32 = 0;
-                var upper_hits: u32 = 0;
-                var edge_bottom_misses: u32 = 0;
-                var quad_hits = [4]u32{ 0, 0, 0, 0 };
-                var outer_lum_sum: f32 = 0.0;
-                var outer_sat_sum: f32 = 0.0;
-                var outer_samples: f32 = 0.0;
+            var cy_u: usize = cy_start;
+            while (cy_u < cy_end) : (cy_u += stride_y) {
+                const cyi: i32 = @intCast(cy_u);
+                var cx_u: usize = cx_start;
+                while (cx_u < cx_end) : (cx_u += stride_x) {
+                    const cxi: i32 = @intCast(cx_u);
+                    if (cxi < half_r or cxi + half_r >= wi_pre) continue;
 
-                var k: usize = 0;
-                while (k < RING_ANGLES) : (k += 1) {
-                    const c = COS16[k];
-                    const s = SIN16[k];
-                    var dir_dark = false;
+                    var ring_hits: u32 = 0;
+                    var upper_hits: u32 = 0;
+                    var outer_edge_hits: u32 = 0;
+                    var edge_bottom_misses: u32 = 0;
+                    var bright_outer_spikes: u32 = 0;
+                    var noisy_outer_samples: u32 = 0;
+                    var quad_hits = [4]u32{ 0, 0, 0, 0 };
+                    var outer_lum_sum: f32 = 0.0;
+                    var outer_sat_sum: f32 = 0.0;
+                    var outer_samples: f32 = 0.0;
 
-                    // Sample dual radii inside tyre rubber band (0.83R and 0.96R)
-                    const rads = [2]f32{ rf_val * 0.83, rf_val * 0.96 };
-                    for (rads) |rr| {
-                        const sx = cxi + @as(i32, @intFromFloat(@round(c * rr)));
-                        const sy = cyi + @as(i32, @intFromFloat(@round(s * rr)));
-                        if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
-                            const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
-                            outer_lum_sum += g_lum[pidx];
-                            outer_sat_sum += g_sat[pidx];
-                            outer_samples += 1.0;
-                            if (g_lum[pidx] < 0.28 and g_sat[pidx] < 0.35) {
-                                dir_dark = true;
+                    var k: usize = 0;
+                    while (k < RING_ANGLES) : (k += 1) {
+                        const c = COS16[k];
+                        const s = SIN16[k];
+                        var dir_dark = false;
+
+                        // Sample dual radii inside tyre rubber band (0.83R and 0.96R)
+                        const rads = [2]f32{ rf_val * 0.83, rf_val * 0.96 };
+                        for (rads, 0..) |rr, r_idx| {
+                            const sx = cxi + @as(i32, @intFromFloat(@round(c * rr * aspect_x)));
+                            const sy = cyi + @as(i32, @intFromFloat(@round(s * rr)));
+                            if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
+                                const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
+                                const lv_o = g_lum[pidx];
+                                outer_lum_sum += lv_o;
+                                outer_sat_sum += g_sat[pidx];
+                                outer_samples += 1.0;
+                                if (lv_o > 0.62) bright_outer_spikes += 1;
+                                const local_jump = if (sx > 0 and sx + 1 < wi_pre and sy > 0 and sy + 1 < hi_pre)
+                                    @max(
+                                        @abs(lv_o - g_lum[pidx - 1]),
+                                        @max(@abs(lv_o - g_lum[pidx + 1]), @max(@abs(lv_o - g_lum[pidx - w]), @abs(lv_o - g_lum[pidx + w]))),
+                                    )
+                                else
+                                    0.0;
+                                if (local_jump > 0.22) noisy_outer_samples += 1;
+                                // Support dark black rubber AND sunlit dusty neutral grey tyres, rejecting jagged crush
+                                if (local_jump <= 0.25 and ((lv_o < 0.28 and g_sat[pidx] < 0.35) or (lv_o < 0.48 and g_sat[pidx] < 0.24))) {
+                                    dir_dark = true;
+                                    if (r_idx == 1) outer_edge_hits += 1;
+                                }
+                            } else if (sy >= hi_pre and sy > cyi and cy_u > (h * 56) / 100) {
+                                edge_bottom_misses += 1;
                             }
-                        } else if (sy >= hi_pre and sy > cyi and cy_u > (h * 56) / 100) {
-                            edge_bottom_misses += 1;
+                        }
+
+                        if (dir_dark) {
+                            ring_hits += 1;
+                            quad_hits[k / 4] += 1;
+                            if (k >= 9 and k <= 15) upper_hits += 1;
                         }
                     }
 
-                    if (dir_dark) {
-                        ring_hits += 1;
-                        quad_hits[k / 4] += 1;
-                        if (k >= 9 and k <= 15) upper_hits += 1;
+                    // Bottom-cropped wheel tolerance & tyre ring smoothness guard (rejects metal crush patches)
+                    const effective_hits = ring_hits + @min(@as(u32, 2), edge_bottom_misses);
+                    if (effective_hits < 11 or upper_hits < 4 or bright_outer_spikes >= 5 or noisy_outer_samples >= 6) continue;
+                    var quads_ok: u32 = 0;
+                    for (quad_hits) |qh| {
+                        if (qh >= 2) quads_ok += 1;
                     }
-                }
+                    if (quads_ok < 3 or outer_samples < 12.0) continue;
 
-                // Bottom-cropped wheel tolerance: up to 3 bottom rim rays may clip floor edge
-                const effective_hits = ring_hits + @min(@as(u32, 2), edge_bottom_misses);
-                if (effective_hits < 11 or upper_hits < 4) continue;
-                var quads_ok: u32 = 0;
-                for (quad_hits) |qh| {
-                    if (qh >= 2) quads_ok += 1;
-                }
-                if (quads_ok < 3 or outer_samples < 12.0) continue;
+                    // Sample 12 inner rim / alloy spoke points (0.30R and 0.56R)
+                    var inner_lum_sum: f32 = 0.0;
+                    var inner_sat_sum: f32 = 0.0;
+                    var inner_lum_min: f32 = 1.0;
+                    var inner_lum_max: f32 = 0.0;
+                    var inner_samples: f32 = 0.0;
 
-                // Sample 12 inner rim / hub points (0.30R and 0.56R)
-                var inner_lum_sum: f32 = 0.0;
-                var inner_sat_sum: f32 = 0.0;
-                var inner_lum_min: f32 = 1.0;
-                var inner_lum_max: f32 = 0.0;
-                var inner_samples: f32 = 0.0;
-
-                k = 0;
-                while (k < 12) : (k += 1) {
-                    const idx16 = (k * 4) % RING_ANGLES;
-                    const rr = if (k < 6) rf_val * 0.30 else rf_val * 0.56;
-                    const sx = cxi + @as(i32, @intFromFloat(@round(COS16[idx16] * rr)));
-                    const sy = cyi + @as(i32, @intFromFloat(@round(SIN16[idx16] * rr)));
-                    if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
-                        const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
-                        const lv = g_lum[pidx];
-                        const sv = g_sat[pidx];
-                        inner_lum_sum += lv;
-                        inner_sat_sum += sv;
-                        if (lv < inner_lum_min) inner_lum_min = lv;
-                        if (lv > inner_lum_max) inner_lum_max = lv;
-                        inner_samples += 1.0;
+                    k = 0;
+                    while (k < 12) : (k += 1) {
+                        const idx16 = (k * 4) % RING_ANGLES;
+                        const rr = if (k < 6) rf_val * 0.30 else rf_val * 0.56;
+                        const sx = cxi + @as(i32, @intFromFloat(@round(COS16[idx16] * rr * aspect_x)));
+                        const sy = cyi + @as(i32, @intFromFloat(@round(SIN16[idx16] * rr)));
+                        if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
+                            const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
+                            const lv = g_lum[pidx];
+                            const sv = g_sat[pidx];
+                            inner_lum_sum += lv;
+                            inner_sat_sum += sv;
+                            if (lv < inner_lum_min) inner_lum_min = lv;
+                            if (lv > inner_lum_max) inner_lum_max = lv;
+                            inner_samples += 1.0;
+                        }
                     }
-                }
-                if (inner_samples < 6.0 or inner_lum_max < 0.25) continue;
+                    if (inner_samples < 6.0 or inner_lum_max < 0.28) continue;
 
-                const out_l = outer_lum_sum / outer_samples;
-                const out_s = outer_sat_sum / outer_samples;
-                const in_l = inner_lum_sum / inner_samples;
-                const in_s = inner_sat_sum / inner_samples;
-                const rim_contrast = inner_lum_max - inner_lum_min;
+                    const out_l = outer_lum_sum / outer_samples;
+                    const out_s = outer_sat_sum / outer_samples;
+                    const in_l = inner_lum_sum / inner_samples;
+                    const in_s = inner_sat_sum / inner_samples;
+                    const rim_contrast = inner_lum_max - inner_lum_min;
 
-                const is_wheel_rim =
-                    (in_l > out_l + 0.05) or
-                    (in_s > out_s + 0.11) or
-                    (rim_contrast > 0.21);
-                if (!is_wheel_rim) continue;
+                    const is_wheel_rim =
+                        (out_l < 0.48 and out_s < 0.28) and
+                        ((in_l > out_l + 0.08) or (in_s > out_s + 0.12 and in_l >= out_l));
+                    if (!is_wheel_rim) continue;
 
-                const score = @as(f32, @floatFromInt(effective_hits)) +
-                    clamp01((in_l - out_l) * 3.0) * 4.0 +
-                    clamp01((in_s - out_s) * 2.5) * 4.0 +
-                    clamp01(rim_contrast * 2.0) * 2.0;
-
-                if (wheel_cand_count < wheel_cands.len) {
-                    wheel_cands[wheel_cand_count] = .{ .cx = cxi, .cy = cyi, .r = ri, .score = score };
-                    wheel_cand_count += 1;
-                } else {
-                    var min_i: usize = 0;
-                    for (1..wheel_cands.len) |wi_idx| {
-                        if (wheel_cands[wi_idx].score < wheel_cands[min_i].score) min_i = wi_idx;
+                    // Detect radial high-contrast alloy spoke alternation across 0.45R
+                    var spoke_jumps: u32 = 0;
+                    var prev_spoke_l: f32 = in_l;
+                    k = 0;
+                    while (k < 8) : (k += 1) {
+                        const idx16 = k * 2;
+                        const rr = rf_val * 0.45;
+                        const sx = cxi + @as(i32, @intFromFloat(@round(COS16[idx16] * rr * aspect_x)));
+                        const sy = cyi + @as(i32, @intFromFloat(@round(SIN16[idx16] * rr)));
+                        if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
+                            const lv = g_lum[@as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx))];
+                            if (k > 0 and @abs(lv - prev_spoke_l) > 0.12) spoke_jumps += 1;
+                            prev_spoke_l = lv;
+                        }
                     }
-                    if (score > wheel_cands[min_i].score) {
-                        wheel_cands[min_i] = .{ .cx = cxi, .cy = cyi, .r = ri, .score = score };
+                    const spoke_bonus: f32 = if (spoke_jumps >= 3) 2.5 else 0.0;
+
+                    const score = @as(f32, @floatFromInt(effective_hits)) +
+                        (@as(f32, @floatFromInt(outer_edge_hits)) * 0.5) +
+                        clamp01((in_l - out_l) * 3.0) * 4.0 +
+                        clamp01((in_s - out_s) * 2.5) * 4.0 +
+                        clamp01(rim_contrast * 2.0) * 2.5 +
+                        spoke_bonus +
+                        (@as(f32, @floatFromInt(rpct)) * 0.12);
+
+                    if (wheel_cand_count < wheel_cands.len) {
+                        wheel_cands[wheel_cand_count] = .{ .cx = cxi, .cy = cyi, .r = ri, .aspect_x = aspect_x, .score = score };
+                        wheel_cand_count += 1;
+                    } else {
+                        var min_i: usize = 0;
+                        for (1..wheel_cands.len) |wi_idx| {
+                            if (wheel_cands[wi_idx].score < wheel_cands[min_i].score) min_i = wi_idx;
+                        }
+                        if (score > wheel_cands[min_i].score) {
+                            wheel_cands[min_i] = .{ .cx = cxi, .cy = cyi, .r = ri, .aspect_x = aspect_x, .score = score };
+                        }
                     }
                 }
             }
         }
     }
 
-    // Sort descending & keep top 4 non-overlapping wheels
+    // Sort descending & keep top 6 non-overlapping wheels
     if (wheel_cand_count > 1) {
         var wa: usize = 1;
         while (wa < wheel_cand_count) : (wa += 1) {
@@ -525,7 +564,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         }
     }
 
-    var wheels_kept: [4]WheelCandidate = [_]WheelCandidate{.{}} ** 4;
+    var wheels_kept: [6]WheelCandidate = [_]WheelCandidate{.{}} ** 6;
     var wheels_detected_count: u32 = 0;
     for (0..wheel_cand_count) |ci_w| {
         const cand = wheel_cands[ci_w];
@@ -540,12 +579,13 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 break;
             }
         }
-        if (!overlaps and wheels_detected_count < 4) {
+        if (!overlaps and wheels_detected_count < 6) {
             wheels_kept[wheels_detected_count] = cand;
             wheels_detected_count += 1;
         }
     }
 
+    // Dilate wheel/arch suppression zone by ~32% so tyres, spokes, and arch rims are excluded
     var wheel_masked_pixels: u32 = 0;
     if (wheels_detected_count > 0) {
         y = 0;
@@ -556,11 +596,13 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 const xi_w: i32 = @intCast(x);
                 for (0..wheels_detected_count) |ki| {
                     const wh = wheels_kept[ki];
-                    const dx = xi_w - wh.cx;
-                    const dy = yi_w - wh.cy;
-                    const r_pad = (@as(f32, @floatFromInt(wh.r)) * 1.06);
-                    const r_sq: i32 = @intFromFloat(r_pad * r_pad);
-                    if (dx * dx + dy * dy <= r_sq) {
+                    const dx_f: f32 = @floatFromInt(xi_w - wh.cx);
+                    const dy_f: f32 = @floatFromInt(yi_w - wh.cy);
+                    const rx_pad = @max(1.0, @as(f32, @floatFromInt(wh.r)) * wh.aspect_x * 1.30);
+                    const ry_pad = @max(1.0, @as(f32, @floatFromInt(wh.r)) * 1.30);
+                    const nx_w = dx_f / rx_pad;
+                    const ny_w = dy_f / ry_pad;
+                    if (nx_w * nx_w + ny_w * ny_w <= 1.0) {
                         const idx = y * w + x;
                         if (g_soul_mask[idx] != SOUL_MASK_WHEEL) {
                             g_soul_mask[idx] = SOUL_MASK_WHEEL;
@@ -803,7 +845,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     while (ci < GRID_CELLS) : (ci += 1) {
         const px_c = g_cells[ci].pixel_count;
         if (px_c > 0) {
-            const wheel_dom = g_cells[ci].wheel_count * 100 >= px_c * 42;
+            const wheel_dom = g_cells[ci].wheel_count * 100 >= px_c * 22;
             const glare_dom = g_cells[ci].glare_count * 100 >= px_c * 55;
             const unmasked_u = px_c -| (g_cells[ci].wheel_count + g_cells[ci].glare_count);
             if (wheel_dom or glare_dom or unmasked_u < 4) {
@@ -825,7 +867,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     while (ci < GRID_CELLS) : (ci += 1) {
         const px_c = g_cells[ci].pixel_count;
         if (px_c == 0) continue;
-        if (g_cells[ci].wheel_count * 100 >= px_c * 42 or g_cells[ci].glare_count * 100 >= px_c * 55) continue;
+        if (g_cells[ci].wheel_count * 100 >= px_c * 22 or g_cells[ci].glare_count * 100 >= px_c * 55) continue;
         const row = ci / GRID_COLS;
         const col = ci % GRID_COLS;
         // SOUL-VIS-06: Peripheral Curb / Tree-Canopy / Sky-Border Guard
@@ -935,6 +977,64 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         const y0: u32 = @intCast((min_row * 1000) / GRID_ROWS);
         const x1: u32 = @intCast(((max_col + 1) * 1000) / GRID_COLS);
         const y1: u32 = @intCast(((max_row + 1) * 1000) / GRID_ROWS);
+        const rcx: u32 = (x0 + x1) / 2;
+        const rcy: u32 = (y0 + y1) / 2;
+
+        // SOUL-VIS-07: Foreground Vehicle ROI Filter
+        // Reject top ~20% background strip (sky/trees/roofline clutter) and upper-corner yard cars
+        if ((y0 < 200 and y1 <= 360) or (rcy < 220 and y1 < 380)) continue;
+        if (rcy < 360 and (rcx < 200 or rcx > 680) and y1 <= 400) continue;
+        // Require intersection with primary centered foreground vehicle silhouette [200..800] x [320..820]
+        const sil_x0 = @max(x0, @as(u32, 200));
+        const sil_x1 = @min(x1, @as(u32, 800));
+        const sil_y0 = @max(y0, @as(u32, 320));
+        const sil_y1 = @min(y1, @as(u32, 820));
+        if (!(sil_x0 < sil_x1 and sil_y0 < sil_y1)) continue;
+
+        // Hard Wheel/Rim BBox Guard: reject any box whose center or >25% area hits a dilated wheel
+        if (wheels_detected_count > 0) {
+            const wf_r: f32 = @floatFromInt(w);
+            const hf_r: f32 = @floatFromInt(h);
+            const rcx_px = (@as(f32, @floatFromInt(rcx)) * wf_r) / 1000.0;
+            const rcy_px = (@as(f32, @floatFromInt(rcy)) * hf_r) / 1000.0;
+            const rx0_px = (@as(f32, @floatFromInt(x0)) * wf_r) / 1000.0;
+            const ry0_px = (@as(f32, @floatFromInt(y0)) * hf_r) / 1000.0;
+            const rx1_px = (@as(f32, @floatFromInt(x1)) * wf_r) / 1000.0;
+            const ry1_px = (@as(f32, @floatFromInt(y1)) * hf_r) / 1000.0;
+            const reg_area = @max(1.0, (rx1_px - rx0_px) * (ry1_px - ry0_px));
+
+            var hits_wheel = false;
+            for (0..wheels_detected_count) |ki| {
+                const wh = wheels_kept[ki];
+                const wcx_f: f32 = @floatFromInt(wh.cx);
+                const wcy_f: f32 = @floatFromInt(wh.cy);
+                const wr_f: f32 = @floatFromInt(wh.r);
+                const rx_ctr = @max(1.0, wr_f * wh.aspect_x * 1.38);
+                const ry_ctr = @max(1.0, wr_f * 1.38);
+                const dx_c = (rcx_px - wcx_f) / rx_ctr;
+                const dy_c = (rcy_px - wcy_f) / ry_ctr;
+                if (dx_c * dx_c + dy_c * dy_c <= 1.0) {
+                    hits_wheel = true;
+                    break;
+                }
+                const wx0_f = wcx_f - wr_f * wh.aspect_x * 1.32;
+                const wx1_f = wcx_f + wr_f * wh.aspect_x * 1.32;
+                const wy0_f = wcy_f - wr_f * 1.32;
+                const wy1_f = wcy_f + wr_f * 1.32;
+                const ix0_w = @max(rx0_px, wx0_f);
+                const ix1_w = @min(rx1_px, wx1_f);
+                const iy0_w = @max(ry0_px, wy0_f);
+                const iy1_w = @min(ry1_px, wy1_f);
+                if (ix0_w < ix1_w and iy0_w < iy1_w) {
+                    const inter_w = (ix1_w - ix0_w) * (iy1_w - iy0_w);
+                    if (inter_w * 4.0 > reg_area) {
+                        hits_wheel = true;
+                        break;
+                    }
+                }
+            }
+            if (hits_wheel) continue;
+        }
 
         g_found_regions[found_count] = .{
             .x0 = x0,
@@ -1194,4 +1294,36 @@ test "SOUL-VIS-02 excludes circular spare tyre and locks onto crumpled fender ab
     // Primary bounding box must sit on the upper fender damage, NOT on the bottom spare tyre
     const box_y1 = g_regions_out[3];
     try std.testing.expect(box_y1 <= 560);
+}
+
+test "SOUL-VIS-07 suppresses top-20% and upper-corner background yard cars while keeping foreground damage" {
+    const w: u32 = 160;
+    const h: u32 = 96;
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const idx = (y * w + x) * 4;
+            const is_top_clutter = (x >= 20 and x <= 55 and y >= 2 and y <= 16);
+            const is_corner_car = (x >= 118 and x <= 156 and y >= 14 and y <= 30);
+            const is_foreground_dmg = (x >= 72 and x <= 116 and y >= 42 and y <= 76);
+            if (is_top_clutter or is_corner_car or is_foreground_dmg) {
+                const pat = (x * 5 + y * 7) % 4;
+                const v: u8 = if (pat == 0) 235 else if (pat == 1) 18 else if (pat == 2) 140 else 32;
+                g_rgba_in[idx + 0] = v;
+                g_rgba_in[idx + 1] = v;
+                g_rgba_in[idx + 2] = v;
+            } else {
+                g_rgba_in[idx + 0] = 32;
+                g_rgba_in[idx + 1] = 88;
+                g_rgba_in[idx + 2] = 168;
+            }
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    const regs = analyze_damage_frame(w, h, 0);
+    try std.testing.expectEqual(@as(u32, 1), regs);
+    // Only centered foreground damage survives
+    try std.testing.expect(g_regions_out[1] >= 300);
+    try std.testing.expect(g_regions_out[0] >= 250 and g_regions_out[2] <= 850);
 }

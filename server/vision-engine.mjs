@@ -55,12 +55,12 @@ const KEYWORD_SYNONYMS = {
 };
 
 const ACCESSORY_NOISE_RE =
-  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bash\s*plate|sump\s*guard|stone\s*guard|bonnet\s*guard|headlight\s*guard|cladding|moulding|mould|garnish|arch\s*trim|wheel\s*arch|camera|reverse\s*camera|weatherstrip)\b/i;
+  /\b(protector|protectors|cover|covers|decal|decals|sticker|emblem|badge|weather\s*shield|weathershield|stalk\s*switch|rocker\s*switch|switch|bulb|socket|clip\s*x?\d*|clips|retainer|eyebrow|eyelid|tint|tinted|flares|flare|overlay|trim\s*tape|lip|splitter|spoiler|diffuser|fog\s*light|indicator|liner|mudflap|strut|hinge|latch|handle|fastener|rivet|kit|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bash\s*plate|sump\s*guard|stone\s*guard|bonnet\s*guard|headlight\s*guard|hood\s*guard|bonnet\s*scoop|scoop|cladding|moulding|mould|garnish|arch\s*trim|wheel\s*arch|camera|reverse\s*camera|weatherstrip)\b/i;
 
 const PANEL_MATCH_RULES = {
-  'FR-BUMP': { req: /\bbumper\b/i, forbid: /\b(tail\s*lamp|tail\s*light|rear\s*bumper|fog\s*light|sensor|grille|front\s*guard|bumper\s*guard|bull\s*bar|bullbar|nudge\s*bar)\b/i, minPrice: 120 },
+  'FR-BUMP': { req: /\bbumper\b/i, forbid: /\b(tail\s*lamp|tail\s*light|rear|step\s*bumper|tow\s*bar|tow\s*ball|rear\s*bumper|fog\s*light|sensor|grille|front\s*guard|bumper\s*guard|bull\s*bar|bullbar|nudge\s*bar)\b/i, minPrice: 120 },
   'FR-BONNET': { req: /\b(bonnet|hood)\b/i, forbid: /\b(protector|badge|decal|strut|hinge|scoop|guard)\b/i, minPrice: 150 },
-  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bumper\s*bar|stone\s*guard|bonnet\s*guard|headlight\s*guard|sump\s*guard|bash\s*plate|grille\s*guard|weather\s*shield|weathershield|cladding|moulding|mould)\b/i, minPrice: 100 },
+  'FR-GUARD': { req: /\b(guard|fender)\b/i, forbid: /\b(liner|flare|mudflap|rear|quarter|bonnet|hood|scoop|bull\s*bar|bullbar|nudge\s*bar|brush\s*bar|bumper\s*bar|stone\s*guard|bonnet\s*guard|headlight\s*guard|sump\s*guard|bash\s*plate|grille\s*guard|weather\s*shield|weathershield|cladding|moulding|mould)\b/i, minPrice: 100 },
   'FR-HEADL': { req: /\b(head\s*lamp|headlight)\b/i, forbid: /\b(protector|cover|switch|stalk|bulb|washer|tail)\b/i, minPrice: 120 },
   'FR-GRILLE': { req: /\bgrill/i, forbid: /\b(badge|emblem|lower\s*lip)\b/i, minPrice: 70 },
   'FR-RADSUP': { req: /\b(radiator\s*support|core\s*support|rad\s*support)\b/i, forbid: /\b(hose|cap|fan|bonnet|hood|bumper)\b/i, minPrice: 100 },
