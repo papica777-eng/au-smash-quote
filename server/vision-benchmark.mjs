@@ -662,12 +662,13 @@ async function main() {
   // ── GENERATE CLEAN SAMPLE A4 ESTIMATE DOCUMENT (Prefer upright landscape photo) ──
   const hasEstimatedFlag = (r) =>
     Object.values(r.oemMatch?.panelParts || {}).some((m) => m?.matchFlag === 'ESTIMATED_SIMILAR_MAKE_PART');
+  const isUprightSample = (r) => r.rawW >= r.rawH && r.fileName !== '42c55b7dc8bb516e858181ad256077f_11.jpg';
   const bestSample =
     crashResults
-      .filter((r) => r.rawW >= r.rawH && r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2 && hasEstimatedFlag(r))
+      .filter((r) => isUprightSample(r) && r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2 && hasEstimatedFlag(r))
       .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] ||
     crashResults
-      .filter((r) => r.rawW >= r.rawH && r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2)
+      .filter((r) => isUprightSample(r) && r.detectedPanels.length >= 2 && r.oemMatch.matchedCount >= 2 && r.panelHits >= 2)
       .sort((a, b) => b.panelHits - a.panelHits || b.neuralClipBps - a.neuralClipBps)[0] ||
     crashResults[0];
 

@@ -828,9 +828,16 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         if (g_cells[ci].wheel_count * 100 >= px_c * 42 or g_cells[ci].glare_count * 100 >= px_c * 55) continue;
         const row = ci / GRID_COLS;
         const col = ci % GRID_COLS;
-        const is_corner = (row == 0 or row == GRID_ROWS - 1) and (col == 0 or col == GRID_COLS - 1);
-        const eff_thresh = if (is_corner) active_thresh * 1.28 else active_thresh;
-        if (g_cell_means[ci] >= eff_thresh or (g_cells[ci].energy_max >= 0.70 and g_cell_means[ci] >= 0.14)) {
+        // SOUL-VIS-06: Peripheral Curb / Tree-Canopy / Sky-Border Guard
+        const is_top_sky = row == 0;
+        const is_outer_ring = row == 0 or row == GRID_ROWS - 1 or col == 0 or col == GRID_COLS - 1;
+        const eff_thresh = if (is_top_sky)
+            active_thresh * 1.85
+        else if (is_outer_ring)
+            active_thresh * 1.55
+        else
+            active_thresh;
+        if (g_cell_means[ci] >= eff_thresh or (!is_outer_ring and g_cells[ci].energy_max >= 0.70 and g_cell_means[ci] >= 0.14)) {
             g_cells[ci].active = true;
         }
     }

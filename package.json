@@ -21,6 +21,7 @@
     "test": "node --test tests/engine.test.mjs",
     "benchmark:vision": "node server/vision-benchmark.mjs",
     "capture:ui": "bun server/cdp-capture.mjs",
+    "export:client-pdf": "bun server/export-client-pdf.mjs",
     "zig:test": "zig test vision-zig/src/damage_cv.zig",
     "zig:build": "zig build-exe vision-zig/src/damage_cv.zig -target wasm32-freestanding -O ReleaseFast -fstrip -fno-entry -rdynamic -femit-bin=public/wasm/aeterna_zig_damage_cv.wasm",
     "gleam:test": "gleam test --target javascript",
