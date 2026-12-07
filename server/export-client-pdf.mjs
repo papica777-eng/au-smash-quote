@@ -74,6 +74,16 @@ function parseCliArgs() {
     else if (arg.startsWith('--model=')) opts.model = arg.slice(8);
     else if (arg.startsWith('--year=')) opts.year = arg.slice(7);
     else if (arg.startsWith('--vin=')) opts.vin = arg.slice(6);
+    else if (arg.startsWith('--out-docs=')) opts.outDocs = path.resolve(arg.slice(11));
+    else if (arg.startsWith('--out-desktop=')) opts.outDesktop = path.resolve(arg.slice(14));
+    else if (arg.startsWith('--class=')) {
+      const c = arg.slice(8).toLowerCase();
+      opts.classId = c;
+      opts.classMult = c === 'prestige' ? 1.3 : c === 'ute' ? 1.2 : c === 'suv' ? 1.15 : 1.0;
+    } else if (arg.startsWith('--pabv=')) {
+      const n = Number(arg.slice(7));
+      if (Number.isFinite(n) && n > 1000) opts.pabvCents = Math.round(n * 100);
+    }
   }
   return opts;
 }

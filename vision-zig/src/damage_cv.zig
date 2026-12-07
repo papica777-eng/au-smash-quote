@@ -428,7 +428,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     const hi_pre: i32 = @intCast(h);
     const min_wh = @min(w, h);
     const radii_pct = [7]usize{ 9, 12, 15, 18, 22, 26, 30 };
-    const aspect_options = [2]f32{ 1.0, 0.72 };
+    const aspect_options = [3]f32{ 1.0, 0.72, 0.54 };
     const stride_x: usize = @max(@as(usize, 2), w / 28);
     const stride_y: usize = @max(@as(usize, 2), h / 22);
     const cy_start: usize = (h * 45) / 100;
@@ -475,18 +475,25 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                         const s = SIN16[k];
                         var dir_dark = false;
 
-                        // Sample dual radii inside tyre rubber band (0.83R and 0.96R)
-                        const rads = [2]f32{ rf_val * 0.83, rf_val * 0.96 };
+                        // Sample dual radii inside outer tyre rubber band (0.90R and 0.98R)
+                        // so both SUV tyres and low-profile sport alloy tyres avoid the bright rim lip
+                        const rads = [2]f32{ rf_val * 0.90, rf_val * 0.98 };
                         for (rads, 0..) |rr, r_idx| {
                             const sx = cxi + @as(i32, @intFromFloat(@round(c * rr * aspect_x)));
                             const sy = cyi + @as(i32, @intFromFloat(@round(s * rr)));
                             if (sx >= 0 and sx < wi_pre and sy >= 0 and sy < hi_pre) {
                                 const pidx = @as(usize, @intCast(sy)) * w + @as(usize, @intCast(sx));
+                                // When YOLOv8n-seg mask ends right at the bottom tyre-road contact patch,
+                                // treat lower-half background road pixels as tyre-edge contact rather than bright spikes
+                                if (g_fg_mask_active != 0 and g_soul_mask[pidx] == SOUL_MASK_BACKGROUND) {
+                                    if (sy >= cyi) edge_bottom_misses += 1;
+                                    continue;
+                                }
                                 const lv_o = g_lum[pidx];
                                 outer_lum_sum += lv_o;
                                 outer_sat_sum += g_sat[pidx];
                                 outer_samples += 1.0;
-                                if (lv_o > 0.62) bright_outer_spikes += 1;
+                                if (r_idx == 1 and lv_o > 0.62) bright_outer_spikes += 1;
                                 const local_jump = if (sx > 0 and sx + 1 < wi_pre and sy > 0 and sy + 1 < hi_pre)
                                     @max(
                                         @abs(lv_o - g_lum[pidx - 1]),
@@ -495,8 +502,9 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                                 else
                                     0.0;
                                 if (local_jump > 0.22) noisy_outer_samples += 1;
-                                // Support dark black rubber AND sunlit dusty neutral grey tyres, rejecting jagged crush
-                                if (local_jump <= 0.25 and ((lv_o < 0.28 and g_sat[pidx] < 0.35) or (lv_o < 0.48 and g_sat[pidx] < 0.24))) {
+                                // Support dark black rubber (including cool blue-shade tyres where HSV sat inflates at low lum)
+                                // AND sunlit dusty neutral grey tyres, rejecting jagged crush
+                                if (local_jump <= 0.28 and ((lv_o < 0.24 and g_sat[pidx] < 0.60) or (lv_o < 0.32 and g_sat[pidx] < 0.38) or (lv_o < 0.48 and g_sat[pidx] < 0.24))) {
                                     dir_dark = true;
                                     if (r_idx == 1) outer_edge_hits += 1;
                                 }
@@ -513,13 +521,15 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                     }
 
                     // Bottom-cropped wheel tolerance & tyre ring smoothness guard (rejects metal crush patches)
-                    const effective_hits = ring_hits + @min(@as(u32, 2), edge_bottom_misses);
-                    if (effective_hits < 11 or upper_hits < 4 or bright_outer_spikes >= 5 or noisy_outer_samples >= 6) continue;
+                    const effective_hits = ring_hits + @min(@as(u32, 4), edge_bottom_misses);
+                    const min_hits: u32 = if (g_fg_mask_active != 0) 9 else 11;
+                    if (effective_hits < min_hits or upper_hits < 3 or bright_outer_spikes >= 5 or noisy_outer_samples >= 7) continue;
                     var quads_ok: u32 = 0;
                     for (quad_hits) |qh| {
                         if (qh >= 2) quads_ok += 1;
                     }
-                    if (quads_ok < 3 or outer_samples < 12.0) continue;
+                    const min_quads: u32 = if (g_fg_mask_active != 0) 2 else 3;
+                    if (quads_ok < min_quads or outer_samples < 10.0) continue;
 
                     // Sample 12 inner rim / alloy spoke points (0.30R and 0.56R)
                     var inner_lum_sum: f32 = 0.0;
@@ -530,7 +540,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
 
                     k = 0;
                     while (k < 12) : (k += 1) {
-                        const idx16 = (k * 4) % RING_ANGLES;
+                        const idx16 = (k * 3) % RING_ANGLES;
                         const rr = if (k < 6) rf_val * 0.30 else rf_val * 0.56;
                         const sx = cxi + @as(i32, @intFromFloat(@round(COS16[idx16] * rr * aspect_x)));
                         const sy = cyi + @as(i32, @intFromFloat(@round(SIN16[idx16] * rr)));
@@ -553,8 +563,9 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                     const in_s = inner_sat_sum / inner_samples;
                     const rim_contrast = inner_lum_max - inner_lum_min;
 
+                    const out_neutral = (out_l < 0.26 and out_s < 0.56) or (out_l < 0.48 and out_s < 0.30);
                     const is_wheel_rim =
-                        (out_l < 0.48 and out_s < 0.28) and
+                        out_neutral and
                         ((in_l > out_l + 0.08) or (in_s > out_s + 0.12 and in_l >= out_l));
                     if (!is_wheel_rim) continue;
 

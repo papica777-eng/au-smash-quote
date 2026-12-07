@@ -78,7 +78,8 @@ const PANEL_MATCH_RULES = {
 const SYNTHETIC_TAG_RE = /^[A-Z]{2,3}-(?:[A-Z0-9-]+-)?(?:FRONT|REAR|DOOR|TAIL|HEAD|BONNET|GRILLE|PARKING|REVERSE|GUARD|MIRROR|RADIATOR|ROCKER|WINDSCREEN)/;
 
 export function isSyntheticPartTag(partNo) {
-  return SYNTHETIC_TAG_RE.test(String(partNo || '').trim().toUpperCase());
+  const up = String(partNo || '').trim().toUpperCase();
+  return SYNTHETIC_TAG_RE.test(up) || /^(SDRIVE|XDRIVE)\d+[A-Z]*$/.test(up);
 }
 
 /**
@@ -88,7 +89,7 @@ export function isSyntheticPartTag(partNo) {
  */
 export function extractRealOemFromTitle(title) {
   const up = String(title || '').toUpperCase();
-  const ignoreRe = /^(MY\d{2}|PX\d|MK\d|SERIES|GEN\d|19\d{2}|20\d{2}|TGN\d+|KUN\d+|GGN\d+|NZE\d+|ZRE\d+|GSU\d+|W\d{3}|G\d{2}|F\d{2}|E\d{2}|12V|24V|LED|HID|OEM|4WD|AWD|SUV|UTE)$/;
+  const ignoreRe = /^(MY\d{2}|PX\d|MK\d|SERIES|GEN\d|19\d{2}|20\d{2}|TGN\d+|KUN\d+|GGN\d+|NZE\d+|ZRE\d+|GSU\d+|W\d{3}|G\d{2}|F\d{2}|E\d{2}|SDRIVE\d+[A-Z]*|XDRIVE\d+[A-Z]*|M\d{2,3}[A-Z]*|12V|24V|LED|HID|OEM|4WD|AWD|SUV|UTE)$/;
 
   // 1. Hyphenated OEM codes (e.g. 52119-0K992, 8651A-253WB, KB8A-50-221, 5K0-807-217)
   const hyphenMatches = up.match(/\b[A-Z0-9]{2,6}-[A-Z0-9]{2,6}(?:-[A-Z0-9]{2,5})?\b/g) || [];
