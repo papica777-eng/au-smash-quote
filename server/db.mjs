@@ -287,6 +287,28 @@ export function upsertCatalogItems(items, source = 'ebay-au') {
   return count;
 }
 
+/**
+ * Idempotently seeds verified Australian Capricorn OEM dealer parts from
+ * Geely Berwick (Autosports Castle Hill Pty Ltd, Quote #300468A, 03 DEC 2026)
+ * for Pakenham Mechanical & Smash Repairs into the Master SQLite catalog.
+ */
+export function seedVerifiedDealerParts() {
+  const geelyBerwickParts = [
+    { itemId: 'cap-geely-6608028539C15', partNo: 'GE-6608028539C15', description: 'GEELY FRONT FENDER LH / FRONT GUARD OEM (STOCK)', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Stock', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 268.30, priceAudIncGst: 295.13 },
+    { itemId: 'cap-geely-6608512782', partNo: 'GE-6608512782', description: 'GEELY FRONT BUMPER UPR / UPPER FRONT BUMPER BAR OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Special Order', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 364.19, priceAudIncGst: 400.61 },
+    { itemId: 'cap-geely-6608443643', partNo: 'GE-6608443643', description: 'GEELY ALLOY WHEEL RIM OEM (EX CHINA NO ETA)', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Ex China', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 565.13, priceAudIncGst: 621.64 },
+    { itemId: 'cap-geely-6608021633', partNo: 'GE-6608021633', description: 'GEELY BARRIER ASSY-FRT WHEEL TRIM LH / FRONT WHEEL ARCH LINER OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Special Order', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 140.24, priceAudIncGst: 154.26 },
+    { itemId: 'cap-geely-6608130371', partNo: 'GE-6608130371', description: 'GEELY COMBINATION HEADLAMP ASSY-LH F / FRONT LEFT HEADLIGHT OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Special Order', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 1170.64, priceAudIncGst: 1287.70 },
+    { itemId: 'cap-geely-6608021625', partNo: 'GE-6608021625', description: 'GEELY TRIM STRIP-FRT BUMPER LWR LH / FRONT BUMPER LOWER MOULDING OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Stock', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 84.93, priceAudIncGst: 93.42 },
+    { itemId: 'cap-geely-6608021645', partNo: 'GE-6608021645', description: 'GEELY BRACKET ASSY-FRT BUMPER MOUNTING OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Ex Sydney', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 12.68, priceAudIncGst: 13.95 },
+    { itemId: 'cap-geely-8894778050B01', partNo: 'GE-8894778050B01', description: 'GEELY SENSOR-ULTRASONIC BLACK TEXTUR / FRONT PARKING SENSOR OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Ex Melb', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 54.16, priceAudIncGst: 59.58 },
+    { itemId: 'cap-geely-6608199592', partNo: 'GE-6608199592', description: 'GEELY EMBLEM-FRT / FRONT GRILLE BADGE OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · Ex Melb', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 25.00, priceAudIncGst: 27.50 },
+    { itemId: 'cap-geely-6608400213', partNo: 'GE-6608400213', description: 'GEELY RADAR-SIDE OBSTACLE / ADAS BLIND SPOT RADAR SENSOR OEM', make: 'Geely', model: 'EX5', year: '2025-2026', supplyType: 'OEM', condition: 'New OEM · In Stock', supplier: 'Geely Berwick (Capricorn AU 3806)', priceAudExGst: 465.17, priceAudIncGst: 511.69 },
+  ];
+  upsertModels('Geely', ['EX5']);
+  return upsertCatalogItems(geelyBerwickParts, 'capricorn-dealer-quote');
+}
+
 export function isCheckpointDone(stage, cursorKey) {
   const db = getMasterDb();
   const row = db

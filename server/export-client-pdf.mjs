@@ -46,6 +46,17 @@ const PANEL_CATALOG = [
   { idx: 14, code: 'GL-WIND', name: 'Front Windscreen Glass', kw: 'windscreen', isGlass: true, isStruct: false, rr: 2.0, rep: 0, pnt: 0, fallback: 94000 },
 ];
 
+const CN_VALUE_MAKES_RE = /^(geely|mg|gwm|haval|byd|chery|ldv|omoda|jaecoo)$/i;
+function getCalibratedFallbackRrpCents(spec, make) {
+  // Calibrated against real AU Capricorn dealer quotes (e.g. Geely Berwick #300468A:
+  // Front Fender $298.11 list / $268.30 net, Front Bumper $393.72 list / $364.19 net,
+  // while LED Headlamps remain $1,170-$1,300 dealer RRP).
+  if (CN_VALUE_MAKES_RE.test(String(make || '').trim()) && !spec.isGlass && !spec.isStruct) {
+    return Math.round(spec.fallback * 0.45);
+  }
+  return spec.fallback;
+}
+
 const DAMAGE_TYPES = [
   'Light Scuff / Scratch',
   'Panel Dent',
@@ -483,7 +494,7 @@ async function main() {
       if (m) {
         parts.push({ partNo: m.partNo, description: m.description, supplyType: m.supplyType, supplier: m.supplier, matchFlag: m.matchFlag, matchedModel: m.model, qty: 1, unitPriceCents: Math.round(m.priceAudExGst * 100) });
       } else {
-        parts.push({ partNo: `VERIFY-RRP-${p.code}`, description: `${p.name.toUpperCase()} (VERIFY ${opts.make.toUpperCase()} DEALER RRP)`, supplyType: 'OEM', supplier: 'AU Dealer RRP', qty: 1, unitPriceCents: p.spec.fallback });
+        parts.push({ partNo: `VERIFY-RRP-${p.code}`, description: `${p.name.toUpperCase()} (VERIFY ${opts.make.toUpperCase()} DEALER RRP)`, supplyType: 'OEM', supplier: 'AU Dealer RRP', qty: 1, unitPriceCents: getCalibratedFallbackRrpCents(p.spec, opts.make) });
       }
     }
   }

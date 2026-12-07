@@ -10,24 +10,23 @@ function parseMoneyToCents(str) {
 function isOemCodeToken(tok) {
   const up = String(tok || '').trim().toUpperCase();
   if (up === 'STOCK' || up === 'SUNDRIES' || up === 'OEM') return true;
-  if (/^(MI|TY|MZ|FD|HY|KI|SU|SB|HO|NI|VW|BM|MB|AU|IS|LD|MG)-[A-Z0-9]{4,}$/.test(up)) return true;
+  if (/^(MI|TY|MZ|FD|HY|KI|SU|SB|HO|NI|VW|BM|MB|AU|IS|LD|MG|GE|GW|BY|CH|HA)-[A-Z0-9]{4,}$/.test(up)) return true;
   if (up.length >= 6 && up.length <= 20 && /^[A-Z0-9-]+$/.test(up) && /[A-Z]/.test(up) && /\d/.test(up)) {
     return true;
   }
   return false;
 }
 
+const DEALER_AVAILABILITY_RE = /^(?:IN\s+STOCK|STOCK|EX\s+[A-Z0-9\s-]{2,40}|NOT\s+RETURN(?:ABLE)?|SPECIAL\s+ORDER.*|BACKORDER.*)$/i;
+
 /**
- * Parses any Australian Smash Repair PDF quote (QuotePlus, iBodyshop, Estimage, Crashzone,
- * Pakenham format, or generic workshop PDF) into structured header, labour, parts, and totals.
+ * Parses extracted lines from either:
+ *   1. Australian Smash Repair Workshop PDFs (QuotePlus, iBodyshop, Estimage, Crashzone, Pakenham Estimate #107), OR
+ *   2. Australian OEM Dealer / Capricorn / Pentana DMS Parts Quotes (e.g. Geely Berwick / Autosports #300468A).
  */
-export async function parseAustralianQuotePdf(uint8Bytes) {
-  const extracted = await extractText(uint8Bytes, { mergePages: false });
-  const pages = Array.isArray(extracted.text) ? extracted.text : [String(extracted.text || '')];
-  const rawLines = pages
-    .join('\n')
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\s+/g, ' ').trim())
+export function parseAustralianQuoteLines(rawLinesInput, totalPages = 1) {
+  const rawLines = (Array.isArray(rawLinesInput) ? rawLinesInput : [])
+    .map((l) => String(l || '').replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
   const header = {
@@ -43,6 +42,8 @@ export async function parseAustralianQuotePdf(uint8Bytes) {
     colour: '',
     insurance: '',
     claimNo: '',
+    supplierType: '',
+    capricornMember: false,
   };
 
   const rr = [];
@@ -55,15 +56,31 @@ export async function parseAustralianQuotePdf(uint8Bytes) {
   let quotedGstCents = 0;
   let quotedGrandTotalCents = 0;
   let section = 'HEADER';
+  let isDealerQuote = false;
+  let lastDealerPart = null;
 
-  for (const line of rawLines) {
-    // Header key-value detection (can appear before RR section)
-    const abnM = line.match(/^ABN:\s*(.+)$/i);
-    if (abnM) header.shopAbn = abnM[1].trim();
-    const estM = line.match(/^(?:Estimate|Quote)\s*(?:No|Number|#):?\s*([A-Z0-9-]+)/i);
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    const line = rawLines[idx];
+
+    if (/Capricorn\s+(?:Member|Preferred\s+Supplier)/i.test(line)) {
+      header.capricornMember = true;
+      if (/Preferred\s+Supplier/i.test(line)) {
+        header.supplierType = 'Capricorn Preferred Supplier';
+      }
+    }
+
+    // Header key-value detection (supports both workshop and Pentana/Capricorn dealer formats)
+    const abnM = line.match(/\bABN:?\s*(\d{2}\s*\d{3}\s*\d{3}\s*\d{3})\b/i) || line.match(/^ABN:\s*(.+)$/i);
+    if (abnM && !header.shopAbn) header.shopAbn = abnM[1].trim();
+
+    const estM = line.match(/^(?:Estimate|Quote|Inv(?:oice)?)\s*(?:No\.?|Number|#):?\s*([A-Z0-9-]{2,20})/i);
     if (estM && !header.estimateNo) header.estimateNo = estM[1].trim();
-    const dateM = line.match(/^(?:Quote\s*)?Date:?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i);
+
+    const dateM =
+      line.match(/^(?:Quote\s*)?Date:?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i) ||
+      line.match(/\b(\d{1,2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+\d{4})\b/i);
     if (dateM && !header.quoteDate) header.quoteDate = dateM[1].trim();
+
     const ownerM = line.match(/^Owner\s+(.+)$/i);
     if (ownerM && !/^Owner\s+(Address|Email|Ph)/i.test(line) && !header.owner) {
       header.owner = ownerM[1].trim();
@@ -74,8 +91,10 @@ export async function parseAustralianQuotePdf(uint8Bytes) {
     if (vehM && !header.vehicle) header.vehicle = vehM[1].trim();
     const regM = line.match(/^Reg(?:\s*No|o)?:?\s+([A-Z0-9-]{3,10})$/i);
     if (regM && !header.regNo) header.regNo = regM[1].trim().toUpperCase();
-    const vinM = line.match(/\bVIN:?\s*([A-HJ-NPR-Z0-9]{17})\b/i);
+
+    const vinM = line.match(/\b(?:VIN|VehID#?)\s*[:#-]*\s*([A-HJ-NPR-Z0-9]{17})\b/i);
     if (vinM && !header.vin) header.vin = vinM[1].trim().toUpperCase();
+
     const colM = line.match(/^Colou?r:?\s+(.+)$/i);
     if (colM && !header.colour) header.colour = colM[1].trim();
     const insM = line.match(/^Insurance:?\s+(.+)$/i);
@@ -85,20 +104,115 @@ export async function parseAustralianQuotePdf(uint8Bytes) {
     const clmM = line.match(/^Claim\s*#?:?\s+(.+)$/i);
     if (clmM && !header.claimNo) header.claimNo = clmM[1].trim();
 
+    // Pentana / Capricorn Dealer Quote tabular part line (3 qty cols: Ordered B.O. Supplied)
+    const dealer3M = line.match(
+      /^(\d{1,3})\s+([A-Z0-9]{3,10})\s+([A-Z]{2}-[A-Z0-9-]{4,22}|[A-Z0-9-]{6,22})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})\s+\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})\s+(?:[0-9A-Z]{1,3}\s+)?\$?([\d,]+\.\d{2})$/i
+    );
+    if (dealer3M && isOemCodeToken(dealer3M[3])) {
+      isDealerQuote = true;
+      const qty = Math.max(1, Number(dealer3M[5]));
+      const backorderQty = Number(dealer3M[6]);
+      const suppliedQty = Number(dealer3M[7]);
+      const unitListCents = parseMoneyToCents(dealer3M[8]);
+      const unitPriceCents = parseMoneyToCents(dealer3M[9]);
+      const lineTotalCents = parseMoneyToCents(dealer3M[10]);
+      const partObj = {
+        lineNo: Number(dealer3M[1]),
+        location: dealer3M[2].toUpperCase(),
+        partNo: dealer3M[3].toUpperCase(),
+        description: dealer3M[4].trim(),
+        qty,
+        backorderQty,
+        suppliedQty,
+        unitListCents,
+        unitPriceCents,
+        tradeMarginCents: Math.max(0, (unitListCents - unitPriceCents) * qty),
+        lineTotalCents,
+        supplyType: 'OEM',
+        availabilityNote: '',
+      };
+      parts.push(partObj);
+      lastDealerPart = partObj;
+      continue;
+    }
+
+    // Pentana / Capricorn Dealer Quote tabular part line (2 qty cols when B.O. is blank on stocked items)
+    const dealer2M = line.match(
+      /^(\d{1,3})\s+([A-Z0-9]{3,10})\s+([A-Z]{2}-[A-Z0-9-]{4,22}|[A-Z0-9-]{6,22})\s+(.+?)\s+(\d{1,3})\s+(\d{1,3})\s+\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})\s+(?:[0-9A-Z]{1,3}\s+)?\$?([\d,]+\.\d{2})$/i
+    );
+    if (dealer2M && isOemCodeToken(dealer2M[3])) {
+      isDealerQuote = true;
+      const qty = Math.max(1, Number(dealer2M[5]));
+      const suppliedQty = Number(dealer2M[6]);
+      const unitListCents = parseMoneyToCents(dealer2M[7]);
+      const unitPriceCents = parseMoneyToCents(dealer2M[8]);
+      const lineTotalCents = parseMoneyToCents(dealer2M[9]);
+      const partObj = {
+        lineNo: Number(dealer2M[1]),
+        location: dealer2M[2].toUpperCase(),
+        partNo: dealer2M[3].toUpperCase(),
+        description: dealer2M[4].trim(),
+        qty,
+        backorderQty: Math.max(0, qty - suppliedQty),
+        suppliedQty,
+        unitListCents,
+        unitPriceCents,
+        tradeMarginCents: Math.max(0, (unitListCents - unitPriceCents) * qty),
+        lineTotalCents,
+        supplyType: 'OEM',
+        availabilityNote: '',
+      };
+      parts.push(partObj);
+      lastDealerPart = partObj;
+      continue;
+    }
+
+    // Attach availability/ETA notes (e.g. STOCK, EX CHINA NO ETA, EX GEELY AUST SPECIAL ORDER PART)
+    if (lastDealerPart && DEALER_AVAILABILITY_RE.test(line)) {
+      lastDealerPart.availabilityNote = lastDealerPart.availabilityNote
+        ? `${lastDealerPart.availabilityNote} · ${line}`
+        : line;
+      continue;
+    } else if (lastDealerPart && !/^(?:Customer|Note|Deliver|Continued|Page\s+\d)/i.test(line)) {
+      lastDealerPart = null;
+    }
+
+    // Dealer 3-column summary line: "3150.44 315.04 3465.48" followed by "Sub-Total GST AMT TOTAL"
+    const tripleTotalsM = line.match(/^\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})$/);
+    if (tripleTotalsM) {
+      const nextLine = rawLines[idx + 1] || '';
+      const prevLine = rawLines[idx - 1] || '';
+      if (/Sub-?Total.*GST.*TOTAL/i.test(nextLine) || /Sub-?Total.*GST.*TOTAL/i.test(prevLine)) {
+        quotedExGstCents = parseMoneyToCents(tripleTotalsM[1]);
+        quotedGstCents = parseMoneyToCents(tripleTotalsM[2]);
+        quotedGrandTotalCents = parseMoneyToCents(tripleTotalsM[3]);
+        continue;
+      }
+    }
+
     // Summary totals
     const grandM = line.match(/^Grand\s*Total\s+\$?([\d,]+\.\d{2})$/i);
     if (grandM) {
       quotedGrandTotalCents = parseMoneyToCents(grandM[1]);
       continue;
     }
-    const gstM = line.match(/^GST\s+\$?([\d,]+\.\d{2})$/i);
+    const gstM = line.match(/^GST(?:\s*AMT)?\s+\$?([\d,]+\.\d{2})$/i);
     if (gstM) {
       quotedGstCents = parseMoneyToCents(gstM[1]);
       continue;
     }
+    const subM = line.match(/^Sub-?Total\s+\$?([\d,]+\.\d{2})$/i);
+    if (subM) {
+      quotedExGstCents = parseMoneyToCents(subM[1]);
+      continue;
+    }
     const totM = line.match(/^Total\s+\$?([\d,]+\.\d{2})$/i);
     if (totM) {
-      quotedExGstCents = parseMoneyToCents(totM[1]);
+      if (isDealerQuote && quotedExGstCents > 0) {
+        quotedGrandTotalCents = parseMoneyToCents(totM[1]);
+      } else {
+        quotedExGstCents = parseMoneyToCents(totM[1]);
+      }
       continue;
     }
 
@@ -201,8 +315,17 @@ export async function parseAustralianQuotePdf(uint8Bytes) {
     }
   }
 
+  const partsQuotedTotalCents = parts.reduce((acc, p) => acc + p.lineTotalCents, 0);
+  const partsListTotalCents = parts.reduce(
+    (acc, p) => acc + (p.unitListCents ? p.unitListCents * p.qty : p.lineTotalCents),
+    0
+  );
+  const tradeSavingsCents = Math.max(0, partsListTotalCents - partsQuotedTotalCents);
+  const backorderCount = parts.filter((p) => (p.backorderQty || 0) > 0).length;
+
   return {
-    totalPages: extracted.totalPages || pages.length,
+    totalPages,
+    documentType: isDealerQuote ? 'DEALER_PARTS_QUOTE' : 'WORKSHOP_ESTIMATE',
     header,
     rr,
     repair,
@@ -215,10 +338,29 @@ export async function parseAustralianQuotePdf(uint8Bytes) {
       paintCount: paint.length,
       partsCount: parts.length,
       otherCount: other.length,
-      partsQuotedTotalCents: parts.reduce((acc, p) => acc + p.lineTotalCents, 0),
+      partsQuotedTotalCents,
+      partsListTotalCents,
+      tradeSavingsCents,
+      backorderCount,
       quotedExGstCents,
       quotedGstCents,
       quotedGrandTotalCents,
     },
   };
+}
+
+/**
+ * Parses any Australian Smash Repair PDF quote (QuotePlus, iBodyshop, Estimage, Crashzone,
+ * Pakenham format, or Australian OEM Dealer / Capricorn / Pentana DMS supplier quotes)
+ * into structured header, labour, parts, and totals.
+ */
+export async function parseAustralianQuotePdf(uint8Bytes) {
+  const extracted = await extractText(uint8Bytes, { mergePages: false });
+  const pages = Array.isArray(extracted.text) ? extracted.text : [String(extracted.text || '')];
+  const rawLines = pages
+    .join('\n')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  return parseAustralianQuoteLines(rawLines, extracted.totalPages || pages.length);
 }

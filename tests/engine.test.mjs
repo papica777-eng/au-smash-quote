@@ -616,3 +616,75 @@ test('Polyglot Vision Pipeline: Zig 0.15 Wasm 3D-CV -> Rust/Mojo Bayesian Tensor
     assert.ok(!/bonnet|hood/i.test(carnival.panelParts['FR-RADSUP'].description), 'Bonnet leaked into FR-RADSUP');
   }
 });
+
+test('Capricorn / Pentana DMS Dealer Quote Parser & Geely Berwick OEM Catalog (#300468A)', async () => {
+  const { parseAustralianQuoteLines } = await import('../server/pdf-parser.mjs');
+  const { normalizeOemQuery } = await import('../server/ebay-au-proxy.mjs');
+  const { seedVerifiedDealerParts, searchLocalCatalog } = await import('../server/db.mjs');
+
+  assert.equal(normalizeOemQuery('GE-6608130371'), '6608130371');
+  assert.equal(normalizeOemQuery('GW-2803100XKN01A'), '2803100XKN01A');
+
+  const geelyQuoteLines = [
+    'Geely Berwick',
+    'Autosports Castle Hill Pty Ltd',
+    'ABN 65 163 974 481 LMCT 11644',
+    'Pakenham Mechanical & Smash Repairs',
+    'Capricorn Member',
+    'We are a Capricorn Preferred Supplier for all brands',
+    'Inv No. 300468A',
+    '03 DEC 2026',
+    'VehID# - L6TE21SB1VY018358',
+    '1 LOFTG GE-6608028539C15 FRONT FENDER LH 1 1 298.11 268.30 1 268.30',
+    'STOCK',
+    '2 LOFTBIG GE-6608512782 FRONT BUMPER UPR 1 1 0 393.72 364.19 1 364.19',
+    'EX GEELY AUST SPECIAL ORDER PART',
+    'NOT RETURN',
+    '3 NONSTK GE-6608443643 RIM 1 1 0 610.95 565.13 1 565.13',
+    'EX CHINA NO ETA',
+    '4 LOFTBIG GE-6608021633 BARRIER ASSY-FRT WHEEL TRIM LH 1 1 0 155.82 140.24 1 140.24',
+    'EX GEELY AUST SPECIAL ORDER PART',
+    'NOT RETURN',
+    '5 LOFTBIG GE-6608130371 COMBINATION HEADLAMP ASSY-LH F 1 1 0 1300.71 1170.64 1 1170.64',
+    'EX GEELY AUST SPECIAL ORDER PART',
+    'NOT RETURN',
+    '6 LOFTBIG GE-6608021625 TRIM STRIP-FRT BUMPER LWR LH 1 1 94.37 84.93 1 84.93',
+    'STOCK',
+    '7 NONSTK GE-6608021645 BRACKET ASSY-FRT BUMPER MOUNTI 1 1 0 14.09 12.68 1 12.68',
+    'EX SYDNEY 3-5 DAYS',
+    '8 NONSTK GE-8894778050B01 SENSOR-ULTRASONIC BLACK TEXTUR 1 1 0 60.18 54.16 1 54.16',
+    'EX MELB 3-5 DAYS',
+    '9 MD4G53 GE-6608199592 EMBLEM-FRT 1 1 0 27.78 25.00 1 25.00',
+    'EX MELB 3-5 DAYS',
+    '10 P01E01 GE-6608400213 RADAR-SIDE OBSTACLE 1 1 502.89 465.17 1 465.17',
+    'IN STOCK',
+    '3150.44 315.04 3465.48',
+    'Sub-Total GST AMT TOTAL',
+  ];
+
+  const parsed = parseAustralianQuoteLines(geelyQuoteLines, 2);
+  assert.equal(parsed.documentType, 'DEALER_PARTS_QUOTE');
+  assert.equal(parsed.header.shopAbn, '65 163 974 481');
+  assert.equal(parsed.header.estimateNo, '300468A');
+  assert.equal(parsed.header.quoteDate, '03 DEC 2026');
+  assert.equal(parsed.header.vin, 'L6TE21SB1VY018358');
+  assert.equal(parsed.header.capricornMember, true);
+  assert.equal(parsed.parts.length, 10);
+  assert.equal(parsed.summary.partsQuotedTotalCents, 315044);
+  assert.equal(parsed.summary.quotedExGstCents, 315044);
+  assert.equal(parsed.summary.quotedGstCents, 31504);
+  assert.equal(parsed.summary.quotedGrandTotalCents, 346548);
+  assert.equal(parsed.summary.partsListTotalCents, 345862);
+  assert.equal(parsed.summary.tradeSavingsCents, 30818);
+  assert.equal(parsed.summary.backorderCount, 7);
+
+  const rim = parsed.parts.find((p) => p.partNo === 'GE-6608443643');
+  assert.ok(rim, 'Rim line must be parsed');
+  assert.equal(rim.backorderQty, 1);
+  assert.match(rim.availabilityNote, /EX CHINA NO ETA/i);
+
+  const seeded = seedVerifiedDealerParts();
+  assert.equal(seeded, 10);
+  const found = searchLocalCatalog({ make: 'Geely', q: 'HEADLAMP', limit: 5 });
+  assert.ok(found.some((it) => it.partNo === 'GE-6608130371' && Math.round(it.priceAudExGst * 100) === 117064));
+});

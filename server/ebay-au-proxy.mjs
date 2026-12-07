@@ -117,7 +117,7 @@ function writeDiskCache(store) {
  */
 export function normalizeOemQuery(rawQuery) {
   const cleaned = String(rawQuery || '').trim();
-  const stripped = cleaned.replace(/\b(MI|TY|MZ|FD|HY|KI|SU|SB|HO|NI|VW|BM|MB|AU|IS|LD|MG)-([A-Z0-9]{4,})/gi, '$2');
+  const stripped = cleaned.replace(/\b(MI|TY|MZ|FD|HY|KI|SU|SB|HO|NI|VW|BM|MB|AU|IS|LD|MG|GE|GW|BY|CH|HA)-([A-Z0-9]{4,})/gi, '$2');
   return stripped.trim();
 }
 
