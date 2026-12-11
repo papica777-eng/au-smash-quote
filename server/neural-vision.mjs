@@ -84,7 +84,14 @@ async function getSessions() {
     const pnlPath = resolveModelPath('autoquote_panels.onnx', 'autoquote-panels');
     if (!dmgPath) return null;
 
-    const opts = { executionProviders: ['cpu'], graphOptimizationLevel: 'all' };
+    const envThreads = Number(process.env.ORT_INTRA_THREADS || 0);
+    const intraThreads = envThreads > 0 ? envThreads : Math.max(1, Math.min(4, os.cpus().length));
+    const opts = {
+      executionProviders: ['cpu'],
+      graphOptimizationLevel: 'all',
+      intraOpNumThreads: intraThreads,
+      interOpNumThreads: 1,
+    };
     const [seg, damage, panels] = await Promise.all([
       segPath ? ort.InferenceSession.create(segPath, opts) : Promise.resolve(null),
       ort.InferenceSession.create(dmgPath, opts),
