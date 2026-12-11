@@ -13,7 +13,7 @@ services:
         apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates libgomp1 && rm -rf /var/lib/apt/lists/*;
         curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared;
         rm -rf /app && git clone --depth 1 https://github.com/papica777-eng/au-smash-quote.git /app;
-        cd /app && npm ci --no-audit --no-fund && npm run build;
+        cd /app && ONNXRUNTIME_NODE_INSTALL=skip ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --no-audit --no-fund && rm -rf /root/.npm /app/node_modules/onnxruntime-node/bin/napi-v6/win32 /app/node_modules/onnxruntime-node/bin/napi-v6/darwin /app/node_modules/onnxruntime-node/bin/napi-v6/linux/arm64 && npm run build;
         mkdir -p /data;
         if [ ! -f /data/au_parts_master.sqlite ] && [ -f /app/server/seed/au_parts_master.sqlite ]; then cp /app/server/seed/au_parts_master.sqlite /data/au_parts_master.sqlite; fi;
         node /app/server/ebay-au-proxy.mjs &
