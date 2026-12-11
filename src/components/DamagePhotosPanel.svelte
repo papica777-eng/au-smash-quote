@@ -47,6 +47,7 @@
   type OverlayMode = 'boxes' | 'zig-heatmap' | 'normals' | 'ao-cavity' | 'scharr' | 'original';
 
   const ZONES: DamageZone[] = [
+    'Auto-Detect (AI)',
     'Front',
     'Rear',
     'LH Side',
@@ -67,7 +68,7 @@
     { label: 'Inspect & Aim / Test', code: 1 },
   ];
 
-  let selectedZone = $state<DamageZone>('Rear');
+  let selectedZone = $state<DamageZone>('Auto-Detect (AI)');
   let vehicleClassId = $state<'sedan' | 'suv' | 'ute' | 'prestige'>('suv');
   let selectedInsurerId = $state<'IAG_NRMA' | 'SUNCORP_AAMI' | 'ALLIANZ_AU' | 'YOUI_PRIVATE'>('IAG_NRMA');
   let pabvAudInput = $state('28500');
@@ -268,6 +269,11 @@
       vehicleClassId = pixelAnalysis.vehicleClassGuess;
     }
 
+    const resolvedZone: DamageZone =
+      zone === 'Auto-Detect (AI)' && pixelAnalysis.inferredZone
+        ? pixelAnalysis.inferredZone
+        : zone;
+
     const panelNames = (pixelAnalysis.detectedPanels || [])
       .filter((p) => p.selected)
       .slice(0, 3)
@@ -276,10 +282,10 @@
 
     estimate.photos.push({
       id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      zone,
+      zone: resolvedZone,
       caption: panelNames
-        ? `${zone}: ${panelNames} (${pixelAnalysis.dominantDamageType || 'Damage Detected'})`
-        : `${zone} collision inspection photo`,
+        ? `${resolvedZone}: ${panelNames} (${pixelAnalysis.dominantDamageType || 'Damage Detected'})`
+        : `${resolvedZone} collision inspection photo`,
       fileName,
       capturedAt: new Date().toLocaleString('en-AU'),
       dataUrl,
@@ -504,13 +510,14 @@
 <div class="vision-cockpit">
   <!-- 1. Sovereign Polyglot AI Engine Telemetry Strip -->
   <div class="vision-engine-strip">
-    <strong style="color:#fff;margin-right:0.25rem;">AETERNA VISION MATRIX v4.1</strong>
-    <span class="vision-badge vision-badge--zig">Zig 0.15 3D-CV Wasm (Normals + HBAO + BBox)</span>
-    <span class="vision-badge vision-badge--rust">Rust/Wasm Scharr 3×3</span>
-    <span class="vision-badge vision-badge--mojo">Mojo Bayesian Panel Tensor</span>
-    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT + .soul Optical Guard</span>
+    <strong style="color:#fff;margin-right:0.25rem;">AETERNA VISION MATRIX v5.0</strong>
+    <span class="vision-badge vision-badge--clip">YOLOv8n-seg Car Lock + Trained Damage &amp; Panel ONNX</span>
+    <span class="vision-badge vision-badge--zig">Zig 0.15 Specular-Free 3D-CV (Normals + HBAO)</span>
+    <span class="vision-badge vision-badge--rust">Rust/Wasm Alpha-Masked Scharr</span>
+    <span class="vision-badge vision-badge--mojo">Mojo Vehicle-Box Bayesian Tensor</span>
+    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT + .soul Guard</span>
     {#if desktopClipReady}
-      <span class="vision-badge vision-badge--clip">Desktop Candle CLIP-5Crop Active</span>
+      <span class="vision-badge vision-badge--clip">Desktop Native Offline ONNX</span>
     {/if}
     {#if aggregated.claimMerkleRoot}
       <span class="vision-badge vision-badge--merkle" title="Tamper-evident Gleam Merkle Tree root over all scanned damage photos & panels">

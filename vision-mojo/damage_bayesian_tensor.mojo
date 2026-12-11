@@ -170,6 +170,34 @@ struct BayesianDamageTensor:
         self.h13 = 0.0
         self.h14 = 0.0
 
+    fn ingest_region_in_vehicle_box(
+        inout self,
+        reg: DamageRegionFeature,
+        vx0: Float64,
+        vy0: Float64,
+        vx1: Float64,
+        vy1: Float64,
+    ):
+        var bw = vx1 - vx0
+        var bh = vy1 - vy0
+        var norm_cx = reg.cx
+        var norm_cy = reg.cy
+        if bw > 0.05 and bh > 0.05:
+            norm_cx = clamp01((reg.cx - vx0) / bw)
+            norm_cy = clamp01((reg.cy - vy0) / bh)
+        var mapped = DamageRegionFeature(
+            norm_cx,
+            norm_cy,
+            reg.area_norm,
+            reg.dmg_type,
+            reg.severity,
+            reg.cavity,
+            reg.paint_loss,
+            reg.glass_shatter,
+            reg.crease,
+        )
+        self.ingest_region(mapped)
+
     fn ingest_region(inout self, reg: DamageRegionFeature):
         var base_energy = clamp01(reg.severity * 0.65 + reg.crease * 0.20 + reg.cavity * 0.15)
         if base_energy < 0.18:

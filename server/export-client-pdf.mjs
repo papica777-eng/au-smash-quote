@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const DEFAULT_PHOTO = path.join(ROOT, 'tests', 'benchmark_corpus', 'crashed_images', '9545fc0ca95efa6009c3da9cf8e8d1e2_29.jpg');
+const DEFAULT_PHOTO = path.join(ROOT, 'tests', 'benchmark_corpus', 'crashed_images', '29255ec9ed726b813b46822458b00f15_6.jpg');
 const RUST_WASM_PATH = path.join(ROOT, 'public', 'wasm', 'smash_quote_engine.wasm');
 const ZIG_WASM_PATH = path.join(ROOT, 'public', 'wasm', 'aeterna_zig_damage_cv.wasm');
 const VISION_CLI_PATH = path.join(ROOT, 'desktop-win', 'target', 'release', 'AutoQuoteVision.exe');
@@ -292,24 +292,41 @@ async function main() {
   const fgCoveragePct = ((Number(clipRes?.vehicleCoverageBps ?? 0)) / 100).toFixed(1);
   const fgClassLabel = clipRes?.vehicleClass ? String(clipRes.vehicleClass).toUpperCase() : 'VEHICLE';
 
-  // Hard-zero background pixels for Scharr when YOLOv8n-seg foreground mask is active
+  const exclMask = (() => {
+    if (!clipRes?.exclusionMaskB64 || !clipRes?.vehicleMaskWidth || !clipRes?.vehicleMaskHeight) return null;
+    const raw = Buffer.from(clipRes.exclusionMaskB64, 'base64');
+    const srcW = clipRes.vehicleMaskWidth;
+    const srcH = clipRes.vehicleMaskHeight;
+    if (raw.length < srcW * srcH) return null;
+    const out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(srcH - 1, Math.floor((y * srcH) / h));
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(srcW - 1, Math.floor((x * srcW) / w));
+        out[y * w + x] = raw[sy * srcW + sx];
+      }
+    }
+    return out;
+  })();
+
+  // Hard-zero background pixels with alpha=0 for Scharr when YOLOv8n-seg foreground mask is active
   let scharrRgba = rgba;
   if (fgMask) {
     scharrRgba = new Uint8Array(byteLen);
     for (let i = 0; i < w * h; i++) {
       const b = i * 4;
-      if (fgMask[i] !== 0) {
+      if (fgMask[i] !== 0 && (!exclMask || exclMask[i] !== 1)) {
         scharrRgba[b] = rgba[b];
         scharrRgba[b + 1] = rgba[b + 1];
         scharrRgba[b + 2] = rgba[b + 2];
         scharrRgba[b + 3] = 255;
       } else {
-        scharrRgba[b + 3] = 255;
+        scharrRgba[b + 3] = 0;
       }
     }
   }
 
-  // 1. Rust Scharr 3x3 (foreground vehicle only)
+  // 1. Rust Scharr 3x3 (foreground vehicle only, alpha=0 masked)
   const rIn = rust.alloc(byteLen);
   const rOut = rust.alloc(byteLen);
   let scharrSev = 0;
@@ -322,7 +339,7 @@ async function main() {
     rust.dealloc(rOut, byteLen);
   }
 
-  // 2. Zig 0.15 .soul 3D-CV + 3 Visual Overlays (gated by pixel-exact YOLOv8n-seg foreground mask)
+  // 2. Zig 0.15 .soul 3D-CV + 3 Visual Overlays (gated by YOLOv8n-seg mask + neural wheel/window exclusion)
   const zIn = zig.get_input_rgba_ptr();
   const zOutPtr = zig.get_overlay_rgba_ptr();
   new Uint8Array(zig.memory.buffer, zIn, byteLen).set(rgba);
@@ -331,6 +348,12 @@ async function main() {
     zig.set_fg_mask_active(1);
   } else if (typeof zig.set_fg_mask_active === 'function') {
     zig.set_fg_mask_active(0);
+  }
+  if (exclMask && typeof zig.get_excl_mask_ptr === 'function' && typeof zig.set_excl_mask_active === 'function') {
+    new Uint8Array(zig.memory.buffer, zig.get_excl_mask_ptr(), w * h).set(exclMask);
+    zig.set_excl_mask_active(1);
+  } else if (typeof zig.set_excl_mask_active === 'function') {
+    zig.set_excl_mask_active(0);
   }
   const regCount = zig.analyze_damage_frame(w, h, 0);
   const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 20));
@@ -341,22 +364,38 @@ async function main() {
   const cavityPngUrl = rgbaToPngDataUrl(new Uint8Array(zig.memory.buffer, zOutPtr, byteLen), w, h);
 
   const zRegionsFlat = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_regions_ptr(), Math.min(8, regCount) * 12));
+  const neuralBoxes = Array.isArray(clipRes?.neuralDamageBoxes) ? clipRes.neuralDamageBoxes : [];
+  const isV5Neural = String(clipRes?.engine || '').includes('yolov8');
+
   const rawRegions = [];
-  for (let i = 0; i < Math.min(8, regCount); i++) {
-    const b = i * 12;
-    const severityBps = zRegionsFlat[b + 5];
-    if (severityBps < 5000) continue;
-    rawRegions.push({
-      x0: zRegionsFlat[b],
-      y0: zRegionsFlat[b + 1],
-      x1: zRegionsFlat[b + 2],
-      y1: zRegionsFlat[b + 3],
-      damageType: DAMAGE_TYPES[Math.min(5, zRegionsFlat[b + 4])],
-      severityBps,
-    });
+  if (isV5Neural) {
+    for (const nb of neuralBoxes) {
+      rawRegions.push({
+        x0: nb.x0,
+        y0: nb.y0,
+        x1: nb.x1,
+        y1: nb.y1,
+        damageType: nb.damageType || DAMAGE_TYPES[Math.min(5, nb.damageTypeCode)],
+        severityBps: Math.min(9900, nb.confidencePct * 100),
+      });
+    }
+  } else {
+    for (let i = 0; i < Math.min(8, regCount); i++) {
+      const b = i * 12;
+      const severityBps = zRegionsFlat[b + 5];
+      if (severityBps < 5000) continue;
+      rawRegions.push({
+        x0: zRegionsFlat[b],
+        y0: zRegionsFlat[b + 1],
+        x1: zRegionsFlat[b + 2],
+        y1: zRegionsFlat[b + 3],
+        damageType: DAMAGE_TYPES[Math.min(5, zRegionsFlat[b + 4])],
+        severityBps,
+      });
+    }
   }
 
-  // Infer blind impact zone from CLIP
+  // Infer blind impact zone from trained neural panel localizer
   const clipHitMap = new Map();
   const zoneScores = { Front: 0, Rear: 0, Side: 0 };
   for (const hit of clipRes?.detectedPanels || []) {
@@ -367,7 +406,13 @@ async function main() {
   }
   let zone = 'Front';
   let zoneId = 0;
-  if (zoneScores.Rear > zoneScores.Front && zoneScores.Rear >= zoneScores.Side) {
+  if (clipRes?.inferredZone === 'Rear') {
+    zone = 'Rear';
+    zoneId = 1;
+  } else if (clipRes?.inferredZone === 'LH Side' || clipRes?.inferredZone === 'RH Side') {
+    zone = 'Side';
+    zoneId = clipRes.inferredZone === 'RH Side' ? 3 : 2;
+  } else if (zoneScores.Rear > zoneScores.Front && zoneScores.Rear >= zoneScores.Side) {
     zone = 'Rear';
     zoneId = 1;
   } else if (zoneScores.Side > zoneScores.Front && zoneScores.Side > zoneScores.Rear) {
@@ -375,18 +420,42 @@ async function main() {
     zoneId = 2;
   }
 
-  // When YOLOv8n-seg foreground mask is active, trust pixel-exact segmentation directly (no x/y box hacks)
-  const regions = fgMask
-    ? rawRegions.filter((r) => r.severityBps >= 6000)
-    : rawRegions.filter((r) => {
-        const cx = (r.x0 + r.x1) / 2;
-        const cy = (r.y0 + r.y1) / 2;
-        if (zoneId === 0 && cx < 280 && cy < 380 && r.severityBps < 7200) return false;
-        return true;
-      });
+  const regions = isV5Neural
+    ? rawRegions
+    : fgMask
+      ? rawRegions.filter((r) => r.severityBps >= 6000)
+      : rawRegions.filter((r) => {
+          const cx = (r.x0 + r.x1) / 2;
+          const cy = (r.y0 + r.y1) / 2;
+          if (zoneId === 0 && cx < 280 && cy < 380 && r.severityBps < 7200) return false;
+          return true;
+        });
 
-  // 3. Mojo/Rust 15-Panel Bayesian Tensor
-  const bInBytes = Math.max(4, zRegionsFlat.byteLength);
+  // 3. Mojo/Rust 15-Panel Bayesian Tensor (vehicle-box normalized!)
+  let bayesianFlat = zRegionsFlat;
+  let bayesianCount = regCount;
+  if (isV5Neural) {
+    bayesianCount = Math.min(8, neuralBoxes.length);
+    bayesianFlat = new Uint32Array(bayesianCount * 12);
+    for (let i = 0; i < bayesianCount; i++) {
+      const nb = neuralBoxes[i];
+      const b = i * 12;
+      const sev = Math.min(9900, Math.max(3500, nb.confidencePct * 100));
+      bayesianFlat[b] = nb.x0;
+      bayesianFlat[b + 1] = nb.y0;
+      bayesianFlat[b + 2] = nb.x1;
+      bayesianFlat[b + 3] = nb.y1;
+      bayesianFlat[b + 4] = nb.damageTypeCode;
+      bayesianFlat[b + 5] = sev;
+      bayesianFlat[b + 6] = Math.min(10000, Math.round(((nb.x1 - nb.x0) * (nb.y1 - nb.y0)) / 100));
+      bayesianFlat[b + 7] = zSummary[3];
+      bayesianFlat[b + 8] = zSummary[5];
+      bayesianFlat[b + 9] = nb.damageTypeCode === 4 ? Math.max(7000, zSummary[6]) : zSummary[6];
+      bayesianFlat[b + 10] = zSummary[7];
+      bayesianFlat[b + 11] = sev;
+    }
+  }
+  const bInBytes = Math.max(4, bayesianFlat.byteLength);
   const bOutBytes = 15 * 4 * 4;
   const bIn = rust.alloc(bInBytes);
   const bOut = rust.alloc(bOutBytes);
@@ -394,8 +463,16 @@ async function main() {
   let adasReq = false;
   let jigReq = false;
   try {
-    if (zRegionsFlat.length > 0) new Uint32Array(rust.memory.buffer, bIn, zRegionsFlat.length).set(zRegionsFlat);
-    const packed = rust.eval_bayesian_panel_tensor(bIn, regCount, zoneId, bOut);
+    if (bayesianFlat.length > 0) new Uint32Array(rust.memory.buffer, bIn, bayesianFlat.length).set(bayesianFlat);
+    const vbox = clipRes?.vehicleBbox;
+    const packed =
+      typeof rust.eval_bayesian_panel_tensor_in_vehicle_box === 'function' &&
+      Array.isArray(vbox) &&
+      vbox.length === 4 &&
+      vbox[2] > vbox[0] + 50 &&
+      vbox[3] > vbox[1] + 50
+        ? rust.eval_bayesian_panel_tensor_in_vehicle_box(bIn, bayesianCount, zoneId, vbox[0], vbox[1], vbox[2], vbox[3], bOut)
+        : rust.eval_bayesian_panel_tensor(bIn, bayesianCount, zoneId, bOut);
     adasReq = Number((packed >> 40n) & 0xFFn) === 1;
     jigReq = Number((packed >> 48n) & 0xFFn) === 1;
     const view = new Uint32Array(rust.memory.buffer, bOut, 15 * 4);
@@ -408,7 +485,9 @@ async function main() {
   const peakBayesBps = panelPosteriors.reduce((m, p) => Math.max(m, p.probBps), 0);
   const consensus = gleam.arbitrate_bft_damage_consensus(scharrSev, zSummary[0], peakBayesBps, neuralClipBps, true);
 
-  const triageZone = neuralClipBps < 1800 ? 'CLEAN' : neuralClipBps <= 3500 ? 'REVIEW' : 'CONFIRMED';
+  const triageZone = isV5Neural
+    ? neuralClipBps < 2200 ? 'CLEAN' : neuralClipBps <= 4000 ? 'REVIEW' : 'CONFIRMED'
+    : neuralClipBps < 1800 ? 'CLEAN' : neuralClipBps <= 3500 ? 'REVIEW' : 'CONFIRMED';
   const detectedPanels = [];
   if (triageZone !== 'CLEAN') {
     for (const spec of PANEL_CATALOG) {
@@ -417,11 +496,15 @@ async function main() {
       const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
       const isRearCode = spec.code.startsWith('RR-');
       const isFrontCode = spec.code.startsWith('FR-');
-      if (zoneId === 0 && isRearCode && bp.probBps < 2800 && clipBps < 8000) continue;
-      if (zoneId === 1 && isFrontCode && bp.probBps < 2800 && clipBps < 8000) continue;
-      if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
-      if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
-      if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) continue;
+      if (zoneId === 0 && isRearCode && bp.probBps < 3200 && clipBps < 6800) continue;
+      if (zoneId === 1 && isFrontCode && bp.probBps < 3200 && clipBps < 6800) continue;
+      if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bp.probBps < 3200 && clipBps < 6200) continue;
+      if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bp.probBps < 3200 && clipBps < 6200) continue;
+      if (isV5Neural) {
+        if (clipBps < 3200 && bp.probBps < 4800 && bp.hiddenBps < 5500) continue;
+      } else if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) {
+        continue;
+      }
       const effectiveBps = Math.max(clipBps, Math.round(bp.probBps * 0.5 + clipBps * 0.5));
       const arb = gleam.arbitrate_panel_decision(spec.isGlass, spec.isStruct, effectiveBps, zSummary[3], zSummary[6], bp.hiddenBps, 4, 3);
       detectedPanels.push({
@@ -639,7 +722,7 @@ async function main() {
 </div>
 
 <div class="pipeline-bar">
-  <div class="pipe-step"><strong>1. CLIP + YOLOv8n-seg</strong><span>5-crop gate: ${Math.round(neuralClipBps / 100)}% (${triageZone}) · ${fgMask ? `${fgClassLabel} mask ${fgCoveragePct}% FG` : 'unmasked'}</span></div>
+  <div class="pipe-step"><strong>1. YOLOv8n-seg + YOLOv8s</strong><span>Neural gate: ${Math.round(neuralClipBps / 100)}% (${triageZone}) · ${fgMask ? `${fgClassLabel} mask ${fgCoveragePct}% FG` : 'unmasked'}</span></div>
   <div class="pipe-step"><strong>2. Zig 0.15 + .soul Guard</strong><span>BG hard-zeroed · ${wheelsExcluded} wheels (${wheelPct}%) &amp; ${glarePct}% glare</span></div>
   <div class="pipe-step"><strong>3. 3D Normals + HBAO</strong><span>Localized ${regions.length} damage ${regions.length === 1 ? 'box' : 'boxes'} inside vehicle mask</span></div>
   <div class="pipe-step"><strong>4. Mojo Bayesian DAG</strong><span>Activated ${detectedPanels.length} panels + ADAS check</span></div>
@@ -706,7 +789,7 @@ async function main() {
 <div class="totals-wrap">
   <div class="proof">
     <div><strong>CRYPTOGRAPHIC AUDIT TRAIL (GLEAM 1.16 BFT + RUST/WASM FNV-1a):</strong></div>
-    <div>Photo: ${path.basename(opts.photo)} | Blind Zone: ${zone} | CLIP: ${Math.round(neuralClipBps / 100)}% (${triageZone})</div>
+    <div>Photo: ${path.basename(opts.photo)} | Blind Zone: ${zone} | Neural ONNX: ${Math.round(neuralClipBps / 100)}% (${triageZone})</div>
     <div>.soul Optical Guard: ${wheelsExcluded} wheels excluded (${wheelPct}%) · ${glarePct}% specular glare suppressed</div>
     <div>Gleam Merkle Evidence Root: ${merkleRoot}</div>
     <div>Rust/Wasm Quote FNV-1a Hash: 0x${integrityHash}</div>

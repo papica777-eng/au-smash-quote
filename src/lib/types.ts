@@ -7,6 +7,7 @@ export type PartSupplyType = 'OEM' | 'Aftermarket' | 'Recycled' | 'Stock' | 'Sub
 export type ProviderKind = 'local-seed' | 'csv-pricebook' | 'rest-api';
 
 export type DamageZone =
+  | 'Auto-Detect (AI)'
   | 'Front'
   | 'Rear'
   | 'LH Side'
@@ -188,6 +189,9 @@ export interface DamagePixelMetrics {
   hiddenDamageAlerts?: string[];
   triageZone?: DamageTriageZone;
   triageScorePct?: number;
+  inferredZone?: DamageZone;
+  vehicleBbox?: [number, number, number, number];
+  vehicleCoveragePct?: number;
   glareMaskedPct?: number;
   wheelMaskedPct?: number;
   wheelsExcludedCount?: number;

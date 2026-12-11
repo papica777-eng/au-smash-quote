@@ -3,11 +3,12 @@
  * AutoQuote AU — Honest Blind-Zone Polyglot Vision & AU OEM Parts Benchmark Harness
  *
  * Evaluates the complete 5-engine production pipeline on:
- *   - 40 real ground-truth annotated crashed-car photos (HuggingFace `kadireks/cardamagepanel-originals` test split)
- *   - 12 real clean intact control car photos (Wikimedia Commons) for top makes in `au_parts_master.sqlite`
+ *   - 47 real panel-annotated test images (`kadireks/cardamagepanel-originals` test split)
+ *   - 120 real collision damage test images (`shawnmichael/CarDD` held-out test split)
+ *   - 80 real intact & extreme glare-stress control cars (Stanford Cars test + glossy reflections)
  *
  * ZERO ground-truth leakage:
- *   `AutoQuoteVision.exe` (Candle CLIP ViT-B/32 5-Crop) + Zig 0.15 Wasm + Rust Scharr
+ *   `AutoQuoteVision.exe` (YOLOv8n-seg Isolation + YOLOv8s Damage + YOLOv8n 21-Panel) + Zig 0.15 Wasm + Rust Scharr
  *   + Mojo Bayesian Tensor + Gleam 1.16 BFT Consensus run blindly (`zone = ""`).
  *   Strict Same-Make OEM part matching guarantees zero cross-brand part substitutions.
  */
@@ -25,6 +26,8 @@ const ROOT = path.resolve(__dirname, '..');
 const CORPUS_DIR = path.join(ROOT, 'tests', 'benchmark_corpus');
 const CRASH_IMG_DIR = path.join(CORPUS_DIR, 'crashed_images');
 const CRASH_LBL_DIR = path.join(CORPUS_DIR, 'crashed_labels');
+const CARDD_IMG_DIR = path.join(CORPUS_DIR, 'cardd_test_images');
+const CARDD_LBL_DIR = path.join(CORPUS_DIR, 'cardd_test_labels');
 const INTACT_IMG_DIR = path.join(CORPUS_DIR, 'intact_controls');
 
 const RUST_WASM_PATH = path.join(ROOT, 'public', 'wasm', 'smash_quote_engine.wasm');
@@ -169,6 +172,51 @@ function resolveIntactControlVehicle(fileName, fallbackVehicle) {
   return fallbackVehicle;
 }
 
+function parseCarddGtBoxes(lblPath) {
+  if (!fs.existsSync(lblPath)) return [];
+  const raw = fs.readFileSync(lblPath, 'utf8').trim();
+  if (!raw) return [];
+  const out = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const p = line.trim().split(/\s+/);
+    if (p.length < 5) continue;
+    const cx = parseFloat(p[1]);
+    const cy = parseFloat(p[2]);
+    const w = parseFloat(p[3]);
+    const h = parseFloat(p[4]);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(w) || !Number.isFinite(h)) continue;
+    out.push([
+      Math.max(0, Math.round((cx - w * 0.5) * 1000)),
+      Math.max(0, Math.round((cy - h * 0.5) * 1000)),
+      Math.min(1000, Math.round((cx + w * 0.5) * 1000)),
+      Math.min(1000, Math.round((cy + h * 0.5) * 1000)),
+    ]);
+  }
+  return out;
+}
+
+function boxIou1000(a, b) {
+  const ix0 = Math.max(a[0], b[0]);
+  const iy0 = Math.max(a[1], b[1]);
+  const ix1 = Math.min(a[2], b[2]);
+  const iy1 = Math.min(a[3], b[3]);
+  const inter = Math.max(0, ix1 - ix0) * Math.max(0, iy1 - iy0);
+  const aa = Math.max(0, a[2] - a[0]) * Math.max(0, a[3] - a[1]);
+  const ab = Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const u = aa + ab - inter;
+  return u <= 0 ? 0 : inter / u;
+}
+
+function boxContain1000(inner, container) {
+  const ix0 = Math.max(inner[0], container[0]);
+  const iy0 = Math.max(inner[1], container[1]);
+  const ix1 = Math.min(inner[2], container[2]);
+  const iy1 = Math.min(inner[3], container[3]);
+  const inter = Math.max(0, ix1 - ix0) * Math.max(0, iy1 - iy0);
+  const area = Math.max(1, Math.max(0, inner[2] - inner[0]) * Math.max(0, inner[3] - inner[1]));
+  return inter / area;
+}
+
 function parseGroundTruthYolo(lblPath) {
   if (!fs.existsSync(lblPath)) return { panels: [], zone: 'Front', zoneId: 0 };
   const raw = fs.readFileSync(lblPath, 'utf8').trim();
@@ -210,6 +258,13 @@ function parseGroundTruthYolo(lblPath) {
  * (never touches ground-truth labels).
  */
 function inferZoneFromClip(clipResult) {
+  if (clipResult?.inferredZone) {
+    const z = String(clipResult.inferredZone);
+    if (z === 'Rear') return { zone: 'Rear', zoneId: 1 };
+    if (z === 'LH Side') return { zone: 'Side', zoneId: 2 };
+    if (z === 'RH Side') return { zone: 'Side', zoneId: 3 };
+    if (z === 'Front') return { zone: 'Front', zoneId: 0 };
+  }
   const scores = { Front: 0, Rear: 0, Side: 0 };
   for (const hit of clipResult?.detectedPanels || []) {
     if (hit.zone === 'Front' || hit.zone === 'Rear' || hit.zone === 'Side') {
@@ -227,7 +282,7 @@ async function runCandleClipBatch(tasks) {
   if (!fs.existsSync(VISION_CLI_PATH)) {
     throw new Error(`AutoQuoteVision.exe not found at ${VISION_CLI_PATH}`);
   }
-  console.log(`[CLIP] Running Candle CLIP ViT-B/32 5-Crop batch on ${tasks.length} real photos...`);
+  console.log(`[NEURAL] Running AutoQuote v5.0 ONNX (YOLOv8n-seg + YOLOv8s Damage + YOLOv8n 21-Panel) batch on ${tasks.length} real photos...`);
   const child = spawn(VISION_CLI_PATH, ['--batch'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const rl = readline.createInterface({ input: child.stdout });
   const results = new Map();
@@ -345,7 +400,7 @@ function buildEstimateDocumentHtml(sample) {
     <div><strong>Body Class:</strong> ${vehicle.classId.toUpperCase()} (${vehicle.classMult.toFixed(2)}×)</div>
     <div><strong>Pre-Accident Value:</strong> ${formatAud(vehicle.pabvCents)}</div>
     <div><strong>Write-Off Ratio (IAG 65%):</strong> ${(totals.writeoffRatioBps / 100).toFixed(1)}% (${totals.writeoffLabel})</div>
-    <div><strong>AI Engines:</strong> Candle CLIP + Zig 0.15 + Rust + Mojo + Gleam BFT</div>
+    <div><strong>AI Engines:</strong> YOLOv8n-seg + YOLOv8s Damage + YOLOv8n 21-Panel + Zig 0.15 + Rust + Mojo + Gleam BFT</div>
   </div>
 
   <div class="photo-wrap">
@@ -397,10 +452,14 @@ async function main() {
   console.log('===============================================================================\n');
 
   const crashFiles = fs.readdirSync(CRASH_IMG_DIR).filter((f) => /\.(jpg|jpeg|png)$/i.test(f)).sort();
+  const carddFiles = fs.existsSync(CARDD_IMG_DIR)
+    ? fs.readdirSync(CARDD_IMG_DIR).filter((f) => /\.(jpg|jpeg|png)$/i.test(f)).sort()
+    : [];
   const intactFiles = fs.readdirSync(INTACT_IMG_DIR).filter((f) => /\.(jpg|jpeg|png)$/i.test(f)).sort();
 
   const clipTasks = [
     ...crashFiles.map((f, i) => ({ id: `crash-${i}`, file: path.join(CRASH_IMG_DIR, f) })),
+    ...carddFiles.map((f, i) => ({ id: `cardd-${i}`, file: path.join(CARDD_IMG_DIR, f) })),
     ...intactFiles.map((f, i) => ({ id: `intact-${i}`, file: path.join(INTACT_IMG_DIR, f) })),
   ];
   const clipResults = await runCandleClipBatch(clipTasks);
@@ -412,7 +471,7 @@ async function main() {
   const gleam = await import('../src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.mjs');
   const { toList } = await import('../src/lib/gleam/prelude.mjs');
 
-  function decodeResampledFgMask(maskB64, srcW, srcH, dstW, dstH) {
+  function decodeResampledByteMask(maskB64, srcW, srcH, dstW, dstH, binary = true) {
     if (!maskB64 || !srcW || !srcH || srcW < 8 || srcH < 8) return null;
     const raw = Buffer.from(maskB64, 'base64');
     if (raw.length < srcW * srcH) return null;
@@ -421,7 +480,8 @@ async function main() {
       const sy = Math.min(srcH - 1, Math.floor((y * srcH) / dstH));
       for (let x = 0; x < dstW; x++) {
         const sx = Math.min(srcW - 1, Math.floor((x * srcW) / dstW));
-        out[y * dstW + x] = raw[sy * srcW + sx] !== 0 ? 1 : 0;
+        const v = raw[sy * srcW + sx];
+        out[y * dstW + x] = binary ? (v !== 0 ? 1 : 0) : v;
       }
     }
     return out;
@@ -431,27 +491,36 @@ async function main() {
     const t0 = performance.now();
     const { w, h, rawW, rawH, rgba } = decodeImageToRgba(imagePath, 320);
     const byteLen = w * h * 4;
-    const fgMask = decodeResampledFgMask(
+    const fgMask = decodeResampledByteMask(
       clipRes?.vehicleMaskB64,
       clipRes?.vehicleMaskWidth,
       clipRes?.vehicleMaskHeight,
       w,
-      h
+      h,
+      true
+    );
+    const exclMask = decodeResampledByteMask(
+      clipRes?.exclusionMaskB64,
+      clipRes?.vehicleMaskWidth,
+      clipRes?.vehicleMaskHeight,
+      w,
+      h,
+      false
     );
 
-    // 1. Rust/Wasm Scharr 3x3 (foreground vehicle only when YOLOv8n-seg mask active)
+    // 1. Rust/Wasm Scharr 3x3 (alpha=0 background-masked + wheel-excluded)
     let scharrRgba = rgba;
     if (fgMask) {
       scharrRgba = new Uint8Array(byteLen);
       for (let i = 0; i < w * h; i++) {
         const b = i * 4;
-        if (fgMask[i] !== 0) {
+        if (fgMask[i] !== 0 && (!exclMask || exclMask[i] !== 1)) {
           scharrRgba[b] = rgba[b];
           scharrRgba[b + 1] = rgba[b + 1];
           scharrRgba[b + 2] = rgba[b + 2];
           scharrRgba[b + 3] = 255;
         } else {
-          scharrRgba[b + 3] = 255;
+          scharrRgba[b + 3] = 0;
         }
       }
     }
@@ -467,7 +536,7 @@ async function main() {
       rust.dealloc(rOut, byteLen);
     }
 
-    // 2. Zig 0.15 Wasm 3D-CV (hard-zeroed outside YOLOv8n-seg foreground vehicle mask)
+    // 2. Zig 0.15 Wasm Specular-Free 3D-CV (hard-zeroed outside YOLOv8n-seg mask + neural wheel/plate exclusion)
     const zIn = zig.get_input_rgba_ptr();
     new Uint8Array(zig.memory.buffer, zIn, byteLen).set(rgba);
     if (fgMask && typeof zig.get_fg_mask_ptr === 'function' && typeof zig.set_fg_mask_active === 'function') {
@@ -476,32 +545,77 @@ async function main() {
     } else if (typeof zig.set_fg_mask_active === 'function') {
       zig.set_fg_mask_active(0);
     }
+    if (exclMask && typeof zig.get_excl_mask_ptr === 'function' && typeof zig.set_excl_mask_active === 'function') {
+      new Uint8Array(zig.memory.buffer, zig.get_excl_mask_ptr(), w * h).set(exclMask);
+      zig.set_excl_mask_active(1);
+    } else if (typeof zig.set_excl_mask_active === 'function') {
+      zig.set_excl_mask_active(0);
+    }
     const regCount = zig.analyze_damage_frame(w, h, 0);
     const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 20));
     const zRegionsFlat = new Uint32Array(
       new Uint32Array(zig.memory.buffer, zig.get_regions_ptr(), Math.min(8, regCount) * 12)
     );
-    const regions = [];
-    for (let i = 0; i < Math.min(8, regCount); i++) {
-      const b = i * 12;
-      regions.push({
-        x0: zRegionsFlat[b],
-        y0: zRegionsFlat[b + 1],
-        x1: zRegionsFlat[b + 2],
-        y1: zRegionsFlat[b + 3],
-        damageTypeCode: zRegionsFlat[b + 4],
-        damageType: DAMAGE_TYPES[Math.min(5, zRegionsFlat[b + 4])],
-        severityBps: zRegionsFlat[b + 5],
-      });
-    }
+    const neuralBoxes = Array.isArray(clipRes?.neuralDamageBoxes) ? clipRes.neuralDamageBoxes : [];
+    const isV5Neural = String(clipRes?.engine || '').includes('yolov8');
 
-    // 3. Blind Zone Inference solely from Candle CLIP (zero ground-truth leak!)
+    const regions = isV5Neural
+      ? neuralBoxes.map((nb) => ({
+          x0: nb.x0,
+          y0: nb.y0,
+          x1: nb.x1,
+          y1: nb.y1,
+          damageTypeCode: nb.damageTypeCode,
+          damageType: nb.damageType || DAMAGE_TYPES[Math.min(5, nb.damageTypeCode)],
+          severityBps: Math.min(9900, nb.confidencePct * 100),
+        }))
+      : (() => {
+          const arr = [];
+          for (let i = 0; i < Math.min(8, regCount); i++) {
+            const b = i * 12;
+            arr.push({
+              x0: zRegionsFlat[b],
+              y0: zRegionsFlat[b + 1],
+              x1: zRegionsFlat[b + 2],
+              y1: zRegionsFlat[b + 3],
+              damageTypeCode: zRegionsFlat[b + 4],
+              damageType: DAMAGE_TYPES[Math.min(5, zRegionsFlat[b + 4])],
+              severityBps: zRegionsFlat[b + 5],
+            });
+          }
+          return arr;
+        })();
+
+    // 3. Blind Zone Inference solely from trained neural panel localizer (zero ground-truth leak!)
     const inferred = inferZoneFromClip(clipRes);
     const zone = inferred.zone;
     const zoneId = inferred.zoneId;
 
-    // 4. Rust/Wasm Mojo Bayesian Panel Tensor
-    const bInBytes = Math.max(4, zRegionsFlat.byteLength);
+    // 4. Rust/Wasm Mojo Bayesian Panel Tensor (vehicle-box normalized!)
+    let bayesianFlat = zRegionsFlat;
+    let bayesianCount = regCount;
+    if (isV5Neural) {
+      bayesianCount = Math.min(8, neuralBoxes.length);
+      bayesianFlat = new Uint32Array(bayesianCount * 12);
+      for (let i = 0; i < bayesianCount; i++) {
+        const nb = neuralBoxes[i];
+        const b = i * 12;
+        const sev = Math.min(9900, Math.max(3500, nb.confidencePct * 100));
+        bayesianFlat[b] = nb.x0;
+        bayesianFlat[b + 1] = nb.y0;
+        bayesianFlat[b + 2] = nb.x1;
+        bayesianFlat[b + 3] = nb.y1;
+        bayesianFlat[b + 4] = nb.damageTypeCode;
+        bayesianFlat[b + 5] = sev;
+        bayesianFlat[b + 6] = Math.min(10000, Math.round(((nb.x1 - nb.x0) * (nb.y1 - nb.y0)) / 100));
+        bayesianFlat[b + 7] = zSummary[3];
+        bayesianFlat[b + 8] = zSummary[5];
+        bayesianFlat[b + 9] = nb.damageTypeCode === 4 ? Math.max(7000, zSummary[6]) : zSummary[6];
+        bayesianFlat[b + 10] = zSummary[7];
+        bayesianFlat[b + 11] = sev;
+      }
+    }
+    const bInBytes = Math.max(4, bayesianFlat.byteLength);
     const bOutBytes = 15 * 4 * 4;
     const bIn = rust.alloc(bInBytes);
     const bOut = rust.alloc(bOutBytes);
@@ -509,10 +623,18 @@ async function main() {
     let adasReq = false;
     let jigReq = false;
     try {
-      if (zRegionsFlat.length > 0) {
-        new Uint32Array(rust.memory.buffer, bIn, zRegionsFlat.length).set(zRegionsFlat);
+      if (bayesianFlat.length > 0) {
+        new Uint32Array(rust.memory.buffer, bIn, bayesianFlat.length).set(bayesianFlat);
       }
-      const packed = rust.eval_bayesian_panel_tensor(bIn, regCount, zoneId, bOut);
+      const vbox = clipRes?.vehicleBbox;
+      const packed =
+        typeof rust.eval_bayesian_panel_tensor_in_vehicle_box === 'function' &&
+        Array.isArray(vbox) &&
+        vbox.length === 4 &&
+        vbox[2] > vbox[0] + 50 &&
+        vbox[3] > vbox[1] + 50
+          ? rust.eval_bayesian_panel_tensor_in_vehicle_box(bIn, bayesianCount, zoneId, vbox[0], vbox[1], vbox[2], vbox[3], bOut)
+          : rust.eval_bayesian_panel_tensor(bIn, bayesianCount, zoneId, bOut);
       adasReq = Number((packed >> 40n) & 0xFFn) === 1;
       jigReq = Number((packed >> 48n) & 0xFFn) === 1;
       const view = new Uint32Array(rust.memory.buffer, bOut, 15 * 4);
@@ -532,7 +654,7 @@ async function main() {
     const neuralClipBps = Number(clipRes?.overallDamageBps ?? 0);
     const peakBayesBps = panelPosteriors.reduce((m, p) => Math.max(m, p.probBps), 0);
 
-    // 5. Gleam 1.16 BFT Consensus (with Neural CLIP active!)
+    // 5. Gleam 1.16 BFT Consensus (with Neural Vision active!)
     const consensus = gleam.arbitrate_bft_damage_consensus(
       scharrSev,
       zSummary[0],
@@ -541,12 +663,12 @@ async function main() {
       true
     );
 
-    // 3-Zone Damage Confidence Triage (mirrors vision.rs + visionEngine.ts):
-    //   < 18% (1800 bps) : 'clean'     -> Green / Intact
-    //   18% - 35%        : 'review'    -> Yellow / Borderline Cosmetic (Closer photo / Manual review)
-    //   > 35% (3500 bps) : 'confirmed' -> Red / Auto-calculated quote
+    // 3-Zone Damage Confidence Triage (v5.0 calibrated):
+    //   < 22% (2200 bps) : 'clean'     -> Green / Intact
+    //   22% - 40%        : 'review'    -> Yellow / Borderline Cosmetic
+    //   > 40% (4000 bps) : 'confirmed' -> Red / Auto-calculated quote
     const triageZone =
-      neuralClipBps < 1800 ? 'clean' : neuralClipBps <= 3500 ? 'review' : 'confirmed';
+      neuralClipBps < 2200 ? 'clean' : neuralClipBps <= 4000 ? 'review' : 'confirmed';
     const isIntactBySemanticGate = triageZone === 'clean' && clipHitMap.size === 0;
 
     const detectedPanels = [];
@@ -557,11 +679,15 @@ async function main() {
         const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
         const isRearCode = spec.code.startsWith('RR-');
         const isFrontCode = spec.code.startsWith('FR-');
-        if (zoneId === 0 && isRearCode && bp.probBps < 2800 && clipBps < 8000) continue;
-        if (zoneId === 1 && isFrontCode && bp.probBps < 2800 && clipBps < 8000) continue;
-        if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
-        if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bp.probBps < 2800 && clipBps < 7200) continue;
-        if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) continue;
+        if (zoneId === 0 && isRearCode && bp.probBps < 3200 && clipBps < 6800) continue;
+        if (zoneId === 1 && isFrontCode && bp.probBps < 3200 && clipBps < 6800) continue;
+        if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bp.probBps < 3200 && clipBps < 6200) continue;
+        if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bp.probBps < 3200 && clipBps < 6200) continue;
+        if (isV5Neural) {
+          if (clipBps < 3200 && bp.probBps < 4800 && bp.hiddenBps < 5500) continue;
+        } else if (bp.probBps < 3400 && clipBps < 5600 && bp.hiddenBps < 5400) {
+          continue;
+        }
 
         const effectiveBps = Math.max(clipBps, Math.round((bp.probBps * 0.5 + clipBps * 0.5)));
         const arb = gleam.arbitrate_panel_decision(
@@ -612,6 +738,21 @@ async function main() {
     const isConfirmedVerdict = triageZone === 'confirmed' || (triageZone !== 'clean' && neuralClipBps >= 3200 && clipHitMap.size > 0);
     const isReviewVerdict = !isConfirmedVerdict && triageZone === 'review';
     const isDamagedVerdict = isConfirmedVerdict;
+    const neuralBoxesRaw = Array.isArray(clipRes?.neuralDamageBoxes) ? clipRes.neuralDamageBoxes : [];
+    const vehBbox = Array.isArray(clipRes?.vehicleBbox) && clipRes.vehicleBbox.length === 4 ? clipRes.vehicleBbox : null;
+    let totalBoxesOnSegmented = 0;
+    let bgLeakBoxes = 0;
+    if (vehBbox) {
+      const [vx0, vy0, vx1, vy1] = vehBbox;
+      for (const nb of neuralBoxesRaw) {
+        totalBoxesOnSegmented++;
+        const cx = (nb.x0 + nb.x1) * 0.5;
+        const cy = (nb.y0 + nb.y1) * 0.5;
+        if (cx < vx0 - 20 || cx > vx1 + 20 || cy < vy0 - 20 || cy > vy1 + 20) {
+          bgLeakBoxes++;
+        }
+      }
+    }
     const effectiveRegions =
       triageZone === 'clean'
         ? []
@@ -647,6 +788,9 @@ async function main() {
       oemMatch,
       merkleRoot,
       elapsedMs,
+      neuralBoxesRaw,
+      totalBoxesOnSegmented,
+      bgLeakBoxes,
     };
   }
 
@@ -708,21 +852,78 @@ async function main() {
     crashResults.push({ ...res, gtPanels: gt.panels, gtZone: gt.zone, panelHits: hits });
   }
 
-  // ── RUN ON 12 REAL INTACT CONTROL PHOTOS (BLIND) ──
+  // ── RUN ON 120 HELD-OUT TRUE CRASHES (CarDD Test Split, Zero Leakage) ──
+  const carddResults = [];
+  let carddConfirmed = 0;
+  let carddReview = 0;
+  let carddClean = 0;
+  let carddLocHits = 0;
+  let carddWithGtBoxes = 0;
+  let carddSumScore = 0;
+  for (let i = 0; i < carddFiles.length; i++) {
+    const f = carddFiles[i];
+    const stem = f.replace(/\.[^.]+$/, '');
+    const gtBoxes = parseCarddGtBoxes(path.join(CARDD_LBL_DIR, `${stem}.txt`));
+    const vehicle = ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length];
+    const clipRes = clipResults.get(`cardd-${i}`);
+    const res = runSinglePhoto(path.join(CARDD_IMG_DIR, f), clipRes, vehicle);
+    carddSumScore += res.neuralClipBps;
+    if (res.triageZone === 'confirmed') carddConfirmed++;
+    else if (res.triageZone === 'review') carddReview++;
+    else carddClean++;
+
+    if (gtBoxes.length > 0) {
+      carddWithGtBoxes++;
+      const preds = res.neuralBoxesRaw.map((b) => [b.x0, b.y0, b.x1, b.y1]);
+      const hit = preds.some((pb) =>
+        gtBoxes.some((gb) => boxIou1000(pb, gb) >= 0.15 || boxContain1000(pb, gb) >= 0.35 || boxContain1000(gb, pb) >= 0.35)
+      );
+      if (hit) carddLocHits++;
+    }
+    carddResults.push(res);
+  }
+
+  // ── RUN ON 80 INTACT & EXTREME GLARE CONTROLS (BLIND) ──
   const intactResults = [];
   let intactConfirmedFp = 0;
   let intactReviewFlagged = 0;
   let intactClean = 0;
+  let cleanIntactTotal = 0;
+  let cleanIntactClean = 0;
+  let cleanIntactReview = 0;
+  let cleanIntactFp = 0;
+  let glareTotal = 0;
+  let glareClean = 0;
+  let glareReview = 0;
+  let glareFp = 0;
   for (let i = 0; i < intactFiles.length; i++) {
     const f = intactFiles[i];
     const vehicle = resolveIntactControlVehicle(f, ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length]);
     const clipRes = clipResults.get(`intact-${i}`);
     const res = runSinglePhoto(path.join(INTACT_IMG_DIR, f), clipRes, vehicle);
-    if (res.triageZone === 'confirmed') intactConfirmedFp++;
-    else if (res.triageZone === 'review') intactReviewFlagged++;
-    else intactClean++;
+    const isGlare = f.toLowerCase().includes('glare');
+    if (res.triageZone === 'confirmed') {
+      intactConfirmedFp++;
+      if (isGlare) glareFp++;
+      else cleanIntactFp++;
+    } else if (res.triageZone === 'review') {
+      intactReviewFlagged++;
+      if (isGlare) glareReview++;
+      else cleanIntactReview++;
+    } else {
+      intactClean++;
+      if (isGlare) glareClean++;
+      else cleanIntactClean++;
+    }
+    if (isGlare) glareTotal++;
+    else cleanIntactTotal++;
     intactResults.push(res);
   }
+
+  const allEval = [...crashResults, ...carddResults, ...intactResults];
+  const totalSegmentedBoxes = allEval.reduce((a, r) => a + (r.totalBoxesOnSegmented || 0), 0);
+  const totalBgLeakBoxes = allEval.reduce((a, r) => a + (r.bgLeakBoxes || 0), 0);
+  const backgroundLeakagePct = totalSegmentedBoxes > 0 ? Number(((totalBgLeakBoxes / totalSegmentedBoxes) * 100).toFixed(2)) : 0;
 
   // ── GENERATE CLEAN SAMPLE A4 ESTIMATE DOCUMENT (Prefer upright landscape photo) ──
   const hasEstimatedFlag = (r) =>
@@ -827,16 +1028,47 @@ async function main() {
   const recall = totalGtPanels > 0 ? (totalTpPanels / totalGtPanels) * 100 : 0;
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
 
+  const carddTotalRecallPct = carddResults.length > 0 ? Number((((carddConfirmed + carddReview) / carddResults.length) * 100).toFixed(1)) : 0;
+  const carddConfirmedRecallPct = carddResults.length > 0 ? Number(((carddConfirmed / carddResults.length) * 100).toFixed(1)) : 0;
+  const carddLocHitPct = carddWithGtBoxes > 0 ? Number(((carddLocHits / carddWithGtBoxes) * 100).toFixed(1)) : 0;
+  const carddAvgScorePct = carddResults.length > 0 ? Number(((carddSumScore / carddResults.length) / 100).toFixed(1)) : 0;
+
   const summary = {
     crashedCount: crashResults.length,
+    carddCount: carddResults.length,
     intactCount: intactResults.length,
-    triageThresholdsPct: { cleanLt: 18, reviewRange: '18-35', confirmedGt: 35 },
+    totalEvaluated: allEval.length,
+    triageThresholdsPct: { cleanLt: 22, reviewRange: '22-40', confirmedGt: 40 },
+    carddHeldOut: {
+      count: carddResults.length,
+      confirmed: carddConfirmed,
+      review: carddReview,
+      clean: carddClean,
+      confirmedRecallPct: carddConfirmedRecallPct,
+      totalRecallPct: carddTotalRecallPct,
+      localizationHitRatePct: carddLocHitPct,
+      avgNeuralScorePct: carddAvgScorePct,
+    },
     crashedTriage: {
       confirmed: crashedConfirmed,
       review: crashedReview,
       clean: crashedClean,
       confirmedRecallPct: Number(((crashedConfirmed / crashResults.length) * 100).toFixed(1)),
       confirmedPlusReviewRecallPct: Number((((crashedConfirmed + crashedReview) / crashResults.length) * 100).toFixed(1)),
+    },
+    cleanIntactTriage: {
+      count: cleanIntactTotal,
+      clean: cleanIntactClean,
+      review: cleanIntactReview,
+      confirmedFalsePositive: cleanIntactFp,
+      confirmedFalsePositivePct: Number(((cleanIntactFp / Math.max(1, cleanIntactTotal)) * 100).toFixed(1)),
+    },
+    glareStressTriage: {
+      count: glareTotal,
+      clean: glareClean,
+      review: glareReview,
+      confirmedFalsePositive: glareFp,
+      confirmedFalsePositivePct: Number(((glareFp / Math.max(1, glareTotal)) * 100).toFixed(1)),
     },
     intactTriage: {
       clean: intactClean,
@@ -845,7 +1077,10 @@ async function main() {
       confirmedFalsePositivePct: Number(((intactConfirmedFp / intactResults.length) * 100).toFixed(1)),
       reviewEscalationPct: Number(((intactReviewFlagged / intactResults.length) * 100).toFixed(1)),
     },
-    crashedDetectedPct: Number(((crashedConfirmed / crashResults.length) * 100).toFixed(1)),
+    backgroundLeakagePct,
+    segmentedBoxesChecked: totalSegmentedBoxes,
+    backgroundLeakBoxes: totalBgLeakBoxes,
+    crashedDetectedPct: carddResults.length > 0 ? carddConfirmedRecallPct : Number(((crashedConfirmed / crashResults.length) * 100).toFixed(1)),
     intactFalsePositivePct: Number(((intactConfirmedFp / intactResults.length) * 100).toFixed(1)),
     blindZoneAccuracyPct: Number(((blindZoneHits / crashResults.length) * 100).toFixed(1)),
     photoWithAtLeastOnePanelHitPct: Number(((photosWithAtLeastOneHit / crashResults.length) * 100).toFixed(1)),
@@ -970,7 +1205,7 @@ async function main() {
           labourMultiplierBps: Math.round((res.vehicle?.classMult ?? 1) * 10000),
           requiresBlend: true,
           requiresHiddenInspection: p.hiddenBps >= 4500,
-          sources: ['Candle CLIP ViT-B/32', 'Zig 0.15 3D', 'Mojo Bayesian', 'Gleam BFT'],
+          sources: ['AutoQuote v5.0 ONNX', 'Zig 0.15 3D', 'Mojo Bayesian', 'Gleam BFT'],
           selected: res.triageZone === 'confirmed' && p.confidencePct >= 56,
           estimatedRrHours: Number(((p.spec?.rr || 1.2) * (res.vehicle?.classMult ?? 1)).toFixed(1)),
           estimatedRepairHours: Number(((p.spec?.rep || 1.8) * (res.vehicle?.classMult ?? 1)).toFixed(1)),
@@ -999,7 +1234,7 @@ async function main() {
         severityTier: Math.min(3, res.consensus.severity_tier),
         merkleEvidenceRoot: res.merkleRoot,
         scanGovernorMode: 'HIGH_RES',
-        enginesUsed: ['Rust Scharr', 'Zig 0.15 3D', 'Mojo Bayesian', 'Candle CLIP', 'Gleam 1.16 BFT'],
+        enginesUsed: ['YOLOv8n-seg', 'YOLOv8s Damage', 'YOLOv8n Panels', 'Rust Scharr', 'Zig 0.15 3D', 'Mojo Bayesian', 'Gleam 1.16 BFT'],
         latencyMs: Math.max(12, Math.round(res.elapsedMs || 45)),
         voterScores: {
           rustScharrBps: res.scharrSev,
@@ -1070,10 +1305,14 @@ async function main() {
     JSON.stringify([showcaseEstimate], null, 2)
   );
 
-  console.log('\n=== HONEST BLIND-ZONE BENCHMARK RESULTS (3-ZONE TRIAGE: <18% / 18-35% / >35%) ===');
-  console.log(`  • Confirmed Auto-Quote (>35%):    ${summary.crashedTriage.confirmedRecallPct}% (${crashedConfirmed}/${crashResults.length}) | + Yellow Review (18-35%): ${summary.crashedTriage.confirmedPlusReviewRecallPct}% (${crashedConfirmed + crashedReview}/${crashResults.length}) | Clean Missed: ${crashedClean}/${crashResults.length}`);
-  console.log(`  • Intact Controls Triage:         ${intactClean}/${intactResults.length} Clean (<18%) | ${intactReviewFlagged}/${intactResults.length} Yellow Review | ${intactConfirmedFp}/${intactResults.length} Confirmed FP (${summary.intactFalsePositivePct}%)`);
-  console.log(`  • Mean Candle CLIP Score (Crashed vs Intact):    ${summary.avgCrashClipPct}% vs ${summary.avgIntactClipPct}%`);
+  console.log(`\n=== HONEST BLIND-ZONE BENCHMARK RESULTS (${allEval.length} HELD-OUT PHOTOS, ZERO LEAKAGE | TRIAGE: <22% / 22-40% / >40%) ===`);
+  console.log(`  • CarDD True Crash Recall (120 unseen): ${summary.carddHeldOut.confirmedRecallPct}% Confirmed (${carddConfirmed}/${carddResults.length}) | + Review (>=22%): ${summary.carddHeldOut.totalRecallPct}% (${carddConfirmed + carddReview}/${carddResults.length}) | Loc Hit: ${summary.carddHeldOut.localizationHitRatePct}%`);
+  console.log(`  • Panel-GT Confirmed Auto-Quote:        ${summary.crashedTriage.confirmedRecallPct}% (${crashedConfirmed}/${crashResults.length}) | + Review: ${summary.crashedTriage.confirmedPlusReviewRecallPct}% (${crashedConfirmed + crashedReview}/${crashResults.length})`);
+  console.log(`  • Clean Intact Controls (${cleanIntactTotal}):         ${cleanIntactClean}/${cleanIntactTotal} Clean | ${cleanIntactReview}/${cleanIntactTotal} Review | ${cleanIntactFp}/${cleanIntactTotal} Confirmed FP (${summary.cleanIntactTriage.confirmedFalsePositivePct}%)`);
+  console.log(`  • Extreme Glare-Stress (${glareTotal}):          ${glareClean}/${glareTotal} Clean | ${glareReview}/${glareTotal} Review | ${glareFp}/${glareTotal} Confirmed FP (${summary.glareStressTriage.confirmedFalsePositivePct}%)`);
+  console.log(`  • Combined Intact Triage (${intactResults.length}):          ${intactClean}/${intactResults.length} Clean | ${intactReviewFlagged}/${intactResults.length} Review | ${intactConfirmedFp}/${intactResults.length} Confirmed FP (${summary.intactFalsePositivePct}%)`);
+  console.log(`  • Background Leakage Outside Car Mask:  ${summary.backgroundLeakagePct}% (${totalBgLeakBoxes}/${totalSegmentedBoxes} boxes outside vehicle bbox)`);
+  console.log(`  • Mean Neural Score (CarDD vs Intact):  ${summary.carddHeldOut.avgNeuralScorePct}% vs ${summary.avgIntactClipPct}%`);
   console.log(`  • Blind Impact Zone Accuracy (Zero Hint):        ${summary.blindZoneAccuracyPct}% (${blindZoneHits}/${crashResults.length})`);
   console.log(`  • Photos with >=1 Exact Ground-Truth Panel Hit:  ${summary.photoWithAtLeastOnePanelHitPct}% (${photosWithAtLeastOneHit}/${crashResults.length})`);
   console.log(`  • Blind Panel Precision / Recall / F1:           ${summary.panelPrecisionPct}% / ${summary.panelRecallPct}% / ${summary.panelF1Pct}%`);

@@ -5,38 +5,44 @@
 
 manifold AETERNA_VISION_ANTI_HALLUCINATION {
     resonate AUTHORITY(0x41_45_54_45_52_4e_41_5f_4c_4f_47_4f_53_44_49_4d_49_54_41_52_5f_50_52_4f_44_52_4f_4d_56_21);
-    resonate VERSION("v4.1-SOUL");
+    resonate VERSION("v5.0-SOUL-NEURAL");
     collapse ENTROPY(0.0000);
 
-    // ── SOUL-VIS-01: Specular Glare, Ceiling Lamp & Clearcoat Reflection Rejection ──
+    // ── SOUL-VIS-01: Dichromatic Specular-Free Glare & Clearcoat Reflection Rejection ──
     directive SOUL_VIS_01_SPECULAR_GLARE_GUARD {
         catuskoti_state: "FALSE";
-        property lum_threshold_bps: 8200;
-        property sat_max_bps: 1500;
+        property lum_threshold_bps: 8000;
+        property sat_max_bps: 1700;
         property halo_dilation_px: 2;
         property border_sky_y_ratio_bps: 1250;
-        property coherent_glare_min_bps: 7200;
+        property tensor_coherence_reflection_bps: 7000;
+        property tensor_minor_eig_max_bps: 1600;
+        property dichromatic_specular_free_enabled: true;
         property attenuation_bps: 9400;
         body desc {
-            Suppresses high-luminance white specular blowouts, overhead ceiling lights,
-            and smooth coherent clearcoat reflections on mirrors, glass, and intact paint.
+            Uses Shen-Cai dichromatic specular-free decomposition (c - min(r,g,b)) and
+            2x2 structure-tensor eigenvalue coherency to reject white specular blowouts,
+            overhead showroom lights, sunlight blooms, and smooth sky/tree clearcoat
+            reflections on glossy curved bodywork without losing true chaotic metal creases.
         }
     }
 
-    // ── SOUL-VIS-02: Circular Alloy Wheel & Spare-Tyre Donut Exclusion ──
+    // ── SOUL-VIS-02: Neural + Elliptical Wheel, Tyre & License-Plate Exclusion ──
     directive SOUL_VIS_02_WHEEL_TYRE_EXCLUSION {
         catuskoti_state: "FALSE";
+        property neural_wheel_plate_mask_enabled: true;
+        property neural_window_reflection_damp_bps: 7200;
         property min_y_ratio_bps: 4500;
         property tyre_lum_max_bps: 2500;
         property tyre_sat_max_bps: 3400;
         property ring_hit_min_of_16: 11;
         property quadrants_min: 3;
-        property radius_pad_bps: 10600;
-        property cell_exclude_ratio_bps: 4200;
+        property radius_pad_bps: 13000;
+        property cell_exclude_ratio_bps: 2200;
         body desc {
-            Detects dark rubber tyre annuli enclosing bright/chromatic alloys or space-saver
-            spare wheels (blue/yellow donut rims) in the lower frame and excludes pixels
-            inside 1.06*R so tyre tread/rim contrast never steals bounding boxes from fenders.
+            Combines trained YOLO vehicle-part masks (front-wheel, back-wheel, license-plate,
+            side windows) with bare-metal elliptical tyre annulus detection so rims, tyres,
+            plates, and sky-reflecting windows never steal bounding boxes from damaged bodywork.
         }
     }
 
@@ -58,16 +64,31 @@ manifold AETERNA_VISION_ANTI_HALLUCINATION {
     // ── SOUL-VIS-04: Three-Zone Triage Gates ──
     directive SOUL_VIS_04_TRIAGE_GATES {
         catuskoti_state: "BOTH";
-        property clean_lt_bps: 1800;         // FALSE -> Green Clean / Intact (0 bboxes)
-        property review_range_bps: "1800..3500"; // BOTH  -> Yellow Cosmetic Review
-        property confirmed_gt_bps: 3500;     // TRUE  -> Red Confirmed Auto-Quote
+        property clean_lt_bps: 2200;            // FALSE -> Green Clean / Intact (0 bboxes)
+        property review_range_bps: "2200..4000"; // BOTH  -> Yellow Cosmetic Review
+        property confirmed_gt_bps: 4000;        // TRUE  -> Red Confirmed Auto-Quote
     }
 
-    // ── SOUL-VIS-05: Strict Manufacturer Isolation ──
+    // ── SOUL-VIS-05: Strict Manufacturer & Part-Side Isolation ──
     directive SOUL_VIS_05_STRICT_MAKE_PURITY {
         catuskoti_state: "TRUE";
         property reject_foreign_make_titles: true;
         property reject_bullbar_for_guard: true;
+        property validate_forbid_on_part_no: true;
         property fallback_flag: "ESTIMATED_SIMILAR_MAKE_PART";
+    }
+
+    // ── SOUL-VIS-06: Primary Foreground Vehicle Mask Isolation & 3px Interior Erosion ──
+    directive SOUL_VIS_06_FOREGROUND_CAR_LOCK {
+        catuskoti_state: "TRUE";
+        property isolate_before_neural_inference: true;
+        property subtract_neighbor_vehicles: true;
+        property silhouette_interior_erosion_px: 2;
+        property min_damage_box_car_overlap_bps: 5000;
+        body desc {
+            Runs YOLOv8n-seg foreground vehicle isolation FIRST so background trees,
+            asphalt, buildings, and adjacent parked cars are hard-zeroed before both
+            neural damage detection and 3D differential geometry analysis.
+        }
     }
 }

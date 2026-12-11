@@ -327,39 +327,73 @@ pub unsafe extern "C" fn analyze_damage_pixels_scharr(
     let total_px = w.saturating_mul(h);
     let rgba = slice::from_raw_parts(rgba_ptr, total_px * 4);
 
-    // 1. Rec. 709 Linear Luminance
+    // 1. Rec. 709 Linear Luminance + Alpha-Aware Foreground Mask + Specular Glare Flag
+    // Pixels with alpha == 0 are masked background (strictly excluded with zero artificial border edges).
     let mut lum = vec![0.0f32; total_px];
+    let mut fg = vec![false; total_px];
+    let mut is_glare = vec![false; total_px];
     for i in 0..total_px {
         let base = i * 4;
+        if rgba[base + 3] == 0 {
+            continue;
+        }
+        fg[i] = true;
         let r = rgba[base] as f32 / 255.0;
         let g = rgba[base + 1] as f32 / 255.0;
         let b = rgba[base + 2] as f32 / 255.0;
-        lum[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let cmax = r.max(g).max(b);
+        let cmin = r.min(g).min(b);
+        let sat = if cmax > 0.001 { (cmax - cmin) / cmax } else { 0.0 };
+        lum[i] = l;
+        if l > 0.82 && sat < 0.16 {
+            is_glare[i] = true;
+        }
     }
 
-    // 2. Scharr 3x3 gradient magnitude + local curvature spike detection
+    // 2. Scharr 3x3 gradient magnitude (strictly inside foreground interior; skips silhouette contour!)
     let mut grad = vec![0.0f32; total_px];
+    let mut fg_interior = vec![false; total_px];
+    let mut fg_interior_count: u64 = 0;
     for y in 1..(h - 1) {
         for x in 1..(w - 1) {
+            let idx = y * w + x;
+            if !fg[idx] {
+                continue;
+            }
+            if !fg[(y - 1) * w + (x - 1)]
+                || !fg[(y - 1) * w + x]
+                || !fg[(y - 1) * w + (x + 1)]
+                || !fg[idx - 1]
+                || !fg[idx + 1]
+                || !fg[(y + 1) * w + (x - 1)]
+                || !fg[(y + 1) * w + x]
+                || !fg[(y + 1) * w + (x + 1)]
+            {
+                continue;
+            }
+            fg_interior[idx] = true;
+            fg_interior_count += 1;
+
             let tl = lum[(y - 1) * w + (x - 1)];
             let tc = lum[(y - 1) * w + x];
             let tr = lum[(y - 1) * w + (x + 1)];
-            let ml = lum[y * w + (x - 1)];
-            let mr = lum[y * w + (x + 1)];
+            let ml = lum[idx - 1];
+            let mr = lum[idx + 1];
             let bl = lum[(y + 1) * w + (x - 1)];
             let bc = lum[(y + 1) * w + x];
             let br = lum[(y + 1) * w + (x + 1)];
 
             let gx = ((-3.0 * tl + 3.0 * tr) + (-10.0 * ml + 10.0 * mr) + (-3.0 * bl + 3.0 * br)) / 32.0;
             let gy = ((-3.0 * tl - 10.0 * tc - 3.0 * tr) + (3.0 * bl + 10.0 * bc + 3.0 * br)) / 32.0;
-            grad[y * w + x] = (gx * gx + gy * gy).sqrt();
+            grad[idx] = (gx * gx + gy * gy).sqrt();
         }
     }
 
-    // 3. Aggregate crease anomalies (high local gradient variance + shadow crumple)
+    // 3. Aggregate crease anomalies strictly over non-glare foreground car pixels
     let mut high_crease_count: u64 = 0;
     let mut energy_sum: f64 = 0.0;
-    let interior_count = ((w - 2) * (h - 2)).max(1) as f64;
+    let interior_count = fg_interior_count.max(1) as f64;
 
     let heatmap = if heatmap_ptr.is_null() {
         None
@@ -371,6 +405,9 @@ pub unsafe extern "C" fn analyze_damage_pixels_scharr(
     for y in 1..(h - 1) {
         for x in 1..(w - 1) {
             let idx = y * w + x;
+            if !fg_interior[idx] || is_glare[idx] {
+                continue;
+            }
             let g = grad[idx];
             let avg_n = (grad[idx - 1] + grad[idx + 1] + grad[idx - w] + grad[idx + w]) * 0.25;
             let curvature_spike = (g - avg_n).abs() + g * 0.65;
@@ -385,7 +422,14 @@ pub unsafe extern "C" fn analyze_damage_pixels_scharr(
     if let Some(hm) = heatmap {
         for i in 0..total_px {
             let base = i * 4;
-            let g = grad[i];
+            if !fg[i] {
+                hm[base] = 0;
+                hm[base + 1] = 0;
+                hm[base + 2] = 0;
+                hm[base + 3] = 0;
+                continue;
+            }
+            let g = if is_glare[i] { 0.0 } else { grad[i] };
             let intensity = (g * 3.8).clamp(0.0, 1.0);
             if intensity > 0.48 {
                 // Severe crease/crumple -> Crimson hot zone
@@ -400,7 +444,7 @@ pub unsafe extern "C" fn analyze_damage_pixels_scharr(
                 hm[base + 2] = 11;
                 hm[base + 3] = (120.0 * intensity) as u8;
             } else {
-                // Smooth undamaged bodywork -> transparent
+                // Smooth undamaged bodywork -> transparent teal
                 hm[base] = 15;
                 hm[base + 1] = 118;
                 hm[base + 2] = 110;
@@ -464,6 +508,36 @@ pub unsafe extern "C" fn eval_bayesian_panel_tensor(
     zone_id: u32,
     out_panels_ptr: *mut u32,
 ) -> u64 {
+    eval_bayesian_panel_tensor_in_vehicle_box(
+        regions_ptr,
+        region_count,
+        zone_id,
+        0,
+        0,
+        1000,
+        1000,
+        out_panels_ptr,
+    )
+}
+
+/// Vehicle-box-normalized Mojo Bayesian Panel Tensor kernel.
+/// Remaps damage region centroids `(x0..x1, y0..y1)` relative to the segmented primary vehicle
+/// bounding box `[vx0, vy0, vx1, vy1]` (0..1000) before spatial panel inference so off-center
+/// or wide outdoor photos map accurately onto the car's actual panels.
+///
+/// # Safety
+/// Same invariants as `eval_bayesian_panel_tensor`.
+#[no_mangle]
+pub unsafe extern "C" fn eval_bayesian_panel_tensor_in_vehicle_box(
+    regions_ptr: *const u32,
+    region_count: u32,
+    zone_id: u32,
+    vx0: u32,
+    vy0: u32,
+    vx1: u32,
+    vy1: u32,
+    out_panels_ptr: *mut u32,
+) -> u64 {
     if out_panels_ptr.is_null() {
         return 0;
     }
@@ -471,6 +545,19 @@ pub unsafe extern "C" fn eval_bayesian_panel_tensor(
     for slot in out.iter_mut() {
         *slot = 0;
     }
+
+    let (bx0, by0, bx1, by1) = if vx1 > vx0 + 50 && vy1 > vy0 + 50 {
+        (
+            vx0 as f64 / 1000.0,
+            vy0 as f64 / 1000.0,
+            (vx1.min(1000)) as f64 / 1000.0,
+            (vy1.min(1000)) as f64 / 1000.0,
+        )
+    } else {
+        (0.0, 0.0, 1.0, 1.0)
+    };
+    let bw = (bx1 - bx0).max(0.05);
+    let bh = (by1 - by0).max(0.05);
 
     let mut probs = [0.0f64; 15];
     let mut hidden = [0.0f64; 15];
@@ -502,8 +589,10 @@ pub unsafe extern "C" fn eval_bayesian_panel_tensor(
                 has_structural_region = true;
             }
 
-            let cx = (x0 + x1) * 0.5;
-            let cy = (y0 + y1) * 0.5;
+            let raw_cx = (x0 + x1) * 0.5;
+            let raw_cy = (y0 + y1) * 0.5;
+            let cx = clamp01_f64((raw_cx - bx0) / bw);
+            let cy = clamp01_f64((raw_cy - by0) / bh);
             let base_energy = clamp01_f64(severity * 0.65 + crease * 0.20 + cavity * 0.15);
             if base_energy < 0.18 {
                 continue;
@@ -884,5 +973,65 @@ mod tests {
         assert!(max_hidden_bps >= 5600);
         assert_eq!(adas_req, 1, "Rear bumper crush must flag rear sensor/BSM calibration");
         assert_eq!(jig_req, 1, "Heavy rear structural crush must flag chassis jig setup");
+    }
+
+    #[test]
+    fn scharr_ignores_alpha_zero_background_and_silhouette_contour() {
+        let w = 32u32;
+        let h = 32u32;
+        let mut img = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * w + x) as usize) * 4;
+                let in_car = x >= 8 && x <= 24 && y >= 8 && y <= 24;
+                if in_car {
+                    // Smooth bright silver intact car body (lum ~0.78)
+                    img[i] = 200;
+                    img[i + 1] = 200;
+                    img[i + 2] = 200;
+                    img[i + 3] = 255;
+                } else {
+                    // Chaotic high-contrast background with alpha == 0 (masked out)
+                    let bg = if (x + y) % 2 == 0 { 255 } else { 0 };
+                    img[i] = bg;
+                    img[i + 1] = bg;
+                    img[i + 2] = bg;
+                    img[i + 3] = 0;
+                }
+            }
+        }
+        let mut hm = vec![0u8; (w * h * 4) as usize];
+        let packed = unsafe { analyze_damage_pixels_scharr(img.as_ptr(), w, h, hm.as_mut_ptr()) };
+        let score = packed & 0xFFFF;
+        let tier = (packed >> 32) & 0xFF;
+        assert_eq!(score, 0, "Smooth masked car must produce zero contour false energy");
+        assert_eq!(tier, 0);
+        // Background pixel (0,0) must have alpha == 0 in heatmap
+        assert_eq!(hm[3], 0);
+    }
+
+    #[test]
+    fn bayesian_vehicle_box_normalizes_offcenter_outdoor_vehicle() {
+        // Car sits in lower-right [400..900, 400..900]; damage is at car's front bumper center (650, 760)
+        // which maps to vehicle-relative (0.50, 0.72) -> FR-BUMP!
+        let regions: [u32; 12] = [560, 700, 740, 820, 2, 8500, 1200, 5000, 6000, 500, 7500, 8800];
+        let mut out_panels = [0u32; 60];
+        unsafe {
+            eval_bayesian_panel_tensor_in_vehicle_box(
+                regions.as_ptr(),
+                1,
+                0,
+                400,
+                400,
+                900,
+                900,
+                out_panels.as_mut_ptr(),
+            );
+        }
+        assert!(
+            out_panels[0 * 4 + 1] >= 7000,
+            "Vehicle-box normalized front bumper impact must hit FR-BUMP >= 70%, got {}",
+            out_panels[0 * 4 + 1]
+        );
     }
 }

@@ -1,4 +1,5 @@
 import { searchLocalCatalog } from './db.mjs';
+import { analyzeImageOnServerNeural } from './neural-vision.mjs';
 
 const VALID_PANEL_CODES = new Set([
   'FR-BUMP',
@@ -246,10 +247,12 @@ export function matchDetectedPanelsToAuCatalog({
       return uniq
         .filter((item) => {
           const desc = String(item.description || '');
+          const partNoSpaced = String(item.partNo || '').replace(/[-_]+/g, ' ');
+          const combinedForbid = `${desc} ${partNoSpaced}`;
           if (cleanMake && hasForeignMakeInTitle(desc, cleanMake)) return false;
           if (rule) {
             if (!rule.req.test(desc)) return false;
-            if (rule.forbid.test(desc)) return false;
+            if (rule.forbid.test(combinedForbid)) return false;
           }
           return true;
         })
@@ -435,6 +438,24 @@ async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function analyzeNeuralVisionOnServer(body = {}) {
+  const imageDataUrl = String(body.imageDataUrl || '');
+  const zone = String(body.zone || '');
+  if (!imageDataUrl) {
+    return { ok: false, error: 'Missing imageDataUrl' };
+  }
+  const res = await analyzeImageOnServerNeural(imageDataUrl, zone);
+  if (!res) {
+    return {
+      ok: false,
+      engine: 'unavailable',
+      detectedPanels: [],
+      error: 'Trained ONNX models not installed on server.',
+    };
+  }
+  return res;
 }
 
 export async function analyzeDamagePayloadOnServer(body = {}) {

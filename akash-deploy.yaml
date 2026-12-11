@@ -10,7 +10,7 @@ services:
     args:
       - >-
         set -e;
-        apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates && rm -rf /var/lib/apt/lists/*;
+        apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates libgomp1 && rm -rf /var/lib/apt/lists/*;
         curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared;
         rm -rf /app && git clone --depth 1 https://github.com/papica777-eng/au-smash-quote.git /app;
         cd /app && npm ci --no-audit --no-fund && npm run build;
@@ -54,9 +54,9 @@ profiles:
         cpu:
           units: 1.0
         memory:
-          size: 1Gi
+          size: 2Gi
         storage:
-          - size: 2Gi
+          - size: 3Gi
           - name: data
             size: 1Gi
             attributes:

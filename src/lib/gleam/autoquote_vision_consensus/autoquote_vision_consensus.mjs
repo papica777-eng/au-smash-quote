@@ -1,3 +1,4 @@
+/// <reference types="./autoquote_vision_consensus.d.mts" />
 import {
   toList,
   Empty as $Empty,

@@ -24,7 +24,8 @@ pub const SOUL_MASK_BODY: u8 = 0;
 pub const SOUL_MASK_GLARE: u8 = 1;
 pub const SOUL_MASK_WHEEL: u8 = 2;
 pub const SOUL_MASK_BACKGROUND: u8 = 3;
-pub const SOUL_POLICY_ACTIVE_BITS: u32 = 0x1F;
+pub const SOUL_MASK_WINDOW: u8 = 4;
+pub const SOUL_POLICY_ACTIVE_BITS: u32 = 0x3F;
 
 const RING_ANGLES: usize = 16;
 const COS16: [RING_ANGLES]f32 = blk: {
@@ -92,6 +93,9 @@ var g_overlay_out: [MAX_PIXELS * 4]u8 = undefined;
 var g_r: [MAX_PIXELS]f32 = undefined;
 var g_g: [MAX_PIXELS]f32 = undefined;
 var g_b: [MAX_PIXELS]f32 = undefined;
+var g_sf_r: [MAX_PIXELS]f32 = undefined;
+var g_sf_g: [MAX_PIXELS]f32 = undefined;
+var g_sf_b: [MAX_PIXELS]f32 = undefined;
 var g_lum: [MAX_PIXELS]f32 = undefined;
 var g_sat: [MAX_PIXELS]f32 = undefined;
 var g_grad: [MAX_PIXELS]f32 = undefined;
@@ -111,6 +115,12 @@ var g_glare_core: [MAX_PIXELS]u8 = undefined;
 var g_soul_mask: [MAX_PIXELS]u8 = undefined;
 var g_fg_mask: [MAX_PIXELS]u8 = [_]u8{1} ** MAX_PIXELS;
 var g_fg_mask_active: u32 = 0;
+var g_fg_eroded: [MAX_PIXELS]u8 = [_]u8{1} ** MAX_PIXELS;
+// External neural exclusion mask from autoquote_panels.onnx:
+//   0 = normal bodywork, 1 = hard exclude (wheel/tyre/license-plate), 2 = soft reflection-damped glass window
+var g_excl_mask: [MAX_PIXELS]u8 = [_]u8{0} ** MAX_PIXELS;
+var g_excl_mask_active: u32 = 0;
+var g_vehicle_bbox_out: [4]u32 = [_]u32{ 0, 0, 1000, 1000 };
 
 const WheelCandidate = struct {
     cx: i32 = 0,
@@ -182,6 +192,18 @@ export fn get_fg_mask_ptr() [*]u8 {
 
 export fn set_fg_mask_active(active: u32) void {
     g_fg_mask_active = if (active != 0) 1 else 0;
+}
+
+export fn get_excl_mask_ptr() [*]u8 {
+    return &g_excl_mask;
+}
+
+export fn set_excl_mask_active(active: u32) void {
+    g_excl_mask_active = if (active != 0) 1 else 0;
+}
+
+export fn get_vehicle_bbox_ptr() [*]u32 {
+    return &g_vehicle_bbox_out;
 }
 
 /// Renders one of 3 forensic visual overlays into `g_overlay_out` from cached geometry:
@@ -308,8 +330,13 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         c.* = .{};
     }
 
-    // ── PASS 1: Rec.709 Luminance, RGB, HSV Saturation, Raw Specular Glare ──
+    // ── PASS 1: Rec.709 Luminance, RGB, Dichromatic Specular-Free Channels, HSV Saturation, Raw Glare ──
     var glare_pixels: u32 = 0;
+    var fg_min_x: usize = w;
+    var fg_min_y: usize = h;
+    var fg_max_x: usize = 0;
+    var fg_max_y: usize = 0;
+    var fg_any: bool = false;
 
     var y: usize = 0;
     while (y < h) : (y += 1) {
@@ -329,6 +356,10 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             g_r[idx] = rf;
             g_g[idx] = gf;
             g_b[idx] = bf;
+            // Shen-Cai Dichromatic Specular-Free diffuse chromaticity (invariant to white/neutral glare)
+            g_sf_r[idx] = rf - cmin;
+            g_sf_g[idx] = gf - cmin;
+            g_sf_b[idx] = bf - cmin;
             g_lum[idx] = lum;
             g_sat[idx] = sat;
             g_grad[idx] = 0.0;
@@ -344,13 +375,34 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             g_energy[idx] = 0.0;
             g_glare_raw[idx] = 0;
             g_glare_core[idx] = 0;
+            g_fg_eroded[idx] = 1;
             const is_bg = (g_fg_mask_active != 0) and (g_fg_mask[idx] == 0);
             if (is_bg) {
                 g_soul_mask[idx] = SOUL_MASK_BACKGROUND;
+                g_fg_eroded[idx] = 0;
                 g_depth[idx] = 0.0;
                 continue;
             }
-            g_soul_mask[idx] = SOUL_MASK_BODY;
+            if (!fg_any or x < fg_min_x) fg_min_x = x;
+            if (!fg_any or y < fg_min_y) fg_min_y = y;
+            if (!fg_any or x > fg_max_x) fg_max_x = x;
+            if (!fg_any or y > fg_max_y) fg_max_y = y;
+            fg_any = true;
+
+            // External neural exclusion mask (wheel/plate = 1, glass window = 2)
+            if (g_excl_mask_active != 0) {
+                const em = g_excl_mask[idx];
+                if (em == 1) {
+                    g_soul_mask[idx] = SOUL_MASK_WHEEL;
+                    continue;
+                } else if (em == 2) {
+                    g_soul_mask[idx] = SOUL_MASK_WINDOW;
+                } else {
+                    g_soul_mask[idx] = SOUL_MASK_BODY;
+                }
+            } else {
+                g_soul_mask[idx] = SOUL_MASK_BODY;
+            }
 
             // SOUL-VIS-01: Specular blowout or top-border sky flare (only inside foreground vehicle)
             if ((lum > 0.82 and sat < 0.15) or (g_fg_mask_active == 0 and y < h / 8 and lum > 0.74 and sat < 0.16)) {
@@ -358,6 +410,50 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             }
             if (lum > 0.88 and sat < 0.12) {
                 glare_pixels += 1;
+            }
+        }
+    }
+
+    if (fg_any and fg_max_x > fg_min_x and fg_max_y > fg_min_y) {
+        g_vehicle_bbox_out[0] = @intCast((fg_min_x * 1000) / w);
+        g_vehicle_bbox_out[1] = @intCast((fg_min_y * 1000) / h);
+        g_vehicle_bbox_out[2] = @intCast(((fg_max_x + 1) * 1000) / w);
+        g_vehicle_bbox_out[3] = @intCast(((fg_max_y + 1) * 1000) / h);
+    } else {
+        g_vehicle_bbox_out = [_]u32{ 0, 0, 1000, 1000 };
+    }
+
+    // SOUL-VIS-06: 2-pixel interior silhouette erosion when YOLOv8n-seg mask is active
+    // Prevents soft segmentation mask contours from bleeding sky/road edges into vehicle bodywork.
+    if (g_fg_mask_active != 0) {
+        y = 0;
+        while (y < h) : (y += 1) {
+            var x: usize = 0;
+            while (x < w) : (x += 1) {
+                const idx = y * w + x;
+                if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) {
+                    g_fg_eroded[idx] = 0;
+                    continue;
+                }
+                if (x < 2 or x + 2 >= w or y < 2 or y + 2 >= h) {
+                    g_fg_eroded[idx] = 0;
+                    continue;
+                }
+                var touches_bg = false;
+                var dy_e: isize = -2;
+                while (dy_e <= 2 and !touches_bg) : (dy_e += 1) {
+                    const ny_e: usize = @intCast(@as(isize, @intCast(y)) + dy_e);
+                    const row_off = ny_e * w;
+                    var dx_e: isize = -2;
+                    while (dx_e <= 2) : (dx_e += 1) {
+                        const nx_e: usize = @intCast(@as(isize, @intCast(x)) + dx_e);
+                        if (g_soul_mask[row_off + nx_e] == SOUL_MASK_BACKGROUND) {
+                            touches_bg = true;
+                            break;
+                        }
+                    }
+                }
+                g_fg_eroded[idx] = if (touches_bg) 0 else 1;
             }
         }
     }
@@ -645,8 +741,15 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         }
     }
 
-    // Dilate wheel/arch suppression zone by ~32% so tyres, spokes, and arch rims are excluded
+    // Count any externally masked wheel/plate pixels before elliptical detector
     var wheel_masked_pixels: u32 = 0;
+    if (g_excl_mask_active != 0) {
+        var ei_w: usize = 0;
+        while (ei_w < total) : (ei_w += 1) {
+            if (g_soul_mask[ei_w] == SOUL_MASK_WHEEL) wheel_masked_pixels += 1;
+        }
+    }
+    // Dilate wheel/arch suppression zone by ~30% so tyres, spokes, and arch rims are excluded
     if (wheels_detected_count > 0) {
         y = 0;
         while (y < h) : (y += 1) {
@@ -676,7 +779,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     }
 
     // ── PASS 2: Scharr 3x3 Directional Gradients + Laplacian Focus Sharpness ──
-    // Hard-zero all background pixels AND 1-px silhouette boundary edges so car-vs-sky
+    // Hard-zero all background pixels AND 2-px eroded silhouette boundary edges so car-vs-sky
     // contours never produce false Scharr gradients.
     var lap_abs_sum: f32 = 0.0;
 
@@ -686,18 +789,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
         while (x < w - 1) : (x += 1) {
             const idx = y * w + x;
             if (g_soul_mask[idx] == SOUL_MASK_BACKGROUND) continue;
-            if (g_fg_mask_active != 0) {
-                const touches_bg =
-                    g_soul_mask[(y - 1) * w + (x - 1)] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[(y - 1) * w + x] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[(y - 1) * w + (x + 1)] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[idx - 1] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[idx + 1] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[(y + 1) * w + (x - 1)] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[(y + 1) * w + x] == SOUL_MASK_BACKGROUND or
-                    g_soul_mask[(y + 1) * w + (x + 1)] == SOUL_MASK_BACKGROUND;
-                if (touches_bg) continue;
-            }
+            if (g_fg_mask_active != 0 and g_fg_eroded[idx] == 0) continue;
             const tl = g_lum[(y - 1) * w + (x - 1)];
             const tc = g_lum[(y - 1) * w + x];
             const tr = g_lum[(y - 1) * w + (x + 1)];
@@ -739,7 +831,15 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             const xf: f32 = @floatFromInt(x);
             const dist = @sqrt((xf - cx_f) * (xf - cx_f) + (yf - cy_f) * (yf - cy_f)) / max_r;
             const radial = clamp01(1.0 - dist);
-            g_depth[idx] = clamp01(g_lum[idx] * 0.58 + clamp01(g_grad[idx] * 2.2) * 0.27 + radial * 0.15);
+            // Suppress specular blowout spikes inside depth synthesis so ceiling lamps / sun glints
+            // never carve artificial canyon steps in the tangent normal & HBAO cavity fields.
+            const eff_lum = if (g_soul_mask[idx] == SOUL_MASK_GLARE)
+                body_lum_mean
+            else if (g_lum[idx] > 0.84 and g_sat[idx] < 0.14)
+                body_lum_mean * 0.45 + g_lum[idx] * 0.55
+            else
+                g_lum[idx];
+            g_depth[idx] = clamp01(eff_lum * 0.58 + clamp01(g_grad[idx] * 2.2) * 0.27 + radial * 0.15);
         }
     }
 
@@ -829,24 +929,72 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 continue;
             }
 
-            // 5a-pre. 3x3 Gradient orientation coherence (smooth clearcoat glare has high coherence)
-            const s_gx = g_gx[idx - w - 1] + g_gx[idx - w] + g_gx[idx - w + 1] +
-                g_gx[idx - 1] + g_gx[idx] + g_gx[idx + 1] +
-                g_gx[idx + w - 1] + g_gx[idx + w] + g_gx[idx + w + 1];
-            const s_gy = g_gy[idx - w - 1] + g_gy[idx - w] + g_gy[idx - w + 1] +
-                g_gy[idx - 1] + g_gy[idx] + g_gy[idx + 1] +
-                g_gy[idx + w - 1] + g_gy[idx + w] + g_gy[idx + w + 1];
-            const s_g = g_grad[idx - w - 1] + g_grad[idx - w] + g_grad[idx - w + 1] +
-                g_grad[idx - 1] + g_grad[idx] + g_grad[idx + 1] +
-                g_grad[idx + w - 1] + g_grad[idx + w] + g_grad[idx + w + 1];
-            const coherence = clamp01(@sqrt(s_gx * s_gx + s_gy * s_gy) / (s_g + 0.0001));
+            // 5a-pre. Dual Signed-Vector + 2x2 Structure Tensor Coherency (SOUL-VIS-01 v5.0)
+            //   - `vec_coh` detects monotonic same-sign gradients (smooth sky/tree clearcoat reflections -> ~1.0;
+            //     sharp alternating creases, scratches & dent ridges flip sign -> low `vec_coh`).
+            //   - `tensor_coh` & `eig_ratio` distinguish 1D bands from chaotic 2D crumples.
+            var jxx: f32 = 0.0;
+            var jyy: f32 = 0.0;
+            var jxy: f32 = 0.0;
+            var s_gx: f32 = 0.0;
+            var s_gy: f32 = 0.0;
+            var s_g: f32 = 0.0;
+            const offsets9 = [9]isize{
+                -@as(isize, @intCast(w)) - 1, -@as(isize, @intCast(w)), -@as(isize, @intCast(w)) + 1,
+                -1, 0, 1,
+                @as(isize, @intCast(w)) - 1, @as(isize, @intCast(w)), @as(isize, @intCast(w)) + 1,
+            };
+            for (offsets9) |off| {
+                const nidx: usize = @intCast(@as(isize, @intCast(idx)) + off);
+                const ngx = g_gx[nidx];
+                const ngy = g_gy[nidx];
+                s_gx += ngx;
+                s_gy += ngy;
+                s_g += g_grad[nidx];
+                jxx += ngx * ngx;
+                jyy += ngy * ngy;
+                jxy += ngx * ngy;
+            }
+            const vec_coh = clamp01(@sqrt(s_gx * s_gx + s_gy * s_gy) / (s_g + 0.0001));
+            const trace_j = jxx + jyy;
+            const diff_j = @sqrt((jxx - jyy) * (jxx - jyy) + 4.0 * jxy * jxy);
+            const lambda1 = 0.5 * (trace_j + diff_j);
+            const lambda2 = @max(@as(f32, 0.0), 0.5 * (trace_j - diff_j));
+            const tensor_coh = clamp01(diff_j / (trace_j + 0.00001));
+            const eig_ratio = if (lambda1 > 0.00001) clamp01(lambda2 / lambda1) else 0.0;
+            // Effective smooth-reflection coherence requires BOTH monotonic sign AND 1D alignment
+            const coherence = vec_coh;
+
+            // If foreground mask is active and pixel lies in the 2px boundary bleed ring, hard-zero energy
+            if (g_fg_mask_active != 0 and g_fg_eroded[idx] == 0) {
+                g_cells[c_idx].bg_count += 1;
+                g_curv[idx] = 0.0;
+                g_paint_loss[idx] = 0.0;
+                g_glass_spike[idx] = 0.0;
+                g_energy[idx] = 0.0;
+                continue;
+            }
+
+            const g = g_grad[idx];
+            const avg_g = (g_grad[idx - 1] + g_grad[idx + 1] + g_grad[idx - w] + g_grad[idx + w]) * 0.25;
+            const local_grad_spike = @abs(g - avg_g);
+
+            const is_smooth_reflection = vec_coh > 0.88 and tensor_coh > 0.86 and eig_ratio < 0.10 and g < 0.16 and local_grad_spike < 0.04 and g_sat[idx] < 0.26 and g_lum[idx] > 0.24;
 
             var glare_atten: f32 = 1.0;
             if (g_soul_mask[idx] == SOUL_MASK_GLARE) {
                 g_cells[c_idx].glare_count += 1;
                 glare_atten = 0.06;
-            } else if (g_lum[idx] > 0.66 and g_sat[idx] < 0.18 and coherence > 0.72) {
-                glare_atten = 0.22;
+            } else if (g_lum[idx] > 0.66 and g_sat[idx] < 0.18 and vec_coh > 0.72) {
+                // Bright coherent clearcoat highlight / showroom light streak
+                glare_atten = 0.20;
+            } else if (is_smooth_reflection) {
+                // Smooth monotonic 1D clearcoat reflection band (sky-horizon, soft tree reflection, curved door)
+                glare_atten = 0.16;
+            }
+            if (g_soul_mask[idx] == SOUL_MASK_WINDOW) {
+                // Reflection-prone intact glass window (unless high-chaos spiderweb glass shatter fires below)
+                glare_atten *= 0.30;
             }
 
             // 5a. Normal curvature divergence |∇N|
@@ -854,11 +1002,10 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             const dny = @abs(g_ny[idx + 1] - g_ny[idx - 1]) + @abs(g_ny[idx + w] - g_ny[idx - w]);
             const norm_div = clamp01((dnx + dny) * 0.42);
 
-            // 5b. 2nd-order Scharr crease spike (chaotic folds unattenuated, coherent lines damped)
-            const g = g_grad[idx];
-            const avg_g = (g_grad[idx - 1] + g_grad[idx + 1] + g_grad[idx - w] + g_grad[idx + w]) * 0.25;
-            const crease_spike = clamp01((@abs(g - avg_g) * 2.1) + g * 1.15);
-            g_curv[idx] = clamp01((norm_div * 0.55 + crease_spike * 0.45) * (1.12 - 0.30 * coherence));
+            // 5b. 2nd-order Scharr crease spike (chaotic & sign-flipping creases preserved, smooth 1D reflections damped)
+            const crease_spike = clamp01((local_grad_spike * 2.1) + g * 1.15);
+            const damp_1d: f32 = if (is_smooth_reflection) (1.00 - 0.60 * vec_coh) else (1.12 - 0.30 * vec_coh);
+            g_curv[idx] = clamp01((norm_div * 0.55 + crease_spike * 0.45) * damp_1d);
 
             // 5c. 8-Direction Horizon AO Cavity Depth (r = 2, 4)
             const cz = g_depth[idx];
@@ -887,21 +1034,31 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             g_ao[idx] = clamp01(1.0 - cavity);
             if (glare_atten > 0.5 and cavity > max_cavity_px) max_cavity_px = cavity;
 
-            // 5d. SOUL-VIS-03: Paint scrape, exposed primer, torn bumper bracket & transfer disruption
-            // Zero-Neumann boundary on silhouette edges so outer mask contour never triggers false paint scrapes
+            // 5d. SOUL-VIS-03 v5.0: Dichromatic Specular-Free Paint Scrape & Primer Disruption
+            // Uses specular-free (R-min, G-min, B-min) local deviation so white/sky reflections
+            // on glossy dark/coloured paint never fake paint-loss energy, while preserving bare-metal scrapes.
             const n_l = if (g_soul_mask[idx - 2] == SOUL_MASK_BACKGROUND) idx else idx - 2;
             const n_r = if (g_soul_mask[idx + 2] == SOUL_MASK_BACKGROUND) idx else idx + 2;
             const n_u = if (g_soul_mask[idx - 2 * w] == SOUL_MASK_BACKGROUND) idx else idx - 2 * w;
             const n_d = if (g_soul_mask[idx + 2 * w] == SOUL_MASK_BACKGROUND) idx else idx + 2 * w;
+            const loc_sf_r = (g_sf_r[n_l] + g_sf_r[n_r] + g_sf_r[n_u] + g_sf_r[n_d]) * 0.25;
+            const loc_sf_g = (g_sf_g[n_l] + g_sf_g[n_r] + g_sf_g[n_u] + g_sf_g[n_d]) * 0.25;
+            const loc_sf_b = (g_sf_b[n_l] + g_sf_b[n_r] + g_sf_b[n_u] + g_sf_b[n_d]) * 0.25;
+            const sf_dev = (@abs(g_sf_r[idx] - loc_sf_r) + @abs(g_sf_g[idx] - loc_sf_g) + @abs(g_sf_b[idx] - loc_sf_b)) / 3.0;
+            // For chaotic non-glare pixels (vec_coh < 0.68), also measure full RGB jump to catch bare-metal grey scrapes;
+            // for smooth coherent bands (reflections), use purely specular-free sf_dev so clearcoat glare yields 0.
             const loc_r = (g_r[n_l] + g_r[n_r] + g_r[n_u] + g_r[n_d]) * 0.25;
             const loc_g = (g_g[n_l] + g_g[n_r] + g_g[n_u] + g_g[n_d]) * 0.25;
             const loc_b = (g_b[n_l] + g_b[n_r] + g_b[n_u] + g_b[n_d]) * 0.25;
-            const rgb_dev = (@abs(g_r[idx] - loc_r) + @abs(g_g[idx] - loc_g) + @abs(g_b[idx] - loc_b)) / 3.0;
+            const rgb_dev = if (!is_smooth_reflection and glare_atten >= 0.5)
+                (@abs(g_r[idx] - loc_r) + @abs(g_g[idx] - loc_g) + @abs(g_b[idx] - loc_b)) / 3.0
+            else
+                sf_dev;
 
             const sat_local_avg = (g_sat[n_l] + g_sat[n_r] + g_sat[n_u] + g_sat[n_d]) * 0.25;
             const sat_drop = @abs(g_sat[idx] - sat_local_avg);
-            const lum_contrast = @abs(g_lum[idx] - body_lum_mean);
-            const scrape_raw = (sat_drop * 1.5 + rgb_dev * 2.2 + (if (body_sat_mean > 0.12 and g_sat[idx] < body_sat_mean * 0.45) @as(f32, 0.30) else @as(f32, 0.0))) * clamp01(g * 3.0) + lum_contrast * g * 0.85;
+            const sharp_lum_contrast: f32 = if (!is_smooth_reflection and glare_atten >= 0.5) @abs(g_lum[idx] - body_lum_mean) * g * 0.85 else 0.0;
+            const scrape_raw = (sat_drop * 1.5 + @max(sf_dev * 2.2, rgb_dev * 2.2) + (if (body_sat_mean > 0.12 and g_sat[idx] < body_sat_mean * 0.45 and g_lum[idx] < 0.80) @as(f32, 0.30) else @as(f32, 0.0))) * clamp01(g * 3.0) + sharp_lum_contrast;
             const paint_anom = clamp01(scrape_raw * (1.18 - 0.52 * coherence));
             g_paint_loss[idx] = paint_anom * glare_atten;
 
@@ -909,7 +1066,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
             const flip_x: f32 = if ((g_gx[idx - 1] * g_gx[idx + 1]) < -0.004) 1.0 else 0.0;
             const flip_y: f32 = if ((g_gy[idx - w] * g_gy[idx + w]) < -0.004) 1.0 else 0.0;
             const bright_shard: f32 = if (g_lum[idx] > 0.62 and g_sat[idx] < 0.28) 1.0 else 0.0;
-            const glass_val = if (g_soul_mask[idx] == SOUL_MASK_BODY and coherence < 0.60 and y >= h / 8)
+            const glass_val = if ((g_soul_mask[idx] == SOUL_MASK_BODY or g_soul_mask[idx] == SOUL_MASK_WINDOW) and !is_smooth_reflection and coherence < 0.60 and y >= h / 8)
                 clamp01((flip_x + flip_y) * 0.38 * clamp01(g * 4.5) * (0.45 + 0.55 * bright_shard))
             else
                 0.0;
@@ -921,7 +1078,7 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
                 cavity * 0.24 +
                 paint_anom * 0.24 +
                 glass_val * 0.12;
-            const energy = clamp01(raw_energy * glare_atten);
+            const energy = clamp01(raw_energy * glare_atten + (if (g_soul_mask[idx] == SOUL_MASK_WINDOW and glass_val > 0.35) glass_val * 0.45 else 0.0));
             g_energy[idx] = energy;
 
             global_paint_sum += g_paint_loss[idx];
@@ -1487,4 +1644,69 @@ test "Pixel-exact foreground vehicle mask hard-zeroes background gradients, norm
     // Detected damage box sits inside foreground car damage zone
     try std.testing.expect(g_regions_out[0] >= 450 and g_regions_out[2] <= 850);
     try std.testing.expect(g_regions_out[1] >= 330 and g_regions_out[3] <= 890);
+}
+
+test "SOUL-VIS-01 v5.0 rejects mid-luminance sky/tree clearcoat reflection bands on glossy dark paint" {
+    const w: u32 = 160;
+    const h: u32 = 96;
+    defer set_fg_mask_active(0);
+
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            g_fg_mask[p] = 1;
+            // Smooth 1D glossy reflection of bright overcast sky meeting dark horizon across black door
+            const horizon_y: f32 = 48.0 + @sin(@as(f32, @floatFromInt(x)) * 0.04) * 3.0;
+            const dy = @as(f32, @floatFromInt(y)) - horizon_y;
+            const t = clamp01((dy + 5.0) / 10.0);
+            // Upper reflected sky (lum ~0.68, cool grey-blue) smoothly transitioning to dark paint (lum ~0.12)
+            g_rgba_in[idx + 0] = clampByte(168.0 * (1.0 - t) + 22.0 * t);
+            g_rgba_in[idx + 1] = clampByte(178.0 * (1.0 - t) + 26.0 * t);
+            g_rgba_in[idx + 2] = clampByte(196.0 * (1.0 - t) + 34.0 * t);
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    set_fg_mask_active(1);
+    const regs = analyze_damage_frame(w, h, 0);
+    try std.testing.expectEqual(@as(u32, 0), regs);
+}
+
+test "SOUL-VIS-02 v5.0 honors external neural wheel/license-plate exclusion mask while keeping real damage" {
+    const w: u32 = 160;
+    const h: u32 = 96;
+    defer set_excl_mask_active(0);
+
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            // Simulated high-contrast license plate at x=[24..60], y=[48..68] -> excluded by neural mask = 1
+            const is_plate = (x >= 24 and x <= 60 and y >= 48 and y <= 68);
+            // Simulated real dent/crush at x=[96..132], y=[42..72] -> bodywork mask = 0
+            const is_dmg = (x >= 96 and x <= 132 and y >= 42 and y <= 72);
+            g_excl_mask[p] = if (is_plate) 1 else 0;
+            if (is_plate or is_dmg) {
+                const pat = (x * 5 + y * 7) % 4;
+                const v: u8 = if (pat == 0) 240 else if (pat == 1) 14 else if (pat == 2) 155 else 28;
+                g_rgba_in[idx + 0] = v;
+                g_rgba_in[idx + 1] = v;
+                g_rgba_in[idx + 2] = v;
+            } else {
+                g_rgba_in[idx + 0] = 30;
+                g_rgba_in[idx + 1] = 85;
+                g_rgba_in[idx + 2] = 165;
+            }
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    set_excl_mask_active(1);
+    const regs = analyze_damage_frame(w, h, 0);
+    try std.testing.expectEqual(@as(u32, 1), regs);
+    // Must detect ONLY the real damage on the right (x >= 500), never the excluded license plate on the left
+    try std.testing.expect(g_regions_out[0] >= 500);
 }

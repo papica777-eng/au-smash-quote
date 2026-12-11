@@ -1,9 +1,11 @@
 import { AU_LABOUR_TIMES, AU_VEHICLE_CLASSES, scaleLabourHours } from '../data/auLabourTimes';
 import {
   analyzeImageWithDesktopCandle,
+  analyzeImageWithServerNeural,
   assessDamageWithServer,
   hasDesktopCandleVision,
 } from './apiClient';
+import type { DesktopCandleVisionResult, NeuralDamageBoxHit } from './apiClient';
 import {
   arbitrate_bft_damage_consensus,
   arbitrate_panel_decision,
@@ -224,6 +226,7 @@ export const DAMAGE_TYPE_LABELS: DamageTypeLabel[] = [
 export function zoneToZoneId(zone: DamageZone): number {
   switch (zone) {
     case 'Front':
+    case 'Auto-Detect (AI)':
       return 0;
     case 'Rear':
       return 1;
@@ -276,6 +279,9 @@ interface ZigWasmInstance {
   render_forensic_overlay: (mode: number) => number;
   get_fg_mask_ptr?: () => number;
   set_fg_mask_active?: (active: number) => void;
+  get_excl_mask_ptr?: () => number;
+  set_excl_mask_active?: (active: number) => void;
+  get_vehicle_bbox_ptr?: () => number;
 }
 
 let cachedZigPromise: Promise<ZigWasmInstance | null> | null = null;
@@ -342,6 +348,14 @@ export function loadZigDamageWasm(): Promise<ZigWasmInstance | null> {
           typeof ex.set_fg_mask_active === 'function'
             ? (ex.set_fg_mask_active as (a: number) => void)
             : undefined,
+        get_excl_mask_ptr:
+          typeof ex.get_excl_mask_ptr === 'function' ? (ex.get_excl_mask_ptr as () => number) : undefined,
+        set_excl_mask_active:
+          typeof ex.set_excl_mask_active === 'function'
+            ? (ex.set_excl_mask_active as (a: number) => void)
+            : undefined,
+        get_vehicle_bbox_ptr:
+          typeof ex.get_vehicle_bbox_ptr === 'function' ? (ex.get_vehicle_bbox_ptr as () => number) : undefined,
       };
     } catch {
       return null;
@@ -351,12 +365,13 @@ export function loadZigDamageWasm(): Promise<ZigWasmInstance | null> {
   return cachedZigPromise;
 }
 
-function decodeResampledFgMask(
+function decodeResampledByteMask(
   maskB64: string | null | undefined,
   srcW: number | undefined,
   srcH: number | undefined,
   dstW: number,
-  dstH: number
+  dstH: number,
+  binary = true
 ): Uint8Array | null {
   if (!maskB64 || !srcW || !srcH || srcW < 8 || srcH < 8) return null;
   try {
@@ -367,7 +382,8 @@ function decodeResampledFgMask(
       const sy = Math.min(srcH - 1, Math.floor((y * srcH) / dstH));
       for (let x = 0; x < dstW; x++) {
         const sx = Math.min(srcW - 1, Math.floor((x * srcW) / dstW));
-        out[y * dstW + x] = bin.charCodeAt(sy * srcW + sx) !== 0 ? 1 : 0;
+        const v = bin.charCodeAt(sy * srcW + sx);
+        out[y * dstW + x] = binary ? (v !== 0 ? 1 : 0) : v;
       }
     }
     return out;
@@ -381,7 +397,8 @@ export function runZigDamageFrame(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  fgMask?: Uint8Array | null
+  fgMask?: Uint8Array | null,
+  exclMask?: Uint8Array | null
 ): ZigDamageFrameOutput {
   const byteLen = width * height * 4;
   if (!zig || width < 16 || height < 16 || width > zig.get_max_dim() || height > zig.get_max_dim()) {
@@ -424,6 +441,14 @@ export function runZigDamageFrame(
     zig.set_fg_mask_active(1);
   } else if (zig.set_fg_mask_active) {
     zig.set_fg_mask_active(0);
+  }
+
+  // Load neural wheel/plate/window exclusion mask (if provided by autoquote_panels.onnx)
+  if (exclMask && exclMask.length === width * height && zig.get_excl_mask_ptr && zig.set_excl_mask_active) {
+    new Uint8Array(zig.memory.buffer, zig.get_excl_mask_ptr(), width * height).set(exclMask);
+    zig.set_excl_mask_active(1);
+  } else if (zig.set_excl_mask_active) {
+    zig.set_excl_mask_active(0);
   }
 
   // Analyze & render Mode 0 (Multi-Feature Damage Heatmap)
@@ -621,80 +646,120 @@ export async function runPolyglotDamageAssessment(
   sctx.drawImage(opts.canvas, 0, 0, sw, sh);
   const imgData = sctx.getImageData(0, 0, sw, sh);
 
-  // 1b. Desktop Rust Candle CLIP ViT-B/32 (5-Crop) + YOLOv8n-seg COCO Foreground Vehicle Mask
+  // 1b. Car-Isolated Trained ONNX Neural Engine v5.0 (Desktop Rust tract-onnx OR Server onnxruntime-node)
   let neuralClipBps: number | null = null;
+  let neuralEngineActive = false;
   const clipPanelMap = new Map<string, { confidencePct: number; action: string; crop?: string }>();
   let vehicleClassGuess: 'sedan' | 'suv' | 'ute' | 'prestige' = opts.vehicleClassId;
   let clipDominantDamageType: DamageTypeLabel | null = null;
   let fgMask: Uint8Array | null = null;
+  let exclMask: Uint8Array | null = null;
+  let vehicleBbox: [number, number, number, number] | null = null;
+  let vehicleCoveragePct: number | undefined = undefined;
+  let inferredZone: DamageZone | undefined = undefined;
+  let neuralDamageBoxes: NeuralDamageBoxHit[] = [];
 
+  let neuralRes: DesktopCandleVisionResult | null = null;
+  const zoneArg = opts.zone === 'Auto-Detect (AI)' ? '' : opts.zone;
   if (hasDesktopCandleVision()) {
-    const clipRes = await analyzeImageWithDesktopCandle(opts.dataUrl, opts.zone);
-    if (clipRes?.ok) {
-      enginesUsed.push('Rust Candle CLIP-5Crop');
-      fgMask = decodeResampledFgMask(
-        clipRes.vehicleMaskB64,
-        clipRes.vehicleMaskWidth,
-        clipRes.vehicleMaskHeight,
-        sw,
-        sh
-      );
-      if (fgMask) {
-        enginesUsed.push('YOLOv8n-seg COCO Mask');
-      }
-      neuralClipBps =
-        typeof clipRes.overallDamageBps === 'number'
-          ? clipRes.overallDamageBps
-          : clipRes.detectedPanels.length > 0
-            ? clipRes.detectedPanels[0].confidencePct * 100
-            : 2500;
-      if (clipRes.vehicleClassGuess) {
-        vehicleClassGuess = clipRes.vehicleClassGuess;
-      }
-      if (
-        clipRes.dominantDamageType &&
-        DAMAGE_TYPE_LABELS.includes(clipRes.dominantDamageType as DamageTypeLabel)
-      ) {
-        clipDominantDamageType = clipRes.dominantDamageType as DamageTypeLabel;
-      }
-      for (const hit of clipRes.detectedPanels) {
-        clipPanelMap.set(hit.code, {
-          confidencePct: hit.confidencePct,
-          action: hit.action,
-          crop: hit.spatialCrop,
-        });
-      }
+    neuralRes = await analyzeImageWithDesktopCandle(opts.dataUrl, zoneArg);
+  } else if (opts.runServerLookup !== false && opts.zone !== 'VIN / Compliance' && opts.zone !== 'Odometer') {
+    neuralRes = await analyzeImageWithServerNeural(opts.dataUrl, zoneArg);
+  }
+
+  if (neuralRes?.ok) {
+    neuralEngineActive = true;
+    enginesUsed.push(
+      neuralRes.engine?.includes('yolov8')
+        ? 'Trained YOLOv8 Car-Damage + Panel ONNX'
+        : 'Desktop Rust Neural Engine'
+    );
+    fgMask = decodeResampledByteMask(
+      neuralRes.vehicleMaskB64,
+      neuralRes.vehicleMaskWidth,
+      neuralRes.vehicleMaskHeight,
+      sw,
+      sh,
+      true
+    );
+    exclMask = decodeResampledByteMask(
+      neuralRes.exclusionMaskB64,
+      neuralRes.vehicleMaskWidth,
+      neuralRes.vehicleMaskHeight,
+      sw,
+      sh,
+      false
+    );
+    if (fgMask) {
+      enginesUsed.push('YOLOv8n-seg Primary Car Lock');
+    }
+    if (neuralRes.vehicleBbox && neuralRes.vehicleBbox.length === 4) {
+      vehicleBbox = neuralRes.vehicleBbox;
+    }
+    if (typeof neuralRes.vehicleCoverageBps === 'number' && neuralRes.vehicleCoverageBps > 0) {
+      vehicleCoveragePct = Number((neuralRes.vehicleCoverageBps / 100).toFixed(1));
+    }
+    if (
+      neuralRes.inferredZone &&
+      (['Front', 'Rear', 'LH Side', 'RH Side', 'Roof / Glass'] as string[]).includes(neuralRes.inferredZone)
+    ) {
+      inferredZone = neuralRes.inferredZone as DamageZone;
+    }
+    if (Array.isArray(neuralRes.neuralDamageBoxes)) {
+      neuralDamageBoxes = neuralRes.neuralDamageBoxes;
+    }
+    neuralClipBps =
+      typeof neuralRes.overallDamageBps === 'number'
+        ? neuralRes.overallDamageBps
+        : neuralRes.detectedPanels.length > 0
+          ? neuralRes.detectedPanels[0].confidencePct * 100
+          : 0;
+    if (neuralRes.vehicleClassGuess) {
+      vehicleClassGuess = neuralRes.vehicleClassGuess;
+    }
+    if (
+      neuralRes.dominantDamageType &&
+      DAMAGE_TYPE_LABELS.includes(neuralRes.dominantDamageType as DamageTypeLabel)
+    ) {
+      clipDominantDamageType = neuralRes.dominantDamageType as DamageTypeLabel;
+    }
+    for (const hit of neuralRes.detectedPanels) {
+      clipPanelMap.set(hit.code, {
+        confidencePct: hit.confidencePct,
+        action: hit.action,
+        crop: hit.spatialCrop,
+      });
     }
   }
 
-  // Hard-zero background pixels for Scharr when YOLOv8n-seg vehicle mask is active
+  // Hard-zero background pixels with alpha=0 for Scharr (eliminates artificial contour edge!)
   let scharrInput = imgData.data;
   if (fgMask) {
     const masked = new Uint8ClampedArray(imgData.data.length);
     for (let i = 0; i < sw * sh; i++) {
       const b = i * 4;
-      if (fgMask[i] !== 0) {
+      if (fgMask[i] !== 0 && (!exclMask || exclMask[i] !== 1)) {
         masked[b] = imgData.data[b];
         masked[b + 1] = imgData.data[b + 1];
         masked[b + 2] = imgData.data[b + 2];
         masked[b + 3] = 255;
       } else {
-        masked[b + 3] = 255;
+        masked[b + 3] = 0;
       }
     }
     scharrInput = masked;
   }
 
-  // 2. Rust/Wasm Scharr 3x3 Crease & Gradient Engine
+  // 2. Rust/Wasm Scharr 3x3 Crease & Gradient Engine (alpha=0 background-invariant + glare-filtered)
   const scharr = opts.engine.analyzeDamagePixelsScharr(scharrInput, sw, sh);
   enginesUsed.push(opts.engine.isWasmActive ? 'Rust/Wasm Scharr' : 'JS Scharr Fallback');
   const scharrHeatmapUrl = rgbaToOverlayDataUrl(scanCanvas, scharr.heatmapRgba, sw, sh, true);
 
-  // 3. Zig 0.15 Wasm 3D Differential Geometry, Tangent Normal Map, HBAO Cavity & Bounding Boxes
+  // 3. Zig 0.15 Wasm 3D Differential Geometry, Dichromatic Specular-Free Guard, Normal Map, HBAO Cavity
   const zigMod = await loadZigDamageWasm();
-  const zigOut = runZigDamageFrame(zigMod, imgData.data, sw, sh, fgMask);
+  const zigOut = runZigDamageFrame(zigMod, imgData.data, sw, sh, fgMask, exclMask);
   if (zigOut.isZigWasmActive) {
-    enginesUsed.push('Zig 0.15 3D-CV Wasm');
+    enginesUsed.push('Zig 0.15 Specular-Free 3D-CV');
   }
 
   const zigHeatmapUrl = zigOut.isZigWasmActive
@@ -707,8 +772,10 @@ export async function runPolyglotDamageAssessment(
     ? rgbaToOverlayDataUrl(null, zigOut.aoCavityRgba, sw, sh, false)
     : undefined;
 
-  // 4. Mojo Bayesian Panel Damage Tensor & Causal Hidden-Damage DAG (Rust/Wasm bit-exact mirror)
-  const zoneId = zoneToZoneId(opts.zone);
+  // 4. Mojo Bayesian Panel Damage Tensor & Causal Hidden-Damage DAG (Vehicle-Box Normalized!)
+  const effectiveZone: DamageZone =
+    opts.zone === 'Auto-Detect (AI)' && inferredZone ? inferredZone : opts.zone;
+  const zoneId = zoneToZoneId(effectiveZone);
   if (!fgMask && zoneId === 0 && zigOut.regions.length > 0) {
     zigOut.regions = zigOut.regions.filter((r) => {
       const cx = (r.x0 + r.x1) / 2;
@@ -716,10 +783,43 @@ export async function runPolyglotDamageAssessment(
       return !(cx < 280 && cy < 380 && r.severityBps < 7200);
     });
   }
+
+  // When trained neural damage detector found pinpoint boxes on the car, pack them into Bayesian tensor
+  let bayesianRegionsFlat = zigOut.regionsFlat;
+  let bayesianRegionCount = zigOut.regionCount;
+  if (neuralEngineActive && neuralDamageBoxes.length > 0) {
+    const nCount = Math.min(8, neuralDamageBoxes.length);
+    const flat = new Uint32Array(nCount * 12);
+    for (let i = 0; i < nCount; i++) {
+      const nb = neuralDamageBoxes[i];
+      const b = i * 12;
+      const sev = Math.min(9900, Math.max(3500, nb.confidencePct * 100));
+      const areaBps = Math.min(10000, Math.round(((nb.x1 - nb.x0) * (nb.y1 - nb.y0)) / 100));
+      flat[b] = nb.x0;
+      flat[b + 1] = nb.y0;
+      flat[b + 2] = nb.x1;
+      flat[b + 3] = nb.y1;
+      flat[b + 4] = nb.damageTypeCode;
+      flat[b + 5] = sev;
+      flat[b + 6] = areaBps;
+      flat[b + 7] = zigOut.maxCavityDepthBps;
+      flat[b + 8] = zigOut.globalPaintLossBps;
+      flat[b + 9] = nb.damageTypeCode === 4 ? Math.max(7000, zigOut.globalGlassShatterBps) : zigOut.globalGlassShatterBps;
+      flat[b + 10] = zigOut.globalCreaseBps;
+      flat[b + 11] = sev;
+    }
+    bayesianRegionsFlat = flat;
+    bayesianRegionCount = nCount;
+  } else if (neuralEngineActive && neuralDamageBoxes.length === 0) {
+    bayesianRegionsFlat = new Uint32Array(0);
+    bayesianRegionCount = 0;
+  }
+
   const bayesian = opts.engine.evalBayesianPanelTensor(
-    zigOut.regionsFlat,
-    zigOut.regionCount,
-    zoneId
+    bayesianRegionsFlat,
+    bayesianRegionCount,
+    zoneId,
+    vehicleBbox
   );
   enginesUsed.push('Mojo Bayesian Tensor');
 
@@ -737,14 +837,14 @@ export async function runPolyglotDamageAssessment(
   const vehClassOpt =
     AU_VEHICLE_CLASSES.find((c) => c.id === opts.vehicleClassId) || AU_VEHICLE_CLASSES[0];
 
-  // 3-zone triage semantic pre-gate when desktop neural CLIP is active:
-  //   < 18% (1800 bps)  : cleanly intact -> green, no damaged panels
-  //   18% - 35%         : borderline / light cosmetic -> yellow review, surface candidates unchecked
-  //   > 35%             : confirmed collision damage -> red, auto-select confirmed panels
+  // 3-zone triage semantic pre-gate when trained ONNX neural detector is active:
+  //   < 22% (2200 bps)  : cleanly intact -> green, 0 damaged panels, 0 boxes
+  //   22% - 40%         : borderline / light cosmetic -> yellow review, surface candidates unchecked
+  //   > 40%             : confirmed collision damage -> red, auto-select confirmed panels
   const isCleanBySemanticGate =
-    neuralClipBps !== null && neuralClipBps < 1800 && clipPanelMap.size === 0;
+    neuralClipBps !== null && neuralClipBps < 2200 && clipPanelMap.size === 0;
   const isReviewBySemanticGate =
-    neuralClipBps !== null && neuralClipBps >= 1800 && neuralClipBps <= 3500;
+    neuralClipBps !== null && neuralClipBps >= 2200 && neuralClipBps <= 4000;
 
   // Ensure non-empty candidates if Scharr/Zig detected heavy global damage even without strong localized peak
   const candidatePanels: DetectedDamagedPanel[] = [];
@@ -758,16 +858,18 @@ export async function runPolyglotDamageAssessment(
     const hiddenBps = bp?.hiddenRiskBps ?? 0;
     const clipBps = clipHit ? clipHit.confidencePct * 100 : 0;
 
-    // Zone-Opposite Guard: prevent rear panels/doors on clear front impacts (and vice versa) unless Bayesian active
+    // Zone-Opposite Guard: prevent rear panels/doors on clear front impacts (and vice versa) unless strongly verified
     const isRearCode = spec.code.startsWith('RR-');
     const isFrontCode = spec.code.startsWith('FR-');
-    if (zoneId === 0 && isRearCode && bayesBps < 2800 && clipBps < 8000) continue;
-    if (zoneId === 1 && isFrontCode && bayesBps < 2800 && clipBps < 8000) continue;
-    if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bayesBps < 2800 && clipBps < 7200) continue;
-    if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bayesBps < 2800 && clipBps < 7200) continue;
+    if (zoneId === 0 && isRearCode && bayesBps < 3200 && clipBps < 6800) continue;
+    if (zoneId === 1 && isFrontCode && bayesBps < 3200 && clipBps < 6800) continue;
+    if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bayesBps < 3200 && clipBps < 6200) continue;
+    if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bayesBps < 3200 && clipBps < 6200) continue;
 
-    // Include panel if Bayesian posterior >= 28% OR Candle CLIP detected it >= 54% OR hidden causal risk >= 48%
-    if (bayesBps < 2800 && clipBps < 5400 && hiddenBps < 4800) {
+    // Include panel if trained neural detector hit it (>= 32%) OR Bayesian posterior >= 34% OR hidden risk >= 52%
+    if (neuralEngineActive) {
+      if (clipBps < 3200 && bayesBps < 4500 && hiddenBps < 5500) continue;
+    } else if (bayesBps < 2800 && clipBps < 5400 && hiddenBps < 4800) {
       continue;
     }
 
@@ -946,9 +1048,38 @@ export async function runPolyglotDamageAssessment(
   enginesUsed.push('Gleam 1.16 BFT');
 
   const triageScoreBps = neuralClipBps ?? globalBft.consensus_bps;
-  const triageZone: DamageTriageZone =
-    triageScoreBps < 1800 ? 'clean' : triageScoreBps <= 3500 ? 'review' : 'confirmed';
-  let effectiveRegions: DamageBoundingBox[] = zigOut.regions;
+  const triageZone: DamageTriageZone = neuralEngineActive
+    ? triageScoreBps < 2200
+      ? 'clean'
+      : triageScoreBps <= 4000
+        ? 'review'
+        : 'confirmed'
+    : triageScoreBps < 1800
+      ? 'clean'
+      : triageScoreBps <= 3500
+        ? 'review'
+        : 'confirmed';
+
+  // Prefer trained car-locked neural damage bounding boxes when neural engine ran (zero background/glare leaks!)
+  const neuralBoxRegions: DamageBoundingBox[] = neuralDamageBoxes.map((nb, idx) => ({
+    id: `yolo-${idx + 1}`,
+    x0: nb.x0,
+    y0: nb.y0,
+    x1: nb.x1,
+    y1: nb.y1,
+    damageTypeCode: nb.damageTypeCode,
+    damageType: (DAMAGE_TYPE_LABELS[nb.damageTypeCode] || nb.damageType || 'Panel Dent') as DamageTypeLabel,
+    severityBps: Math.min(9900, nb.confidencePct * 100),
+    areaBps: Math.min(10000, Math.round(((nb.x1 - nb.x0) * (nb.y1 - nb.y0)) / 100)),
+    cavityDepthBps: zigOut.maxCavityDepthBps,
+    paintLossBps: zigOut.globalPaintLossBps,
+    glassShatterBps: nb.damageTypeCode === 4 ? Math.max(7000, zigOut.globalGlassShatterBps) : zigOut.globalGlassShatterBps,
+    creaseBps: zigOut.globalCreaseBps,
+    confidenceBps: Math.min(9900, nb.confidencePct * 100),
+  }));
+
+  let effectiveRegions: DamageBoundingBox[] =
+    neuralEngineActive ? neuralBoxRegions : zigOut.regions;
   if (triageZone === 'clean') {
     candidatePanels.length = 0;
     effectiveRegions = [];
@@ -957,10 +1088,10 @@ export async function runPolyglotDamageAssessment(
     for (const panel of candidatePanels) {
       panel.selected = false;
     }
-    effectiveRegions = zigOut.regions.slice(0, 3).map((r) => ({
+    effectiveRegions = effectiveRegions.slice(0, 3).map((r) => ({
       ...r,
-      damageTypeCode: 1,
-      damageType: 'Cosmetic / Review' as DamageTypeLabel,
+      damageTypeCode: r.damageTypeCode,
+      damageType: r.damageType,
     }));
   }
 
@@ -1021,6 +1152,9 @@ export async function runPolyglotDamageAssessment(
     vehicleClassGuess,
     triageZone,
     triageScorePct: Math.round(triageScoreBps / 100),
+    inferredZone,
+    vehicleBbox: vehicleBbox ?? undefined,
+    vehicleCoveragePct,
     glareMaskedPct: Math.round(zigOut.glareMaskedBps / 100),
     wheelMaskedPct: Math.round(zigOut.wheelMaskedBps / 100),
     wheelsExcludedCount: zigOut.wheelsExcludedCount,

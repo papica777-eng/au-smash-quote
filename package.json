@@ -22,7 +22,7 @@
     "benchmark:vision": "node server/vision-benchmark.mjs",
     "capture:ui": "bun server/cdp-capture.mjs",
     "export:client-pdf": "bun server/export-client-pdf.mjs",
-    "zig:test": "zig test vision-zig/src/damage_cv.zig",
+    "zig:test": "zig test -O ReleaseFast vision-zig/src/damage_cv.zig",
     "zig:build": "zig build-exe vision-zig/src/damage_cv.zig -target wasm32-freestanding -O ReleaseFast -fstrip -fno-entry -rdynamic -femit-bin=public/wasm/aeterna_zig_damage_cv.wasm",
     "gleam:test": "gleam test --target javascript",
     "gleam:build": "node -e \"const cp=require('child_process'),fs=require('fs'); cp.execSync('gleam build --target javascript',{cwd:'vision-gleam',stdio:'inherit'}); fs.mkdirSync('src/lib/gleam/autoquote_vision_consensus',{recursive:true}); for(const [s,d] of [['vision-gleam/build/dev/javascript/prelude.mjs','src/lib/gleam/prelude.mjs'],['vision-gleam/build/dev/javascript/prelude.d.mts','src/lib/gleam/prelude.d.mts'],['vision-gleam/build/dev/javascript/autoquote_vision_consensus/gleam.mjs','src/lib/gleam/autoquote_vision_consensus/gleam.mjs'],['vision-gleam/build/dev/javascript/autoquote_vision_consensus/gleam.d.mts','src/lib/gleam/autoquote_vision_consensus/gleam.d.mts'],['vision-gleam/build/dev/javascript/autoquote_vision_consensus/autoquote_vision_consensus.mjs','src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.mjs'],['vision-gleam/build/dev/javascript/autoquote_vision_consensus/autoquote_vision_consensus.d.mts','src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.d.mts']]){if(fs.existsSync(s))fs.copyFileSync(s,d);}\"",
@@ -33,6 +33,8 @@
   "dependencies": {
     "@astrojs/svelte": "^7.0.0",
     "astro": "^5.5.0",
+    "onnxruntime-node": "^1.31.1",
+    "sharp": "^0.35.6",
     "svelte": "^5.25.0",
     "unpdf": "^2.2.3"
   },

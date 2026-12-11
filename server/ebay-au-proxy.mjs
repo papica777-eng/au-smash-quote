@@ -50,7 +50,7 @@ import {
   verifyStripeWebhookSignature,
 } from './stripe.mjs';
 import { parseAustralianQuotePdf } from './pdf-parser.mjs';
-import { analyzeDamagePayloadOnServer } from './vision-engine.mjs';
+import { analyzeDamagePayloadOnServer, analyzeNeuralVisionOnServer } from './vision-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -837,6 +837,21 @@ export function startServer() {
           matchedCount: matched.length,
           parts: matched,
         });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/vision/neural' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, 8 * 1024 * 1024);
+          const result = await analyzeNeuralVisionOnServer(body);
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            detectedPanels: [],
+            error: err instanceof Error ? err.message : 'Neural vision analysis failed.',
+          });
+        }
         return;
       }
 

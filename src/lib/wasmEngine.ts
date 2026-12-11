@@ -41,7 +41,8 @@ export interface SmashWasmEngine {
   evalBayesianPanelTensor: (
     regionsFlat: Uint32Array,
     regionCount: number,
-    zoneId: number
+    zoneId: number,
+    vehicleBbox?: [number, number, number, number] | null
   ) => {
     panels: Array<{
       panelIdx: number;
@@ -193,29 +194,53 @@ function fbAnalyzeDamagePixelsScharr(
     return { severityScore: 0, creasePct: 0, severityTier: 0 as 0 | 1 | 2, heatmapRgba };
   }
   const lum = new Float32Array(total);
+  const fg = new Uint8Array(total);
+  const isGlare = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
     const b = i * 4;
-    lum[i] = 0.2126 * (rgba[b] / 255) + 0.7152 * (rgba[b + 1] / 255) + 0.0722 * (rgba[b + 2] / 255);
+    if (rgba[b + 3] === 0) continue;
+    fg[i] = 1;
+    const r = rgba[b] / 255;
+    const g = rgba[b + 1] / 255;
+    const bl = rgba[b + 2] / 255;
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    const cmax = Math.max(r, g, bl);
+    const cmin = Math.min(r, g, bl);
+    const sat = cmax > 0.001 ? (cmax - cmin) / cmax : 0;
+    lum[i] = l;
+    if (l > 0.82 && sat < 0.16) isGlare[i] = 1;
   }
   const grad = new Float32Array(total);
+  const fgInt = new Uint8Array(total);
+  let fgInterior = 0;
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (
+        !fg[idx] ||
+        !fg[(y - 1) * w + (x - 1)] || !fg[(y - 1) * w + x] || !fg[(y - 1) * w + (x + 1)] ||
+        !fg[idx - 1] || !fg[idx + 1] ||
+        !fg[(y + 1) * w + (x - 1)] || !fg[(y + 1) * w + x] || !fg[(y + 1) * w + (x + 1)]
+      ) continue;
+      fgInt[idx] = 1;
+      fgInterior++;
       const gx =
         (-3 * lum[(y - 1) * w + (x - 1)] + 3 * lum[(y - 1) * w + (x + 1)] -
-          10 * lum[y * w + (x - 1)] + 10 * lum[y * w + (x + 1)] -
+          10 * lum[idx - 1] + 10 * lum[idx + 1] -
           3 * lum[(y + 1) * w + (x - 1)] + 3 * lum[(y + 1) * w + (x + 1)]) / 32;
       const gy =
         (-3 * lum[(y - 1) * w + (x - 1)] - 10 * lum[(y - 1) * w + x] - 3 * lum[(y - 1) * w + (x + 1)] +
           3 * lum[(y + 1) * w + (x - 1)] + 10 * lum[(y + 1) * w + x] + 3 * lum[(y + 1) * w + (x + 1)]) / 32;
-      grad[y * w + x] = Math.hypot(gx, gy);
+      grad[idx] = Math.hypot(gx, gy);
     }
   }
   let highCrease = 0;
   let energySum = 0;
-  const interior = Math.max(1, (w - 2) * (h - 2));
+  const interior = Math.max(1, fgInterior);
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
+      if (!fgInt[idx] || isGlare[idx]) continue;
       const g = grad[idx];
       const avgN = (grad[idx - 1] + grad[idx + 1] + grad[idx - w] + grad[idx + w]) * 0.25;
       const spike = Math.abs(g - avgN) + g * 0.65;
@@ -225,7 +250,11 @@ function fbAnalyzeDamagePixelsScharr(
   }
   for (let i = 0; i < total; i++) {
     const b = i * 4;
-    const intensity = Math.min(1, Math.max(0, grad[i] * 3.8));
+    if (!fg[i]) {
+      heatmapRgba[b] = 0; heatmapRgba[b + 1] = 0; heatmapRgba[b + 2] = 0; heatmapRgba[b + 3] = 0;
+      continue;
+    }
+    const intensity = Math.min(1, Math.max(0, (isGlare[i] ? 0 : grad[i]) * 3.8));
     if (intensity > 0.48) {
       heatmapRgba[b] = 220; heatmapRgba[b + 1] = Math.trunc(60 * (1 - intensity)); heatmapRgba[b + 2] = 38; heatmapRgba[b + 3] = Math.trunc(185 * intensity);
     } else if (intensity > 0.22) {
@@ -251,7 +280,8 @@ function fbSpatialOverlap(cx: number, cy: number, tx: number, ty: number, rx: nu
 function fbEvalBayesianPanelTensor(
   regionsFlat: Uint32Array,
   regionCount: number,
-  zoneId: number
+  zoneId: number,
+  vehicleBbox?: [number, number, number, number] | null
 ) {
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const probs = new Float64Array(15);
@@ -261,6 +291,13 @@ function fbEvalBayesianPanelTensor(
   let maxRegCav = 0;
   let hasStruct = false;
   const count = Math.min(8, Math.max(0, Math.trunc(regionCount)));
+  const hasVehBox = Boolean(
+    vehicleBbox && vehicleBbox[2] > vehicleBbox[0] + 50 && vehicleBbox[3] > vehicleBbox[1] + 50
+  );
+  const bx0 = hasVehBox ? vehicleBbox![0] / 1000 : 0;
+  const by0 = hasVehBox ? vehicleBbox![1] / 1000 : 0;
+  const bw = hasVehBox ? Math.max(0.05, (Math.min(1000, vehicleBbox![2]) - vehicleBbox![0]) / 1000) : 1;
+  const bh = hasVehBox ? Math.max(0.05, (Math.min(1000, vehicleBbox![3]) - vehicleBbox![1]) / 1000) : 1;
 
   const addP = (idx: number, delta: number, cavity: number, glass: number) => {
     if (delta > 0.01) {
@@ -273,8 +310,10 @@ function fbEvalBayesianPanelTensor(
   for (let i = 0; i < count; i++) {
     const b = i * 12;
     if (b + 11 >= regionsFlat.length) break;
-    const cx = (regionsFlat[b] + regionsFlat[b + 2]) / 2000;
-    const cy = (regionsFlat[b + 1] + regionsFlat[b + 3]) / 2000;
+    const rawCx = (regionsFlat[b] + regionsFlat[b + 2]) / 2000;
+    const rawCy = (regionsFlat[b + 1] + regionsFlat[b + 3]) / 2000;
+    const cx = clamp01((rawCx - bx0) / bw);
+    const cy = clamp01((rawCy - by0) / bh);
     const dmgType = regionsFlat[b + 4];
     const severity = regionsFlat[b + 5] / 10000;
     const cavity = regionsFlat[b + 7] / 10000;
@@ -578,9 +617,9 @@ export function loadSmashWasm(): Promise<SmashWasmEngine> {
             deallocFn(outPtr, byteLen);
           }
         },
-        evalBayesianPanelTensor: (regionsFlat, regionCount, zoneId) => {
+        evalBayesianPanelTensor: (regionsFlat, regionCount, zoneId, vehicleBbox) => {
           if (typeof ex.eval_bayesian_panel_tensor !== 'function') {
-            return fbEvalBayesianPanelTensor(regionsFlat, regionCount, zoneId);
+            return fbEvalBayesianPanelTensor(regionsFlat, regionCount, zoneId, vehicleBbox);
           }
           const safeCount = Math.min(8, Math.max(0, Math.trunc(regionCount)));
           const inBytes = Math.max(4, safeCount * 12 * 4);
@@ -592,12 +631,27 @@ export function loadSmashWasm(): Promise<SmashWasmEngine> {
               const sliceLen = Math.min(safeCount * 12, regionsFlat.length);
               new Uint32Array(memory.buffer, inPtr, sliceLen).set(regionsFlat.subarray(0, sliceLen));
             }
-            const packed = (ex.eval_bayesian_panel_tensor as Function)(
-              inPtr,
-              safeCount,
-              Math.max(0, Math.trunc(zoneId)),
-              outPtr
-            ) as bigint;
+            const packed =
+              typeof ex.eval_bayesian_panel_tensor_in_vehicle_box === 'function' &&
+              vehicleBbox &&
+              vehicleBbox[2] > vehicleBbox[0] + 50 &&
+              vehicleBbox[3] > vehicleBbox[1] + 50
+                ? ((ex.eval_bayesian_panel_tensor_in_vehicle_box as Function)(
+                    inPtr,
+                    safeCount,
+                    Math.max(0, Math.trunc(zoneId)),
+                    Math.max(0, Math.trunc(vehicleBbox[0])),
+                    Math.max(0, Math.trunc(vehicleBbox[1])),
+                    Math.min(1000, Math.trunc(vehicleBbox[2])),
+                    Math.min(1000, Math.trunc(vehicleBbox[3])),
+                    outPtr
+                  ) as bigint)
+                : ((ex.eval_bayesian_panel_tensor as Function)(
+                    inPtr,
+                    safeCount,
+                    Math.max(0, Math.trunc(zoneId)),
+                    outPtr
+                  ) as bigint);
             const outView = new Uint32Array(memory.buffer, outPtr, 15 * 4);
             const panels = [];
             for (let i = 0; i < 15; i++) {

@@ -13,3 +13,8 @@ vision-zig/zig-out/
 tests/benchmark_corpus/
 THECEVAPIPROJECT/
 *.safetensors
+.train_venv/
+training_data/
+training_runs/
+runs/
+*.pt

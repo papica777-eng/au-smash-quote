@@ -434,7 +434,7 @@ test('Polyglot Vision Pipeline: Zig 0.15 Wasm 3D-CV -> Rust/Mojo Bayesian Tensor
   const crushSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, sumPtr, 20));
   assert.ok(crushRegs >= 1, 'Crumpled collision frame must localize >= 1 damage bounding box');
   assert.ok(crushSummary[0] > smoothSeverity * 2, `Crumpled severity (${crushSummary[0]}) must far exceed smooth baseline (${smoothSeverity})`);
-  assert.equal(crushSummary[19], 0x1f, '.soul optical anti-hallucination directives must be active (0x1F)');
+  assert.equal(crushSummary[19], 0x3f, '.soul v5.0 optical anti-hallucination directives must be active (0x3F)');
 
   // 1c. Real spare-tyre photo regression (b60a3faf1f013b7933fc289bc9ec63a2_33.jpg)
   const spareTyrePhoto = path.join(root, 'tests', 'benchmark_corpus', 'crashed_images', 'b60a3faf1f013b7933fc289bc9ec63a2_33.jpg');

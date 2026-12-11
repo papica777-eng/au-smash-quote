@@ -10,6 +10,18 @@ interface DesktopNativeBridge {
   version?: string;
 }
 
+export interface NeuralDamageBoxHit {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  damageClass: string;
+  damageTypeCode: number;
+  damageType: string;
+  confidencePct: number;
+  panelCode?: string;
+}
+
 export interface DesktopCandlePanelHit {
   code: string;
   name: string;
@@ -18,6 +30,7 @@ export interface DesktopCandlePanelHit {
   confidencePct: number;
   action: string;
   spatialCrop?: string;
+  bbox?: [number, number, number, number];
 }
 
 export interface DesktopCandleVisionResult {
@@ -27,10 +40,13 @@ export interface DesktopCandleVisionResult {
   overallDamageBps?: number;
   dominantDamageType?: string;
   vehicleClassGuess?: 'sedan' | 'suv' | 'ute' | 'prestige';
+  inferredZone?: string;
   detectedPanels: DesktopCandlePanelHit[];
+  neuralDamageBoxes?: NeuralDamageBoxHit[];
   vehicleMaskWidth?: number;
   vehicleMaskHeight?: number;
   vehicleMaskB64?: string | null;
+  exclusionMaskB64?: string | null;
   vehicleBbox?: [number, number, number, number] | null;
   vehicleClass?: string | null;
   vehicleCoverageBps?: number;
@@ -848,6 +864,24 @@ export function analyzeImageWithDesktopCandle(
 }
 
 // ─── SERVER HYBRID VISION + AU OEM PARTS MATCHING API ─────────────────────────
+
+export async function analyzeImageWithServerNeural(
+  imageDataUrl: string,
+  zone: string
+): Promise<DesktopCandleVisionResult | null> {
+  try {
+    const res = await apiFetch('/api/vision/neural', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageDataUrl, zone }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as DesktopCandleVisionResult;
+    return data?.ok ? data : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface ServerVisionAssessResponse {
   ok: boolean;
