@@ -46,8 +46,28 @@ export function ensureSeedSuperadmin() {
   const db = getMasterDb();
   const adminEmail = (process.env.ADMIN_EMAIL || 'papica777@gmail.com').trim().toLowerCase();
   const adminPass = (process.env.ADMIN_PASSWORD || '').trim();
-  const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(adminEmail);
-  if (existing || !adminPass) return;
+  const existing = db.prepare(`SELECT id, license_id, license_key FROM users WHERE email = ?`).get(adminEmail);
+  if (existing) {
+    if (!existing.license_key || !verifyLicenseKey(existing.license_key).valid) {
+      const lic = issueLicenseKey({
+        id: 'ADMIN-ARCHITECT-01',
+        client: 'Dimitar Prodromov (Admin)',
+        tier: 'ADMIN',
+        hours: 8760,
+        weeklyLimit: 0,
+        maxLiveSearches: 0,
+        activateOnFirstLogin: false,
+        userId: existing.id,
+      });
+      db.prepare(`UPDATE users SET license_id = ?, license_key = ? WHERE id = ?`).run(
+        lic.id,
+        lic.key,
+        existing.id
+      );
+    }
+    return;
+  }
+  if (!adminPass) return;
 
   const id = 'USR-SUPERADMIN-01';
   const now = new Date().toISOString();
