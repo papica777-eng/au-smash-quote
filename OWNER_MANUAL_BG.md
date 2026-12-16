@@ -20,4 +20,4 @@
 ## 3. Managing Licenses, Users & 25% Authorised Resellers
 - **Licenses tab:** Inline Tier change, inline rolling 7-day `weeklyLimit` adjustment, `+30d` extension, and instant `Revoke` / `Restore`.
 - **Users & Roles tab:** Promote any registered account to `RESELLER` and assign their **Own Partner Code** (e.g., `JUSTIN-MELB`). They immediately unlock the **Partner Portal** (`/?ref=JUSTIN-MELB`), 2h `TRIAL` key issuance, and real-time 25% AUD commission tracking.
-- **Stripe Payments & Commissions tab:** Live log of all Stripe AUD Checkout transactions (`STARTER A$149`, `PRO A$249`, `TEAM A$449`), issued keys, and 25% partner payouts.
+- **Stripe Payments & Commissions tab:** Live log of all Stripe AUD Checkout transactions (`STARTER A$299`, `PRO A$449`, `TEAM A$799`), issued keys, and 25% partner payouts.
