@@ -99,14 +99,55 @@ async function main() {
     sdl = sdl.replace(marker, `${marker}\n${revLine}`);
 
     console.log(`[Akash Update] Updating existing deployment dseq=${updateDseq} in-place (preserving /data)...`);
-    const updated = await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`, {
-      method: 'PUT',
-      body: {
-        data: {
-          sdl,
+    let updated;
+    try {
+      updated = await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`, {
+        method: 'PUT',
+        body: {
+          data: {
+            sdl,
+          },
         },
-      },
-    });
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('deployment_resources_changed')) throw err;
+
+      console.log('[Akash Update] Retrying with exact on-chain placement signedBy & pricing...');
+      const depInfo = await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`);
+      const owner = depInfo?.data?.deployment?.id?.owner;
+      if (!owner) throw err;
+
+      const chainResp = await fetch(
+        `https://api.akashnet.net/akash/deployment/v1beta4/deployments/info?id.owner=${encodeURIComponent(owner)}&id.dseq=${encodeURIComponent(updateDseq)}`
+      );
+      if (!chainResp.ok) throw err;
+      const chainJson = await chainResp.json();
+      const groupSpec = chainJson?.groups?.[0]?.group_spec;
+      const anyOf = groupSpec?.requirements?.signed_by?.any_of || [];
+      const priceObj = groupSpec?.resources?.[0]?.price;
+      const denom = priceObj?.denom || 'uact';
+      const amount = Math.round(Number(priceObj?.amount || 3833));
+
+      const signedBlock = anyOf.length
+        ? `      signedBy:\n        anyOf:\n${anyOf.map((a) => `          - "${a}"`).join('\n')}\n`
+        : '';
+      const newPlacement = `  placement:\n    dcloud:\n${signedBlock}      pricing:\n        autoquote-au:\n          denom: ${denom}\n          amount: ${amount}`;
+      const placementRe = /  placement:\r?\n    dcloud:\r?\n      pricing:\r?\n        autoquote-au:\r?\n          denom: [^\r\n]+\r?\n          amount: [^\r\n]+/;
+      if (!placementRe.test(sdl)) {
+        throw new Error('Could not locate placement.dcloud block in akash-deploy.yaml.');
+      }
+      sdl = sdl.replace(placementRe, newPlacement);
+
+      updated = await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`, {
+        method: 'PUT',
+        body: {
+          data: {
+            sdl,
+          },
+        },
+      });
+    }
     const statusSummary = {
       dseq: updateDseq,
       state: updated?.data?.deployment?.state || updated?.data?.state || 'submitted',

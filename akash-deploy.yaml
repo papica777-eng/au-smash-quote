@@ -58,9 +58,9 @@ profiles:
         cpu:
           units: 1.0
         memory:
-          size: 2Gi
+          size: 1Gi
         storage:
-          - size: 3Gi
+          - size: 2Gi
           - name: data
             size: 1Gi
             attributes:
