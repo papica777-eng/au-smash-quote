@@ -21,12 +21,21 @@
 
   interface Props {
     initialError?: string;
+    initialTab?: AuthTab;
+    initialRefCode?: string;
+    onBackToHome?: () => void;
     onAuthenticated: (payload: AuthSuccessPayload) => void;
   }
 
   type AuthTab = 'key' | 'buy' | 'login';
 
-  let { initialError = '', onAuthenticated }: Props = $props();
+  let {
+    initialError = '',
+    initialTab,
+    initialRefCode = '',
+    onBackToHome,
+    onAuthenticated,
+  }: Props = $props();
 
   let activeTab = $state<AuthTab>('key');
   let submitting = $state(false);
@@ -172,6 +181,13 @@
       // Non-fatal
     }
 
+    if (initialRefCode) {
+      buyResellerCode = initialRefCode.trim().toUpperCase();
+    }
+    if (initialTab) {
+      activeTab = initialTab;
+    }
+
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const urlKey = params.get('key');
@@ -180,12 +196,16 @@
 
     if (urlRef) {
       buyResellerCode = urlRef.trim().toUpperCase();
-      activeTab = 'buy';
+      if (!initialTab) {
+        activeTab = 'buy';
+      }
     }
     if (urlMode === 'login') {
       activeTab = 'login';
     } else if (urlMode === 'buy') {
       activeTab = 'buy';
+    } else if (urlMode === 'key') {
+      activeTab = 'key';
     }
 
     if (urlKey && urlKey.startsWith('AQAU-')) {
@@ -207,7 +227,14 @@
           <p class="gate-brand__domain">autoquote.digitalworldau.com</p>
         </div>
       </div>
-      <span class="gate-badge">SaaS Portal</span>
+      <div class="gate-top-actions">
+        {#if onBackToHome}
+          <button type="button" class="gate-home-btn" onclick={onBackToHome}>
+            ← Home
+          </button>
+        {/if}
+        <span class="gate-badge">SaaS Portal</span>
+      </div>
     </header>
 
     <nav class="gate-tabs" aria-label="Authentication Mode">
@@ -432,7 +459,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
+      flex-wrap: wrap;
+      gap: 0.75rem 1rem;
     }
 
     &__body {
@@ -512,6 +540,31 @@
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.74rem;
       color: #94a3b8;
+    }
+  }
+
+  .gate-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .gate-home-btn {
+    padding: 0.28rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(255, 255, 255, 0.05);
+    color: #cbd5e1;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+
+    &:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.45);
     }
   }
 

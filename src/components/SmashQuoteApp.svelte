@@ -52,6 +52,7 @@
   import EstimatePrintSheet from './EstimatePrintSheet.svelte';
   import IntegrationsPanel from './IntegrationsPanel.svelte';
   import LegalComplianceModal from './LegalComplianceModal.svelte';
+  import LandingHome from './LandingHome.svelte';
   import LicenseGate from './LicenseGate.svelte';
   import type { AuthSuccessPayload } from './LicenseGate.svelte';
   import PartsLookupPanel from './PartsLookupPanel.svelte';
@@ -71,6 +72,9 @@
     | 'admin';
 
   let authChecking = $state(true);
+  let showAuthGate = $state(false);
+  let authGateTab = $state<'key' | 'buy' | 'login'>('key');
+  let landingRefCode = $state('');
   let licenseSession = $state<LicenseSession | null>(null);
   let currentUser = $state<UserAccount | null>(null);
   let currentRole = $state<UserRole>('USER');
@@ -329,6 +333,15 @@
     }
   }
 
+  function openAuthGate(tab: 'key' | 'buy' | 'login') {
+    authGateTab = tab;
+    licenseError = '';
+    showAuthGate = true;
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
   function lockPlatform(reason = '') {
     stopLicenseTimers();
     clearAllAuthStorage();
@@ -336,6 +349,8 @@
     currentUser = null;
     currentRole = 'USER';
     licenseError = reason;
+    authGateTab = 'key';
+    showAuthGate = true;
   }
 
   function startLicenseSession(
@@ -534,6 +549,34 @@
       }
     }
 
+    if (typeof window !== 'undefined' && !licenseSession) {
+      const params = new URLSearchParams(window.location.search);
+      const pathname = window.location.pathname.toLowerCase();
+      landingRefCode = (params.get('ref') || '').trim().toUpperCase();
+      const isDesktopShell = Boolean(
+        (window as unknown as Record<string, unknown>).__AUTOQUOTE_DESKTOP__
+      );
+      const urlKey = params.get('key') || '';
+      const urlMode = params.get('mode') || '';
+      const urlPlan = params.get('plan') || '';
+
+      if (urlKey.startsWith('AQAU-')) {
+        showAuthGate = true;
+        authGateTab = 'key';
+      } else if (urlMode === 'login' || pathname === '/login' || pathname === '/login/') {
+        showAuthGate = true;
+        authGateTab = 'login';
+      } else if (urlMode === 'buy' || Boolean(urlPlan)) {
+        showAuthGate = true;
+        authGateTab = 'buy';
+      } else if (urlMode === 'key' || isDesktopShell || Boolean(licenseError)) {
+        showAuthGate = true;
+        authGateTab = 'key';
+      } else {
+        showAuthGate = false;
+      }
+    }
+
     authChecking = false;
   });
 
@@ -587,7 +630,21 @@
     </div>
   </div>
 {:else if !licenseSession}
-  <LicenseGate initialError={licenseError} onAuthenticated={handleAuthenticated} />
+  {#if showAuthGate}
+    <LicenseGate
+      initialError={licenseError}
+      initialTab={authGateTab}
+      initialRefCode={landingRefCode}
+      onBackToHome={() => {
+        showAuthGate = false;
+        licenseError = '';
+        if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+      }}
+      onAuthenticated={handleAuthenticated}
+    />
+  {:else}
+    <LandingHome resellerCode={landingRefCode} onOpenAuth={openAuthGate} />
+  {/if}
 {:else}
 <div class="app-shell">
   <!-- Left Navigation Rail -->

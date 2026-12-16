@@ -87,6 +87,35 @@ async function main() {
     sdl = sdl.replaceAll(`\${${k}}`, process.env[k] || '');
   }
 
+  const updateArg = process.argv.find((a) => a.startsWith('--update-dseq='));
+  const updateDseq = updateArg ? updateArg.slice('--update-dseq='.length).trim() : '';
+
+  if (updateDseq) {
+    const revLine = `      - "DEPLOY_REV=${Date.now()}"`;
+    const marker = '      - "NODE_ENV=production"';
+    if (!sdl.includes(marker)) {
+      throw new Error('Could not locate NODE_ENV marker in akash-deploy.yaml env block.');
+    }
+    sdl = sdl.replace(marker, `${marker}\n${revLine}`);
+
+    console.log(`[Akash Update] Updating existing deployment dseq=${updateDseq} in-place (preserving /data)...`);
+    const updated = await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`, {
+      method: 'PUT',
+      body: {
+        data: {
+          sdl,
+        },
+      },
+    });
+    const statusSummary = {
+      dseq: updateDseq,
+      state: updated?.data?.deployment?.state || updated?.data?.state || 'submitted',
+      hasData: Boolean(updated?.data),
+    };
+    console.log('[Akash Update] Result:', JSON.stringify(statusSummary));
+    return;
+  }
+
   console.log('[Akash Deploy] Submitting AutoQuote AU SDL to Akash Console API...');
   const created = await akashReq('/deployments', {
     method: 'POST',
