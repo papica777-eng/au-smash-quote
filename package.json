@@ -38,12 +38,10 @@
     "onnxruntime-node": "^1.31.1",
     "sharp": "^0.35.6",
     "svelte": "^5.25.0",
-    "three": "^0.187.0",
     "unpdf": "^2.2.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@types/three": "^0.187.0",
     "sass": "^1.85.0",
     "typescript": "^5.8.0"
   }

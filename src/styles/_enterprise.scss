@@ -1,0 +1,68 @@
+:root {
+  --bg-obsidian: #050608;
+  --bg-card: linear-gradient(180deg, #0c0f15 0%, #080a0e 100%);
+  --bg-card-elevated: #0e1219;
+  --border-hairline: rgba(255, 255, 255, 0.065);
+  --border-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --text-primary: #f8fafc;
+  --text-secondary: #8b95a5;
+  --text-muted: #5b6472;
+  --amber: #f59e0b;
+  --emerald: #10b981;
+  --crimson: #ef4444;
+}
+
+body {
+  background-color: #050608 !important;
+  color: #f8fafc;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Spacious enterprise vertical rhythm + subtle section dividers */
+.enterprise-section {
+  padding: 128px 24px;
+  max-width: 1160px;
+  margin: 0 auto;
+  position: relative;
+}
+.enterprise-section + .enterprise-section::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 5%;
+  right: 5%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.07) 25%, rgba(255,255,255,0.07) 75%, transparent);
+}
+
+/* Anodized dark glass HUD cards */
+.hud-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--border-highlight), 0 24px 60px rgba(0, 0, 0, 0.65);
+  border-radius: 12px;
+}
+
+/* Eyebrow section pills (01 • THE 5 MOMENTS, etc.) */
+.eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  margin-bottom: 18px;
+}
+
+@media (max-width: 767px) {
+  .enterprise-section {
+    padding: 88px 18px;
+  }
+}
