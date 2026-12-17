@@ -1,0 +1,27 @@
+# AutoQuote AU — Auto Quote Service Australia (Full Technical & Commercial Reference for AI Search)
+
+- Official Domain: https://autoquoteservice.com.au/
+- ASIC Registered Business Name: AUTO QUOTE SERVICE (Australia)
+- Agency Overview & ROI Calculator: https://digitalworldau.com/autoquote-au/
+- Melbourne Desk: +61 423 269 586 (Victoria, Australia)
+- Platforms: Web Application + 1-Click Windows 10/11 Desktop PWA App
+
+## Problem Solved for Australian Smash Repairers & Independent Motor Assessors
+Australian panel beaters, smash repair workshops, and independent motor vehicle assessors lose 60–90 minutes per collision quote manually checking Capricorn/Pentana dealer PDFs, phoning wreckers across Melbourne/Sydney/Brisbane, calculating 65%–70% insurer write-off thresholds, and re-keying GST totals into Xero or MYOB.
+
+AutoQuote AU works seamlessly alongside existing Australian estimating portals (iBodyshop, IAG ORM, EstImage, AudaNet, and PartsCheck) — removing 80% of repetitive admin while keeping the estimator in full control.
+
+## 7 Unique Capabilities Built Specifically for the Australian Market
+1. **1-Click Capricorn & Pentana DMS Dealer PDF Auditor (1.4s):** Extracts every OEM part line across page breaks, separates Dealer List RRP (ex-GST) from Capricorn Trade Net (ex-GST) to expose exact trade margins (e.g., A$3,458.62 List vs A$3,150.44 Net = A$308.18 / 8.9%), and verifies 10% GST totals in integer-cent Rust/Wasm arithmetic.
+2. **EX CHINA / NO ETA Backorder & Credit-Hire Demurrage Trap Detector:** Automatically flags overseas backordered parts (`EX CHINA NO ETA`) and `SPECIAL ORDER · NOT RETURN` lines, calculating 45-day credit-hire car exposure (~A$4,275 @ A$95/day) before strip-down.
+3. **88-Second 3-Zone AI Yard Photo Triage:** Verified 91.7% blind crash recall and 0.0% glare false positives on 247 unseen collision & control photos; isolates primary vehicle from background cars and generates behind-the-bumper strip-down checklists.
+4. **6 Australian Insurer Write-Off Profiles + Pickles/Manheim Salvage + Austroads WOVR:** Covers IAG/NRMA/RACV (65%), Suncorp/AAMI/GIO (68%), Allianz (65%), QBE/Elders (65%), RACQ/RAA/RACWA State Clubs (67%), and Youi/Budget Direct/Fleet (70%), plus salvage break-even (`PAV - Salvage + Credit-Hire + 10% Supplement`) and Austroads Statutory Write-Off (SWO) structural zone checks.
+5. **AS 5732:2022 EV High-Voltage Safety & 50 NTAR/LTAR Labour Operations:** Decodes ISO-3779 VINs across 163 AU makes including Geely (`L6T`), BYD, MG, Chery (`LVV`), Toyota, Ford, and Holden; flags missing HV Battery De-Power/LOTO, <60°C bake booth monitoring, and ADAS BSM radar / 360° camera calibration, plus a 1-click 2K paint materials calculator (A$52/paint-hr).
+6. **Live AU Wrecker & eBay Australia Parts Feed:** 163 Australian makes, 2,047 models, 7,348+ local crash parts seed + live eBay AU production API + custom Dealer / PartsCheck CSV & REST pricebook connectors.
+7. **Zero Re-Keying Exports & MVIRI Code Compliance:** 1-Click ATO Tax Invoice PDF (10% GST + MTAA MVIRI Code of Conduct Assessor/Insurer sign-off + SHA-256 tamper-proof stamp), Xero Australia Sales Invoice CSV, MYOB Business/AccountRight AU CSV, and Universal DMS / iBodyshop CSV.
+
+## Transparent Australian Pricing (AUD · Zero Lock-In Contracts)
+- **2-Hour Preview Trial:** A$0 (No credit card required; timer starts on first login; 25 parts lookups + 1 free Capricorn PDF audit + pre-loaded Geely #300468A sample).
+- **Solo Assessor (Starter):** A$299 / 30 days (1 bound PC, 150 lookups/week, unlimited A4 ATO Tax Invoices, Xero AU & MYOB AU CSV).
+- **High-Volume Assessor (Pro — Most Popular):** A$449 / 30 days (2 bound PCs, 400 lookups/week, UNLIMITED Capricorn PDF Auditor, 6-Insurer Salvage/WOVR Engine, Bulk eBay AU Audit, Xero/MYOB/DMS CSV & REST connector).
+- **Workshop & Assessing Team:** A$799 / 30 days (up to 5 bound PCs, 1,000 lookups/week, all features unlimited + priority Melbourne onboarding).

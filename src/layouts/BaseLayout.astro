@@ -7,9 +7,150 @@ interface Props {
 }
 
 const {
-  title = 'AutoQuote AU — 88-Second First-Draft Smash Repair Quoting & PDF Auditor Australia',
-  description = '88-second first-draft collision estimating & Capricorn/Pentana PDF quote auditor for Australian independent motor assessors and private/fleet smash repairers. Live AU wrecker & eBay AU feed across 163 makes, companion to iBodyshop, IAG ORM, EstImage & AudaNet, ATO Tax Invoices & Xero AU CSV.',
+  title = 'AutoQuote AU (Auto Quote Service) — AI Smash Repair Quoting & Capricorn PDF Auditor Australia',
+  description = '88-second first-draft smash repair quoting & 1-click Capricorn / Pentana PDF quote auditor for Australian independent motor assessors and panel shops. Splits List RRP vs Trade Net, flags EX CHINA NO ETA backorder hire-car risk, 6 AU insurers + WOVR, 50 NTAR/LTAR & AS 5732 EV ops, Xero AU, MYOB AU & DMS CSV.',
 } = Astro.props;
+
+const canonicalUrl = 'https://autoquoteservice.com.au/';
+
+const jsonLdGraph = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${canonicalUrl}#organization`,
+      name: 'Auto Quote Service (AutoQuote AU)',
+      alternateName: 'AutoQuote AU',
+      url: canonicalUrl,
+      logo: `${canonicalUrl}og-autoquote-au.jpg`,
+      telephone: '+61-423-269-586',
+      areaServed: { '@type': 'Country', name: 'Australia' },
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: 'Melbourne',
+        addressRegion: 'VIC',
+        addressCountry: 'AU',
+      },
+      sameAs: ['https://digitalworldau.com/autoquote-au/'],
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${canonicalUrl}#website`,
+      url: canonicalUrl,
+      name: 'AutoQuote AU — Auto Quote Service Australia',
+      inLanguage: 'en-AU',
+      publisher: { '@id': `${canonicalUrl}#organization` },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': `${canonicalUrl}#software`,
+      name: 'AutoQuote AU',
+      alternateName: 'Auto Quote Service',
+      applicationCategory: 'BusinessApplication',
+      applicationSubCategory: 'Automotive Collision Estimating & Motor Assessing Software',
+      operatingSystem: 'Web, Windows 10, Windows 11',
+      url: canonicalUrl,
+      image: `${canonicalUrl}og-autoquote-au.jpg`,
+      description,
+      inLanguage: 'en-AU',
+      publisher: { '@id': `${canonicalUrl}#organization` },
+      areaServed: { '@type': 'Country', name: 'Australia' },
+      featureList: [
+        '88-second first-draft collision estimating from Melbourne yard photos (3-Zone optical triage)',
+        '1-Click Capricorn & Pentana DMS PDF Quote Auditor splitting Dealer List RRP vs Trade Net margin',
+        'Automated EX CHINA / NO ETA backorder & 45-day credit-hire demurrage risk calculator',
+        '6 Australian insurer write-off thresholds (IAG/NRMA, Suncorp, Allianz, QBE, RACQ/RAA, Youi) + Pickles/Manheim salvage break-even + Austroads WOVR',
+        '50 NTAR/LTAR & AS 5732:2022 EV high-voltage safety labour operations + 1-click 2K paint materials calculator',
+        'Live AU wrecker & eBay Australia parts feed across 163 makes and 2,047 models',
+        '1-Click ATO Tax Invoice (10% GST + MTAA MVIRI Code sign-off), Xero AU CSV, MYOB AU CSV & Universal DMS CSV',
+        'Works alongside iBodyshop, IAG ORM, EstImage, AudaNet & PartsCheck',
+      ],
+      offers: [
+        {
+          '@type': 'Offer',
+          name: '2-Hour Preview Trial',
+          price: '0',
+          priceCurrency: 'AUD',
+          availability: 'https://schema.org/InStock',
+          url: `${canonicalUrl}?mode=trial`,
+        },
+        {
+          '@type': 'Offer',
+          name: 'Solo Assessor (Starter)',
+          price: '299',
+          priceCurrency: 'AUD',
+          availability: 'https://schema.org/InStock',
+          url: `${canonicalUrl}?mode=buy&plan=STARTER`,
+        },
+        {
+          '@type': 'Offer',
+          name: 'High-Volume Assessor (Pro)',
+          price: '449',
+          priceCurrency: 'AUD',
+          availability: 'https://schema.org/InStock',
+          url: `${canonicalUrl}?mode=buy&plan=PRO`,
+        },
+        {
+          '@type': 'Offer',
+          name: 'Workshop & Assessing Team',
+          price: '799',
+          priceCurrency: 'AUD',
+          availability: 'https://schema.org/InStock',
+          url: `${canonicalUrl}?mode=buy&plan=TEAM`,
+        },
+      ],
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': `${canonicalUrl}#faq`,
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Does AutoQuote AU replace iBodyshop, IAG ORM, EstImage, AudaNet, or PartsCheck?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'No — AutoQuote AU sits seamlessly alongside iBodyshop, IAG ORM, EstImage, AudaNet, and PartsCheck as a fast 88-second pre-audit and private/fleet quoting desk, while also running end-to-end from photo or Capricorn PDF to ATO Tax Invoice, Xero AU CSV, MYOB AU CSV, and Universal DMS CSV.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can AutoQuote AU audit Capricorn and Pentana dealer quote PDFs automatically?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Drop any Capricorn or Pentana DMS dealer PDF into Step 2 and in 1.4 seconds AutoQuote AU splits Dealer List RRP vs Capricorn Trade Net margins, flags EX CHINA / NO ETA backorders with 45-day credit-hire demurrage risk, decodes ISO-3779 VINs (including Geely, BYD, MG, Chery), and checks 6 Australian insurer write-off profiles.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'How does the Free 2-Hour Preview Trial work?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'No credit card is required. Register in 15 seconds for instant access to 25 Australian parts lookups, 1 free Capricorn PDF quote audit, 6 AU insurer write-off checks, and Xero/MYOB CSV export. Your 2-hour active timer pauses until you sign in.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Does AutoQuote AU support Australian 10% GST, Xero AU, MYOB AU, and AS 5732 EV standards?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. All calculations run in exact integer-cent AUD arithmetic with automatic 10% GST, MTAA MVIRI Code A4 sign-off blocks, 50 NTAR/LTAR and AS 5732:2022 EV high-voltage safety operations, and 1-click Xero Australia, MYOB Australia, and Universal DMS CSV exports.',
+          },
+        },
+      ],
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Auto Quote Service (AutoQuote AU)',
+          item: canonicalUrl,
+        },
+      ],
+    },
+  ],
+};
 ---
 
 <!doctype html>
@@ -19,11 +160,23 @@ const {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href="https://autoquoteservice.com.au/" />
+    <meta
+      name="keywords"
+      content="smash repair quoting software Australia, motor assessor software Melbourne, Capricorn PDF quote audit, Pentana DMS parts audit, iBodyshop companion Australia, EstImage alternative, panel beater estimating software VIC, Xero MYOB smash repair CSV, AS 5732 EV collision repair, Austroads WOVR write-off calculator, Auto Quote Service"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="geo.region" content="AU-VIC" />
+    <meta name="geo.placename" content="Melbourne" />
+    <meta name="geo.position" content="-37.8136;144.9631" />
+    <meta name="ICBM" content="-37.8136, 144.9631" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en-AU" href={canonicalUrl} />
+    <link rel="alternate" hreflang="x-default" href={canonicalUrl} />
+    <link rel="alternate" type="application/rss+xml" title="AutoQuote AU Updates" href="/feed.xml" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_AU" />
     <meta property="og:site_name" content="AutoQuote AU — Auto Quote Service" />
-    <meta property="og:url" content="https://autoquoteservice.com.au/" />
+    <meta property="og:url" content={canonicalUrl} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content="https://autoquoteservice.com.au/og-autoquote-au.jpg" />
@@ -39,25 +192,7 @@ const {
     <meta name="apple-mobile-web-app-title" content="AutoQuote AU" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <script
-      type="application/ld+json"
-      set:html={JSON.stringify({
-        '@context': 'https://schema.org',
-        '@type': 'SoftwareApplication',
-        name: 'AutoQuote AU (Auto Quote Service)',
-        applicationCategory: 'BusinessApplication',
-        operatingSystem: 'Web, Windows',
-        url: 'https://autoquoteservice.com.au/',
-        description,
-        areaServed: { '@type': 'Country', name: 'Australia' },
-        offers: [
-          { '@type': 'Offer', name: '2-Hour Preview Trial', price: '0', priceCurrency: 'AUD' },
-          { '@type': 'Offer', name: 'Solo Assessor (Starter)', price: '299', priceCurrency: 'AUD' },
-          { '@type': 'Offer', name: 'High-Volume Assessor (Pro)', price: '449', priceCurrency: 'AUD' },
-          { '@type': 'Offer', name: 'Workshop & Assessing Team', price: '799', priceCurrency: 'AUD' },
-        ],
-      })}
-    />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLdGraph)} />
     <!-- Digital World AU Unified GTM & Google Ads Tag (GTM-KHPCXK3R + AW-18599905732) -->
     <script is:inline>
       window.dataLayer = window.dataLayer || [];
@@ -80,6 +215,15 @@ const {
     />
   </head>
   <body>
+    <noscript>
+      <iframe
+        src="https://www.googletagmanager.com/ns.html?id=GTM-KHPCXK3R"
+        height="0"
+        width="0"
+        style="display:none;visibility:hidden"
+        title="Google Tag Manager"
+      ></iframe>
+    </noscript>
     <slot />
   </body>
 </html>
