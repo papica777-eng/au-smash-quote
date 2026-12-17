@@ -3,7 +3,7 @@ import { getMasterDb } from './db.mjs';
 import { assignLicenseToUser } from './auth.mjs';
 import { issueLicenseKey, stackDaysOntoLicense } from './license.mjs';
 import { notifyPaidStripeActivation } from './notify.mjs';
-import { getPlanSpec, RESELLER_COMMISSION_RATE } from './plans.mjs';
+import { getPlanSpec, normalizePartnerAttributionCode, RESELLER_COMMISSION_RATE } from './plans.mjs';
 
 const STRIPE_API = 'https://api.stripe.com/v1';
 
@@ -51,25 +51,31 @@ export async function createStripeCheckoutSession({
     throw new Error('Select a paid plan: STARTER, PRO, or TEAM.');
   }
 
+  const db = getMasterDb();
+  const cleanReseller = normalizePartnerAttributionCode(resellerCode, db);
+  const gstCents = Math.round(plan.priceAudCents / 11);
+  const gstAud = (gstCents / 100).toFixed(2);
+
   const cleanOrigin = originUrl.replace(/\/+$/, '');
   const paymentId = `PAY-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
 
   const formParams = {
     mode: 'payment',
+    allow_promotion_codes: 'true',
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'aud',
     'line_items[0][price_data][unit_amount]': String(plan.priceAudCents),
     'line_items[0][price_data][product_data][name]': existingLicenseId
-      ? `AutoQuote AU — ${plan.label} (+30 Days Top-Up / Renewal)`
-      : `AutoQuote AU — ${plan.label} (30-Day License Key)`,
-    'line_items[0][price_data][product_data][description]': `${plan.weeklyLimit} Australian parts lookups/week · ${plan.maxSeats} bound PC${plan.maxSeats === 1 ? '' : 's'} · 7,348+ crash parts · Live eBay AU API`,
+      ? `AutoQuote AU — ${plan.label} (+30 Days Renewal · Inc. 10% GST)`
+      : `AutoQuote AU — ${plan.label} (30-Day License · Inc. 10% GST)`,
+    'line_items[0][price_data][product_data][description]': `Includes A$${gstAud} Australian GST (10%) · ABN 45 652 310 793 · ${plan.weeklyLimit} AU parts lookups/wk · ${plan.maxSeats} bound PC${plan.maxSeats === 1 ? '' : 's'}`,
     success_url: `${cleanOrigin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${cleanOrigin}/?checkout=cancelled`,
     'metadata[payment_id]': paymentId,
     'metadata[plan_tier]': plan.tier,
     'metadata[user_id]': userId,
     'metadata[client_name]': clientName || email || 'AutoQuote AU Client',
-    'metadata[reseller_code]': resellerCode,
+    'metadata[reseller_code]': cleanReseller,
     'metadata[existing_license_id]': existingLicenseId || '',
   };
 
@@ -79,7 +85,6 @@ export async function createStripeCheckoutSession({
 
   const session = await stripeRequest('/checkout/sessions', { method: 'POST', formParams });
 
-  const db = getMasterDb();
   db.prepare(`
     INSERT INTO payments (
       id, user_id, email, plan_tier, amount_aud_cents, currency, status,
@@ -92,7 +97,7 @@ export async function createStripeCheckoutSession({
     plan.tier,
     plan.priceAudCents,
     session.id,
-    resellerCode || '',
+    cleanReseller,
     new Date().toISOString()
   );
 
@@ -125,7 +130,10 @@ export function fulfillPaidCheckoutRecord(stripeSession) {
   const userId = String(meta.user_id || existing?.user_id || '');
   const email = String(stripeSession.customer_details?.email || stripeSession.customer_email || existing?.email || '');
   const clientName = String(meta.client_name || email || 'AutoQuote AU Licensed Client');
-  const resellerCode = String(meta.reseller_code || existing?.reseller_code || '');
+  const resellerCode = normalizePartnerAttributionCode(
+    meta.reseller_code || existing?.reseller_code || '',
+    db
+  );
   const existingLicId = String(meta.existing_license_id || '').trim();
 
   // If the client already has a non-ADMIN key, STACK +30 days directly onto it (preserving all remaining days!)
@@ -275,7 +283,8 @@ export function listPaymentsAndCommissions(filterResellerCode = '') {
   for (const r of rows) {
     if (r.status === 'paid') {
       totalPaidAudCents += Number(r.amount_aud_cents || 0);
-      if (r.reseller_code) {
+      const validPartner = normalizePartnerAttributionCode(r.reseller_code, db);
+      if (validPartner) {
         totalCommissionAudCents += Math.round(Number(r.amount_aud_cents || 0) * RESELLER_COMMISSION_RATE);
       }
     }

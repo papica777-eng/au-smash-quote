@@ -5,6 +5,8 @@
  * or completes an AUD Stripe Checkout.
  */
 
+import { normalizePartnerAttributionCode } from './plans.mjs';
+
 const LEADS_WEBHOOK_URL =
   process.env.AUTOQUOTE_LEADS_WEBHOOK_URL || 'https://digitalworldau.com/api/inquiry';
 
@@ -31,8 +33,9 @@ export function notifyNewTrialSignup({
   licenseId = '',
 }) {
   if (isTestRunner()) return;
+  const cleanReseller = normalizePartnerAttributionCode(resellerCode);
   const refTag = `AQ-TRIAL-${String(userId || Date.now()).replace(/^USR-/, '')}`;
-  const partnerLabel = resellerCode ? `${resellerCode} (25% Partner)` : 'DIRECT';
+  const partnerLabel = cleanReseller ? `${cleanReseller} (25% Partner)` : 'DIRECT';
   const displayName = companyName ? `${fullName} (${companyName})` : fullName;
 
   const payload = {
@@ -43,8 +46,8 @@ export function notifyNewTrialSignup({
     scopes: `AutoQuote AU — 2-Hour Trial Started [Partner: ${partnerLabel}]`,
     currency: 'AUD',
     budget: '2-Hour Trial -> A$299–A$799/mo',
-    pageUrl: resellerCode
-      ? `https://autoquoteservice.com.au/?ref=${encodeURIComponent(resellerCode)}`
+    pageUrl: cleanReseller
+      ? `https://autoquoteservice.com.au/?ref=${encodeURIComponent(cleanReseller)}`
       : 'https://autoquoteservice.com.au/',
     message: [
       `SPEED-TO-LEAD ALERT: New Australian Workshop / Assessor just registered on AutoQuote AU!`,
@@ -84,7 +87,7 @@ export function notifyPaidStripeActivation({
   stacked = false,
 }) {
   if (isTestRunner()) return;
-  const cleanReseller = String(resellerCode || '').trim().toUpperCase();
+  const cleanReseller = normalizePartnerAttributionCode(resellerCode);
   const commissionCents = cleanReseller ? Math.round(Number(amountAudCents || 0) * 0.25) : 0;
   const partnerLabel = cleanReseller
     ? `${cleanReseller} (25% Commission = ${formatAudFromCents(commissionCents)})`

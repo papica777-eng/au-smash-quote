@@ -218,6 +218,11 @@ try {
       const hasPauseBtn = [...document.querySelectorAll('.draft-card .mini-tool')]
         .some(b => b.textContent.includes('Pause'));
       const editorialPrimaryCta = document.querySelector('.editorial-band .hero-primary-cta')?.textContent?.trim() || '';
+      const heroTrialCtas = [...document.querySelectorAll('.nfs-hero button')]
+        .filter(b => /Launch.*Trial/i.test(b.textContent || '')).length;
+      const heroSamplePdfLinks = [...document.querySelectorAll('.nfs-hero a')]
+        .filter(a => /Sample.*PDF/i.test(a.textContent || '')).length;
+      const draftCardCtaCount = document.querySelectorAll('.draft-card__cta').length;
       const a4Hash = document.querySelector('.a4-hash')?.textContent?.trim() || '';
       const partnerUrl = document.querySelector('.ref-live-url output')?.textContent?.trim() || '';
       const hasAbn = /ABN 45 652 310 793/.test(document.querySelector('.ob-footer')?.textContent || '');
@@ -256,6 +261,9 @@ try {
         hasSurfaceMeshBtn,
         hasPauseBtn,
         editorialPrimaryCta,
+        heroTrialCtas,
+        heroSamplePdfLinks,
+        draftCardCtaCount,
         a4Hash,
         partnerUrl,
         hasAbn,
@@ -318,6 +326,38 @@ try {
   const p3 = path.join(OUT_DIR, 'nfs_aq88_xray.png');
   fs.writeFileSync(p3, Buffer.from(shot3.data, 'base64'));
   console.log('[SAVED]', p3);
+
+  // Rotate to opposite side (matching user screenshot media_1797537023247_f78aaad3.jpg) with FR-BUMPER hovered
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      const tools = [...document.querySelectorAll('.draft-card .mini-tool')];
+      const sm = tools.find(b => b.textContent.trim() === '3-Zone Surface Mesh');
+      if (sm && sm.getAttribute('aria-pressed') === 'true') sm.click();
+      const pause = tools.find(b => b.textContent.includes('Pause'));
+      if (pause) pause.click();
+      return true;
+    })()`,
+    returnByValue: true,
+  });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 640, y: 360, button: 'left', clickCount: 1 });
+  for (let step = 1; step <= 12; step++) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640 + step * 30, y: 360, button: 'left' });
+    await Bun.sleep(25);
+  }
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 1000, y: 360, button: 'left', clickCount: 1 });
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      const rows = document.querySelectorAll('.draft-card .draft-row');
+      if (rows[0]) rows[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      return true;
+    })()`,
+    returnByValue: true,
+  });
+  await Bun.sleep(650);
+  const shotOpp = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const pOpp = path.join(OUT_DIR, 'nfs_aq88_opposite_side.png');
+  fs.writeFileSync(pOpp, Buffer.from(shotOpp.data, 'base64'));
+  console.log('[SAVED]', pOpp);
 
   // Verify Frictionless 3-Field Trial Modal
   const modalAudit = await cdp.send('Runtime.evaluate', {

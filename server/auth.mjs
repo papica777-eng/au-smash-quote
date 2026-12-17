@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { getMasterDb } from './db.mjs';
 import { issueLicenseKey, verifyLicenseKey } from './license.mjs';
 import { notifyNewTrialSignup } from './notify.mjs';
+import { normalizePartnerAttributionCode } from './plans.mjs';
 
 const SESSION_TTL_DAYS = 14;
 
@@ -203,7 +204,7 @@ export function registerAccount({
 
   const userId = `USR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const now = new Date().toISOString();
-  const cleanReseller = String(resellerCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const cleanReseller = normalizePartnerAttributionCode(resellerCode, db);
 
   // Auto-issue a protected 2-hour Trial license (25 lookups/7d) so new users can test immediately
   const trialLic = issueLicenseKey({

@@ -622,7 +622,7 @@ export function startServer() {
         const hostOrigin =
           req.headers.origin && /^https?:\/\//i.test(req.headers.origin)
             ? req.headers.origin
-            : 'https://autoquote.digitalworldau.com';
+            : 'https://autoquoteservice.com.au';
         const existingLicId =
           body.existingLicenseId ||
           (actor.licCheck?.id && actor.licCheck.tier !== 'ADMIN' ? actor.licCheck.id : '');

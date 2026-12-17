@@ -779,7 +779,7 @@ test('Capricorn / Pentana DMS Dealer Quote Parser & Geely Berwick OEM Catalog (#
 });
 
 test('Market-Readiness Guard: Clean AU terminology, Desktop PWA manifest & JUSTIN 25% Partner seed', async () => {
-  const { SAAS_PLANS } = await import('../server/plans.mjs');
+  const { SAAS_PLANS, normalizePartnerAttributionCode } = await import('../server/plans.mjs');
   const plansDump = JSON.stringify(SAAS_PLANS);
   assert.ok(!/\.soul/i.test(plansDump), 'SAAS_PLANS must not expose internal .soul jargon');
   assert.match(plansDump, /50 NTAR\/LTAR/);
@@ -799,4 +799,10 @@ test('Market-Readiness Guard: Clean AU terminology, Desktop PWA manifest & JUSTI
   assert.ok(justin, 'JUSTIN partner record must exist');
   assert.equal(justin.role, 'RESELLER');
   assert.equal(justin.status, 'active');
+
+  // Public demo partner codes must NOT eat 25% margin on direct traffic
+  assert.equal(normalizePartnerAttributionCode('MELBOURNE', db), '');
+  assert.equal(normalizePartnerAttributionCode('YOURCODE', db), '');
+  assert.equal(normalizePartnerAttributionCode('DEMO', db), '');
+  assert.equal(normalizePartnerAttributionCode('JUSTIN', db), 'JUSTIN');
 });

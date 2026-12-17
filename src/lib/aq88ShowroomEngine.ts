@@ -196,8 +196,8 @@ export interface ShowroomEngineHandle {
   dispose: () => void;
 }
 
-const DEFAULT_CAMERA_POS = new THREE.Vector3(5.65, 1.18, 5.25);
-const DEFAULT_CAMERA_TARGET = new THREE.Vector3(-0.06, 0.76, -0.08);
+const DEFAULT_CAMERA_POS = new THREE.Vector3(6.25, 1.38, 5.85);
+const DEFAULT_CAMERA_TARGET = new THREE.Vector3(0.32, 0.52, 0.22);
 const PLINTH_HEIGHT = 0.36;
 const PLINTH_RADIUS = 3.32;
 const MODEL_URL = '/models/aq88_ute_rhd_pbr.glb';
@@ -267,23 +267,21 @@ const LASER_FRAG = /* glsl */ `
     float mz = crispGrid(vWorldPos.z, 8.5, 1.15);
     float majorMesh = w.x * max(my, mz) + w.y * max(mx, mz) + w.z * max(mx, my);
 
-    // Soft feathered boundary glow so polygon borders blend smoothly into glossy paint
     vec3 span = max(uBboxMax - uBboxMin, vec3(0.06));
     vec3 normBox = clamp((vLocalPos - uBboxMin) / span, 0.0, 1.0);
-    vec3 edgeDist = min(normBox, 1.0 - normBox) * span;
-    float minEdge = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-    float edgeFeather = smoothstep(0.0, 0.022, minEdge);
-    float seamGlow = exp(-minEdge * 22.0) * 0.62;
 
-    // Travelling laser scan wave
-    float wave = 0.78 + 0.22 * sin(vWorldPos.z * 5.2 + vWorldPos.y * 3.0 - uTime * 4.4);
+    // Smooth 3D elliptical dome + boundary falloff so raw triangle seams fade cleanly to 0.0 alpha
+    vec3 centered = (normBox - vec3(0.5, 0.46, 0.52)) * vec3(1.52, 1.82, 1.52);
+    float domeMask = 1.0 - smoothstep(0.36, 0.95, length(centered));
+    vec3 boxEdge = smoothstep(vec3(0.0), vec3(0.16, 0.20, 0.16), min(normBox, 1.0 - normBox));
+    float softMask = clamp(domeMask * boxEdge.y * min(boxEdge.x + 0.38, 1.0) * min(boxEdge.z + 0.38, 1.0), 0.0, 1.0);
 
-    float meshVal = clamp(fineMesh * 0.46 + majorMesh * 0.58, 0.0, 1.0) * (0.45 + 0.55 * edgeFeather);
-    float rimEnergy = clamp(fresnel * 0.72 + seamGlow, 0.0, 1.0);
+    float wave = 0.80 + 0.20 * sin(vWorldPos.z * 5.2 + vWorldPos.y * 3.0 - uTime * 4.2);
+    float meshVal = clamp(fineMesh * 0.50 + majorMesh * 0.68, 0.0, 1.0);
+    float alpha = clamp((meshVal * 0.74 + fresnel * 0.32) * uIntensity * wave * softMask, 0.0, 0.84);
+    if (alpha < 0.008) discard;
 
-    float alpha = clamp((meshVal * 0.56 + rimEnergy * 0.62 + 0.05) * uIntensity * wave, 0.0, 0.88);
-    // Slight >1.0 HDR boost on major contour crests triggers subtle UnrealBloomPass glow on real GPUs
-    vec3 col = mix(uColor, uHotCore, clamp(majorMesh * 0.42 + fresnel * 0.32, 0.0, 0.85)) * (1.08 + majorMesh * 0.28);
+    vec3 col = mix(uColor, uHotCore, clamp(majorMesh * 0.44 + fresnel * 0.28, 0.0, 0.85)) * (1.04 + majorMesh * 0.22);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -475,29 +473,31 @@ function createTurntablePlaqueTexture(label: string, isHeroBrand: boolean): THRE
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
 
-  ctx.fillStyle = 'rgba(10, 14, 21, 0.94)';
-  ctx.strokeStyle = isHeroBrand ? 'rgba(245, 158, 11, 0.78)' : 'rgba(226, 232, 240, 0.28)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(16, 14, 736, 108, 20);
-  ctx.fill();
-  ctx.stroke();
+  // Clean borderless architectural laser-etched stencil directly on the dark concrete drum
+  ctx.save();
+  ctx.translate(34, 68);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#F59E0B';
+  ctx.fillRect(-6, -6, 12, 12);
+  ctx.restore();
 
-  ctx.fillStyle = isHeroBrand ? '#F59E0B' : '#10B981';
-  ctx.beginPath();
-  ctx.arc(58, 68, 8, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   if (isHeroBrand) {
-    ctx.font = '800 45px "Inter", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.font = '800 66px "Inter", system-ui, sans-serif';
     ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('AQ-88', 92, 70);
+
+    ctx.font = '600 19px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.82)';
+    ctx.fillText('AUSTRALIAN COLLISION', 350, 54);
+    ctx.fillText('BENCHMARK · 163 MAKES', 350, 82);
   } else {
-    ctx.font = '700 44px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = '#F8FAFC';
+    ctx.textAlign = 'center';
+    ctx.font = '700 42px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.86)';
+    ctx.fillText(label.toUpperCase(), 408, 70);
   }
-  ctx.fillText(label, 404, 70);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -592,7 +592,7 @@ function createGarageEnvScene(): THREE.Scene {
   envScene.add(room);
 
   const tubeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(2.9, 3.1, 3.35),
+    color: new THREE.Color(1.25, 1.35, 1.50),
     side: THREE.DoubleSide,
   });
   for (const [lx, ly, lz, w, d] of [
@@ -609,7 +609,7 @@ function createGarageEnvScene(): THREE.Scene {
   }
 
   const sideCardMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0.95, 1.05, 1.2),
+    color: new THREE.Color(0.36, 0.40, 0.46),
     side: THREE.DoubleSide,
   });
   for (const sx of [-6.4, 6.4]) {
@@ -679,7 +679,7 @@ export async function createAq88ShowroomEngine(
   const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
+  renderer.toneMappingExposure = 1.04;
   renderer.setPixelRatio(dpr);
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -697,7 +697,13 @@ export async function createAq88ShowroomEngine(
   const initialH = Math.max(container.clientHeight, 260);
   const computeAdaptiveFov = (w: number, h: number) => {
     const aspect = w / Math.max(h, 1);
-    return aspect < 1.35 ? Math.min(48, Math.round(33 * (1.44 / Math.max(aspect, 0.72)))) : 33;
+    if (aspect < 1.35) {
+      return Math.min(48, Math.round(33 * (1.44 / Math.max(aspect, 0.72))));
+    }
+    if (aspect > 1.80) {
+      return Math.min(38, +(33 + (aspect - 1.80) * 5.2).toFixed(1));
+    }
+    return 33;
   };
   renderer.setSize(initialW, initialH, false);
 
@@ -727,9 +733,9 @@ export async function createAq88ShowroomEngine(
     composer.addPass(new RenderPass(scene, camera));
     bloomPass = new UnrealBloomPass(
       new THREE.Vector2(initialW, initialH),
-      0.34, // strength — crisp optical halo on HDR LEDs & laser contours without blurring car
-      0.36, // radius
-      0.88  // high threshold so only >0.88 HDR light tubes, DRLs & laser crests bloom
+      0.20, // subtle optical bloom only on crisp LEDs & HDR peaks
+      0.28,
+      1.15
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
@@ -870,10 +876,10 @@ export async function createAq88ShowroomEngine(
   const wetFloorTex = createWetFloorTexture();
   const wetFloorMat = new THREE.MeshStandardMaterial({
     map: wetFloorTex,
-    roughness: 0.34,
-    metalness: 0.24,
+    roughness: 0.72,
+    metalness: 0.08,
     transparent: Boolean(floorReflector),
-    opacity: floorReflector ? 0.82 : 1.0,
+    opacity: floorReflector ? 0.86 : 1.0,
   });
   const garageFloor = new THREE.Mesh(new THREE.CircleGeometry(12.2, 64), wetFloorMat);
   garageFloor.rotation.x = -Math.PI / 2;
@@ -885,7 +891,7 @@ export async function createAq88ShowroomEngine(
   const hemi = new THREE.HemisphereLight('#c8d7ea', '#07090d', 0.62);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight('#f4f8ff', 1.92);
+  const keyLight = new THREE.DirectionalLight('#f4f8ff', 1.28);
   keyLight.position.set(4.8, 5.4, 4.8);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
@@ -901,7 +907,7 @@ export async function createAq88ShowroomEngine(
   }
   scene.add(keyLight);
 
-  const backRimLight = new THREE.DirectionalLight('#dbeafe', 1.24);
+  const backRimLight = new THREE.DirectionalLight('#dbeafe', 0.95);
   backRimLight.position.set(-5.4, 3.6, -4.4);
   scene.add(backRimLight);
 
@@ -911,7 +917,7 @@ export async function createAq88ShowroomEngine(
 
   if (!isSoftwareGl) {
     RectAreaLightUniformsLib.init();
-    const softbox = new THREE.RectAreaLight('#eef5ff', 2.35, 5.4, 1.5);
+    const softbox = new THREE.RectAreaLight('#eef5ff', 0.90, 5.4, 1.5);
     softbox.position.set(0.4, 3.85, 0.3);
     softbox.lookAt(0, 0.8, 0);
     scene.add(softbox);
@@ -925,8 +931,8 @@ export async function createAq88ShowroomEngine(
 
   const drumTopMat = new THREE.MeshStandardMaterial({
     map: podiumTopTex,
-    roughness: 0.54,
-    metalness: 0.22,
+    roughness: 0.64,
+    metalness: 0.14,
   });
   const drumSideMat = new THREE.MeshStandardMaterial({
     color: '#0e1218',
@@ -1314,19 +1320,16 @@ export async function createAq88ShowroomEngine(
             if (!selectiveRoughTex) {
               selectiveRoughTex = buildSelectiveRoughnessMap(m.map);
             }
-            const phys = new THREE.MeshPhysicalMaterial({
+            const satin = new THREE.MeshStandardMaterial({
               map: m.map,
               roughnessMap: selectiveRoughTex,
-              color: new THREE.Color('#c6ced8'),
-              metalness: 0.46,
-              roughness: 0.88,
-              clearcoat: 0.68,
-              clearcoatRoughness: 0.12,
-              clearcoatRoughnessMap: selectiveRoughTex,
-              envMapIntensity: 1.48,
+              color: new THREE.Color('#d2dae4'),
+              metalness: 0.22,
+              roughness: 0.62,
+              envMapIntensity: 0.52,
             });
-            upgradedMats.set(m, phys);
-            return phys;
+            upgradedMats.set(m, satin);
+            return satin;
           }
           m.envMapIntensity = 1.35;
         }
@@ -1354,29 +1357,6 @@ export async function createAq88ShowroomEngine(
           obj.material = obj.material.map(upgradeCarMaterial);
         } else if (obj.material) {
           obj.material = upgradeCarMaterial(obj.material);
-        }
-
-        if (isDrl) {
-          const drlBox = new THREE.Box3().setFromObject(obj);
-          for (const sideSign of [-1, 1]) {
-            const flare = new THREE.Sprite(
-              new THREE.SpriteMaterial({
-                map: glowTex,
-                color: '#dff0ff',
-                transparent: true,
-                opacity: isSoftwareGl ? 0.48 : 0.32,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-              })
-            );
-            flare.position.set(
-              sideSign * (drlBox.max.x * 0.86),
-              (drlBox.min.y + drlBox.max.y) * 0.52,
-              drlBox.max.z + 0.04
-            );
-            flare.scale.set(0.48, 0.32, 1);
-            vehicleRoot.add(flare);
-          }
         }
 
         // Every single mesh on the vehicle maps to a valid zone (fallback to 'cabin' if unnamed)

@@ -19,7 +19,7 @@
       <header class="legal-modal__head">
         <div>
           <h3>AutoQuote AU — Australian Compliance &amp; Legal Notice</h3>
-          <small>DigitalWorld AU · Melbourne VIC · Privacy Act 1988 (Cth) &amp; Australian Consumer Law</small>
+          <small>Auto Quote Service (ABN 45 652 310 793) · Melbourne, VIC · Privacy Act 1988 (Cth) &amp; Australian Consumer Law</small>
         </div>
         <button type="button" class="btn btn--sm" onclick={onClose}>Close ✕</button>
       </header>
@@ -45,7 +45,7 @@
         {#if tab === 'privacy'}
           <h4>1. Privacy Act 1988 (Cth) &amp; Australian Privacy Principles (APPs)</h4>
           <p>
-            AutoQuote AU (operated by DigitalWorld AU, Melbourne VIC) adheres to the Australian Privacy Principles (APPs) under the <em>Privacy Act 1988 (Cth)</em>.
+            AutoQuote AU (operated by Auto Quote Service, ABN 45 652 310 793, Melbourne, VIC) adheres to the Australian Privacy Principles (APPs) under the <em>Privacy Act 1988 (Cth)</em>.
           </p>
 
           <h4>2. Local-First Client &amp; Vehicle Estimate Storage</h4>

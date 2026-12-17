@@ -134,7 +134,10 @@ const customJsonLd = {
               rel="noopener"
               class="seo-btn seo-btn--ghost"
             >
-              WhatsApp Melbourne Desk (+61 423 269 586)
+              WhatsApp Melbourne Desk
+            </a>
+            <a href="tel:+61423269586" class="seo-btn seo-btn--ghost">
+              Call Desk
             </a>
           </div>
 
@@ -227,7 +230,7 @@ const customJsonLd = {
           <div>
             <h2>Test AutoQuote AU on Your Next Real Quote — Free for 2 Active Hours</h2>
             <p>
-              No credit card required · Timer starts on first sign-in · Works on Web + 1-Click Windows Desktop App · Melbourne Desk: <a href="tel:+61423269586">+61 423 269 586</a>
+              No credit card required · Timer starts on first sign-in · Works on Web + 1-Click Windows Desktop App · Melbourne Desk: <a href="tel:+61423269586">Call Desk</a>
             </p>
           </div>
           <a href="/?mode=trial" class="seo-btn seo-btn--amber">
@@ -254,10 +257,18 @@ const customJsonLd = {
 
     <footer class="seo-footer">
       <div class="seo-wrap seo-footer__inner">
-        <span>© 2026 Auto Quote Service (AutoQuote AU) · Melbourne, Victoria, Australia · +61 423 269 586</span>
-        <a href="https://digitalworldau.com/autoquote-au/" target="_blank" rel="noopener">
-          Full ROI Calculator &amp; Partner Program ↗
-        </a>
+        <span>© 2026 Auto Quote Service · ABN 45 652 310 793 · Melbourne, Victoria</span>
+        <div class="seo-footer__links">
+          <a href="tel:+61423269586">Call Desk</a>
+          <a
+            href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27d%20like%20to%20test%20AutoQuote%20AU."
+            target="_blank"
+            rel="noopener"
+          >
+            WhatsApp
+          </a>
+          <a href="/#partner">25% Australian Partner Program →</a>
+        </div>
       </div>
     </footer>
   </div>
@@ -816,6 +827,7 @@ const customJsonLd = {
     &__inner {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       justify-content: space-between;
       gap: 0.8rem;
 
@@ -824,6 +836,13 @@ const customJsonLd = {
         text-decoration: none;
         font-weight: 600;
       }
+    }
+
+    &__links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem;
     }
   }
 </style>

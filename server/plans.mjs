@@ -130,6 +130,40 @@ export const SAAS_PLANS = {
 
 export const RESELLER_COMMISSION_RATE = 0.25;
 
+export const PUBLIC_DEMO_PARTNER_CODES = new Set([
+  'MELBOURNE',
+  'YOURCODE',
+  'EXAMPLE',
+  'DEMO',
+  'SAMPLE',
+  'PARTNER',
+  'DIRECT',
+]);
+
+export function normalizePartnerAttributionCode(rawCode, db = null) {
+  const clean = String(rawCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+  if (!clean) return '';
+  if (PUBLIC_DEMO_PARTNER_CODES.has(clean)) {
+    if (db) {
+      try {
+        const row = db
+          .prepare(
+            `SELECT id FROM users WHERE status = 'active' AND role IN ('RESELLER', 'SUPERADMIN') AND upper(own_reseller_code) = ?`
+          )
+          .get(clean);
+        if (row) return clean;
+      } catch {
+        // ignore schema bootstrap race
+      }
+    }
+    return '';
+  }
+  return clean;
+}
+
 export function getPlanSpec(tier) {
   const up = String(tier || 'TRIAL').toUpperCase();
   return SAAS_PLANS[up] || SAAS_PLANS.TRIAL;

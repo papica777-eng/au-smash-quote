@@ -161,13 +161,45 @@
     activeZoneId ? (ZONE_HUD_META[activeZoneId] ?? null) : null
   );
 
+  const HUD_CARD_W = 296;
+  const HUD_CARD_H = 74;
+
+  const desktopHudPos = $derived.by(() => {
+    if (stageWidth < 960 || !activeAnchor || !activeAnchor.visible) return null;
+    const rightSafeMax = Math.max(28, stageWidth - 410 - HUD_CARD_W);
+    const tx = activeAnchor.x;
+    const ty = activeAnchor.y;
+    const left = Math.round(Math.min(rightSafeMax, Math.max(28, tx - HUD_CARD_W - 72)));
+    const top = Math.round(Math.min(Math.max(74, ty - 118), Math.max(74, stageHeight - 130)));
+    return { left, top };
+  });
+
   const leaderPath = $derived.by(() => {
     if (!is3dReady || !activeSpec || !activeAnchor || !activeAnchor.visible) return null;
+    const tx = activeAnchor.x;
+    const ty = activeAnchor.y;
+    if (desktopHudPos) {
+      if (tx >= desktopHudPos.left + HUD_CARD_W + 16) {
+        const x1 = desktopHudPos.left + HUD_CARD_W;
+        const y1 = desktopHudPos.top + HUD_CARD_H * 0.5;
+        const elbowX = x1 + 22;
+        return {
+          points: `${x1.toFixed(1)},${y1.toFixed(1)} ${elbowX.toFixed(1)},${y1.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`,
+          tx: tx.toFixed(1),
+          ty: ty.toFixed(1),
+        };
+      }
+      const x1 = desktopHudPos.left + HUD_CARD_W * 0.5;
+      const y1 = desktopHudPos.top + HUD_CARD_H;
+      return {
+        points: `${x1.toFixed(1)},${y1.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`,
+        tx: tx.toFixed(1),
+        ty: ty.toFixed(1),
+      };
+    }
     const x1 = cardAnchor[0];
     const y1 = cardAnchor[1];
     const elbowX = x1 + 26;
-    const tx = activeAnchor.x;
-    const ty = activeAnchor.y;
     return {
       points: `${x1.toFixed(1)},${y1.toFixed(1)} ${elbowX.toFixed(1)},${y1.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`,
       tx: tx.toFixed(1),
@@ -421,11 +453,11 @@
       {/if}
     </svg>
 
-    <!-- SINGLE Upper-Left Floating Translucent Glass Diagnostic HUD Callout -->
+    <!-- SINGLE Floating Translucent Glass Diagnostic HUD Callout (positioned locally near active panel on desktop) -->
     <div
       class="hover-hud"
       class:is-visible={Boolean(activeSpec)}
-      style={`--zone-color: ${activeSpec?.colorHex ?? '#F59E0B'}`}
+      style={`--zone-color: ${activeSpec?.colorHex ?? '#F59E0B'};${desktopHudPos ? ` left:${desktopHudPos.left}px; top:${desktopHudPos.top}px;` : ''}`}
       bind:this={hoverCardEl}
     >
       {#if activeSpec}
@@ -588,25 +620,9 @@
       </div>
     </div>
 
-    <button type="button" class="draft-card__cta" onclick={() => onOpenTrial?.()}>
-      Launch 2-Hr Trial →
-    </button>
-
-    <div class="draft-card__sublinks">
-      <a
-        href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
-        target="_blank"
-        rel="noopener"
-        onclick={(e) => {
-          if (onJumpToProof) {
-            e.preventDefault();
-            onJumpToProof();
-          }
-        }}
-      >
-        ↓ Sample A4 PDF
-      </a>
-      <span>Capricorn &amp; Xero Ready</span>
+    <div class="draft-card__foot">
+      <span>✓ XERO &amp; MYOB CSV</span>
+      <span>✓ CAPRICORN VERIFIED</span>
     </div>
   </aside>
 </div>
@@ -767,15 +783,15 @@
     letter-spacing: 0.03em;
     opacity: 0;
     transform: translateY(4px);
-    transition: opacity 180ms ease, transform 180ms ease;
+    transition: opacity 180ms ease, left 90ms linear, top 90ms linear;
 
     @media (min-width: 960px) {
       top: 94px;
       left: clamp(28px, 6.2vw, 96px);
-      padding: 12px 16px;
-      font-size: 11px;
-      line-height: 1.58;
-      max-width: 330px;
+      width: 296px;
+      padding: 11px 14px;
+      font-size: 10.5px;
+      line-height: 1.54;
     }
 
     &.is-visible {
@@ -884,56 +900,16 @@
       }
     }
 
-    &__cta {
-      width: 100%;
-      min-height: 40px;
-      padding: 9px 14px;
-      border: none;
-      border-radius: 6px;
-      background: #f59e0b;
-      color: #06080c;
-      font-family: 'Inter', system-ui, sans-serif;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-      cursor: pointer;
-      transition: background 140ms ease, scale 140ms ease;
-
-      &:hover {
-        background: #fbbf24;
-      }
-
-      &:active {
-        scale: 0.98;
-      }
-
-      &:focus-visible {
-        outline: 2px solid #ffffff;
-        outline-offset: 2px;
-      }
-
-      @media (max-width: 959px) {
-        display: none;
-      }
-    }
-
-    &__sublinks {
-      margin-top: 9px;
+    &__foot {
+      padding-top: 9px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       font-size: 9.5px;
+      letter-spacing: 0.04em;
       color: #64748b;
-
-      a {
-        color: #94a3b8;
-        text-decoration: none;
-        transition: color 140ms ease;
-
-        &:hover {
-          color: #f8fafc;
-        }
-      }
     }
   }
 

@@ -435,7 +435,7 @@
         stopLicenseTimers();
         showToast('Your preview license expired. Select a monthly AUD plan in Billing to continue.');
       } else {
-        lockPlatform('Your preview license has expired. Contact DigitalWorld AU to activate your full license.');
+        lockPlatform('Your preview license has expired. Activate a 30-day plan or contact Auto Quote Service Melbourne Desk.');
       }
     }, 1000);
 
@@ -516,8 +516,10 @@
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       }
 
+      const DEMO_REF_CODES = new Set(['MELBOURNE', 'YOURCODE', 'EXAMPLE', 'DEMO', 'SAMPLE', 'PARTNER', 'DIRECT']);
       const params = new URLSearchParams(window.location.search);
-      const incomingRef = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const rawIncomingRef = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const incomingRef = DEMO_REF_CODES.has(rawIncomingRef) ? '' : rawIncomingRef;
       if (incomingRef) {
         try {
           window.localStorage.setItem('aq_partner_ref', incomingRef);
@@ -525,8 +527,10 @@
         landingRefCode = incomingRef;
       } else {
         try {
-          const savedRef = (window.localStorage.getItem('aq_partner_ref') || '').trim().toUpperCase();
+          const rawSavedRef = (window.localStorage.getItem('aq_partner_ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+          const savedRef = DEMO_REF_CODES.has(rawSavedRef) ? '' : rawSavedRef;
           if (savedRef) landingRefCode = savedRef;
+          else if (rawSavedRef) window.localStorage.removeItem('aq_partner_ref');
         } catch {}
       }
 
@@ -633,8 +637,9 @@
     if (typeof window !== 'undefined' && !licenseSession) {
       const params = new URLSearchParams(window.location.search);
       const pathname = window.location.pathname.toLowerCase();
-      const urlRef = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-      if (urlRef) landingRefCode = urlRef;
+      const DEMO_REF_CODES_2 = new Set(['MELBOURNE', 'YOURCODE', 'EXAMPLE', 'DEMO', 'SAMPLE', 'PARTNER', 'DIRECT']);
+      const rawUrlRef = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (rawUrlRef && !DEMO_REF_CODES_2.has(rawUrlRef)) landingRefCode = rawUrlRef;
       const isDesktopShell = Boolean(
         (window as unknown as Record<string, unknown>).__AUTOQUOTE_DESKTOP__
       );
