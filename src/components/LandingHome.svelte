@@ -824,7 +824,7 @@
     }
 
     &__wrap {
-      max-width: 1160px;
+      max-width: 1220px;
       margin: 0 auto;
       padding: 0 18px;
 

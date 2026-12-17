@@ -18,3 +18,4 @@ training_data/
 training_runs/
 runs/
 *.pt
+scripts/assets/

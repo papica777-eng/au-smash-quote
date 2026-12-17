@@ -391,6 +391,10 @@ const MIME_TYPES = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.ktx2': 'image/ktx2',
+  '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -467,7 +471,14 @@ function serveStaticDist(reqUrl, res) {
   }
   const ext = path.extname(fullPath).toLowerCase();
   const mime = MIME_TYPES[ext] || 'application/octet-stream';
-  const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
+  const isImmutableAsset =
+    pathname.startsWith('/_astro/') || ext === '.glb' || ext === '.wasm' || ext === '.woff2';
+  const cacheControl =
+    ext === '.html'
+      ? 'no-cache'
+      : isImmutableAsset
+        ? 'public, max-age=604800, immutable'
+        : 'public, max-age=3600';
   res.writeHead(200, {
     'Content-Type': mime,
     'Cache-Control': cacheControl,
