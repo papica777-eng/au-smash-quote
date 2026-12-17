@@ -396,6 +396,9 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
   '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.ico': 'image/x-icon',
   '.pdf': 'application/pdf',
   '.mp4': 'video/mp4',
@@ -446,6 +449,19 @@ function serveStaticDist(reqUrl, res) {
   }
   const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
   let fullPath = path.join(DIST_DIR, safePath);
+  if (
+    fullPath.startsWith(DIST_DIR) &&
+    fs.existsSync(fullPath) &&
+    fs.statSync(fullPath).isDirectory() &&
+    fs.existsSync(path.join(fullPath, 'index.html'))
+  ) {
+    res.writeHead(301, {
+      Location: `${reqUrl.pathname}/${reqUrl.search || ''}`,
+      'Cache-Control': 'public, max-age=3600',
+    });
+    res.end();
+    return;
+  }
   if (!fullPath.startsWith(DIST_DIR) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
     fullPath = path.join(DIST_DIR, 'index.html');
   }

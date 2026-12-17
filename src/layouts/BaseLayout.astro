@@ -4,25 +4,32 @@ import '../styles/main.scss';
 interface Props {
   title?: string;
   description?: string;
+  canonical?: string;
+  keywords?: string;
+  customJsonLd?: Record<string, unknown>;
 }
 
 const {
   title = 'AutoQuote AU (Auto Quote Service) — AI Smash Repair Quoting & Capricorn PDF Auditor Australia',
   description = '88-second first-draft smash repair quoting & 1-click Capricorn / Pentana PDF quote auditor for Australian independent motor assessors and panel shops. Splits List RRP vs Trade Net, flags EX CHINA NO ETA backorder hire-car risk, 6 AU insurers + WOVR, 50 NTAR/LTAR & AS 5732 EV ops, Xero AU, MYOB AU & DMS CSV.',
+  canonical = 'https://autoquoteservice.com.au/',
+  keywords = 'smash repair quoting software Australia, motor assessor software Melbourne, Capricorn PDF quote audit, Pentana DMS parts audit, iBodyshop companion Australia, EstImage alternative, panel beater estimating software VIC, Xero MYOB smash repair CSV, AS 5732 EV collision repair, Austroads WOVR write-off calculator, Auto Quote Service',
+  customJsonLd,
 } = Astro.props;
 
-const canonicalUrl = 'https://autoquoteservice.com.au/';
+const canonicalUrl = canonical;
+const siteOrigin = 'https://autoquoteservice.com.au/';
 
 const jsonLdGraph = {
   '@context': 'https://schema.org',
   '@graph': [
     {
       '@type': 'Organization',
-      '@id': `${canonicalUrl}#organization`,
+      '@id': `${siteOrigin}#organization`,
       name: 'Auto Quote Service (AutoQuote AU)',
       alternateName: 'AutoQuote AU',
-      url: canonicalUrl,
-      logo: `${canonicalUrl}og-autoquote-au.jpg`,
+      url: siteOrigin,
+      logo: `${siteOrigin}og-autoquote-au.jpg`,
       telephone: '+61-423-269-586',
       areaServed: { '@type': 'Country', name: 'Australia' },
       address: {
@@ -160,10 +167,7 @@ const jsonLdGraph = {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta
-      name="keywords"
-      content="smash repair quoting software Australia, motor assessor software Melbourne, Capricorn PDF quote audit, Pentana DMS parts audit, iBodyshop companion Australia, EstImage alternative, panel beater estimating software VIC, Xero MYOB smash repair CSV, AS 5732 EV collision repair, Austroads WOVR write-off calculator, Auto Quote Service"
-    />
+    <meta name="keywords" content={keywords} />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="geo.region" content="AU-VIC" />
     <meta name="geo.placename" content="Melbourne" />
@@ -192,7 +196,7 @@ const jsonLdGraph = {
     <meta name="apple-mobile-web-app-title" content="AutoQuote AU" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLdGraph)} />
+    <script type="application/ld+json" set:html={JSON.stringify(customJsonLd || jsonLdGraph)} />
     <!-- Digital World AU Unified GTM & Google Ads Tag (GTM-KHPCXK3R + AW-18599905732) -->
     <script is:inline>
       window.dataLayer = window.dataLayer || [];

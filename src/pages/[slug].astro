@@ -1,0 +1,675 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { AU_SEO_PAGES } from '../data/auSeoPages';
+import type { AuSeoPageSpec } from '../data/auSeoPages';
+
+export function getStaticPaths() {
+  return AU_SEO_PAGES.map((page) => ({
+    params: { slug: page.slug },
+    props: { page },
+  }));
+}
+
+interface Props {
+  page: AuSeoPageSpec;
+}
+
+const { page } = Astro.props;
+const siteOrigin = 'https://autoquoteservice.com.au/';
+const canonicalUrl = `${siteOrigin}${page.slug}/`;
+const otherPages = AU_SEO_PAGES.filter((p) => p.slug !== page.slug);
+
+const customJsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${siteOrigin}#organization`,
+      name: 'Auto Quote Service (AutoQuote AU)',
+      url: siteOrigin,
+      telephone: '+61-423-269-586',
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: 'Melbourne',
+        addressRegion: 'VIC',
+        addressCountry: 'AU',
+      },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': `${canonicalUrl}#software`,
+      name: 'AutoQuote AU',
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web, Windows 10, Windows 11',
+      url: canonicalUrl,
+      image: `${siteOrigin}og-autoquote-au.jpg`,
+      description: page.description,
+      inLanguage: 'en-AU',
+      areaServed: { '@type': 'Country', name: 'Australia' },
+      offers: [
+        { '@type': 'Offer', name: '2-Hour Preview Trial', price: '0', priceCurrency: 'AUD' },
+        { '@type': 'Offer', name: 'Solo Assessor (Starter)', price: '299', priceCurrency: 'AUD' },
+        { '@type': 'Offer', name: 'High-Volume Assessor (Pro)', price: '449', priceCurrency: 'AUD' },
+        { '@type': 'Offer', name: 'Workshop & Assessing Team', price: '799', priceCurrency: 'AUD' },
+      ],
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: page.faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'AutoQuote AU', item: siteOrigin },
+        { '@type': 'ListItem', position: 2, name: page.shortLabel, item: canonicalUrl },
+      ],
+    },
+  ],
+};
+---
+
+<BaseLayout
+  title={page.title}
+  description={page.description}
+  canonical={canonicalUrl}
+  keywords={page.keywords}
+  customJsonLd={customJsonLd}
+>
+  <div class="seo-shell">
+    <header class="seo-nav">
+      <div class="seo-wrap seo-nav__inner">
+        <a href="/" class="seo-brand">
+          <span class="seo-brand__mark">AQ</span>
+          <div>
+            <strong>AutoQuote AU</strong>
+            <span>autoquoteservice.com.au</span>
+          </div>
+        </a>
+        <nav class="seo-nav__links" aria-label="Australian Solutions">
+          <a href="/smash-repair-quoting-software-australia/">Smash Repair AU</a>
+          <a href="/capricorn-pdf-quote-auditor/">Capricorn PDF Audit</a>
+          <a href="/motor-assessor-software-australia/">Motor Assessors</a>
+          <a href="/smash-repair-software-melbourne/">Melbourne VIC</a>
+        </nav>
+        <div class="seo-nav__cta">
+          <a href="/?mode=trial" class="seo-btn seo-btn--primary">Free 2-Hr Trial →</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="seo-hero">
+        <div class="seo-wrap">
+          <nav class="seo-crumb" aria-label="Breadcrumb">
+            <a href="/">Home</a>
+            <span>/</span>
+            <span>{page.shortLabel}</span>
+          </nav>
+
+          <span class="seo-pill">{page.eyebrow}</span>
+          <h1>{page.h1}</h1>
+          <p class="seo-lead">{page.lead}</p>
+
+          <div class="seo-cta-row">
+            <a href="/?mode=trial" class="seo-btn seo-btn--primary">
+              Start Free 2-Hour Trial (No Card) →
+            </a>
+            <a href="/?mode=buy&plan=PRO" class="seo-btn seo-btn--teal">
+              Activate PRO Plan (A$449/30d)
+            </a>
+            <a
+              href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27d%20like%20to%20test%20AutoQuote%20AU."
+              target="_blank"
+              rel="noopener"
+              class="seo-btn seo-btn--ghost"
+            >
+              WhatsApp Melbourne Desk (+61 423 269 586)
+            </a>
+          </div>
+
+          <div class="seo-stats">
+            {page.stats.map((st) => (
+              <div class="seo-stat">
+                <strong>{st.value}</strong>
+                <span>{st.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section class="seo-section">
+        <div class="seo-wrap">
+          <h2>Key Australian Capabilities Built In</h2>
+          <div class="seo-cards">
+            {page.highlights.map((h) => (
+              <article class="seo-card">
+                <span class="seo-kicker">{h.kicker}</span>
+                <h3>{h.title}</h3>
+                <p>{h.body}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section class="seo-section seo-section--alt">
+        <div class="seo-wrap">
+          <h2>{page.comparisonHeading}</h2>
+          <div class="seo-table-wrap">
+            <table class="seo-table">
+              <thead>
+                <tr>
+                  <th>Workflow Capability</th>
+                  <th>Legacy / Manual Way</th>
+                  <th>AutoQuote AU (autoquoteservice.com.au)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.comparisonRows.map((row) => (
+                  <tr>
+                    <td><strong>{row.feature}</strong></td>
+                    <td>{row.legacy}</td>
+                    <td class="seo-win">{row.autoquote}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="seo-section">
+        <div class="seo-wrap">
+          <h2>{page.suburbsOrCoverageHeading}</h2>
+          <p class="seo-body">{page.suburbsOrCoverageBody}</p>
+          <div class="seo-tags">
+            {page.tags.map((t) => (
+              <span class="seo-tag">{t}</span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section class="seo-section seo-section--alt">
+        <div class="seo-wrap seo-narrow">
+          <h2>Frequently Asked Questions</h2>
+          <div class="seo-faq-list">
+            {page.faqs.map((f) => (
+              <details class="seo-faq" open>
+                <summary>{f.q}</summary>
+                <p>{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section class="seo-cta-band">
+        <div class="seo-wrap seo-cta-band__inner">
+          <div>
+            <h2>Test AutoQuote AU on Your Next Real Quote — Free for 2 Active Hours</h2>
+            <p>
+              No credit card required · Timer starts on first sign-in · Works on Web + 1-Click Windows Desktop App · Melbourne Desk: <a href="tel:+61423269586">+61 423 269 586</a>
+            </p>
+          </div>
+          <a href="/?mode=trial" class="seo-btn seo-btn--amber">
+            Launch Free 2-Hour Trial →
+          </a>
+        </div>
+      </section>
+
+      <section class="seo-section">
+        <div class="seo-wrap">
+          <h2>Explore More Australian AutoQuote AU Guides</h2>
+          <div class="seo-cluster">
+            <a href="/" class="seo-cluster__link">AutoQuote AU Main Workbench &amp; Pricing →</a>
+            {otherPages.map((op) => (
+              <a href={`/${op.slug}/`} class="seo-cluster__link">
+                {op.shortLabel} →
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="seo-footer">
+      <div class="seo-wrap seo-footer__inner">
+        <span>© 2026 Auto Quote Service (AutoQuote AU) · Melbourne, Victoria, Australia · +61 423 269 586</span>
+        <a href="https://digitalworldau.com/autoquote-au/" target="_blank" rel="noopener">
+          Full ROI Calculator &amp; Partner Program ↗
+        </a>
+      </div>
+    </footer>
+  </div>
+</BaseLayout>
+
+<style lang="scss">
+  .seo-shell {
+    min-height: 100vh;
+    background: #0b111c;
+    color: #f8fafc;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  .seo-wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 1.25rem;
+  }
+
+  .seo-narrow {
+    max-width: 820px;
+  }
+
+  .seo-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(11, 21, 40, 0.94);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    backdrop-filter: blur(10px);
+
+    &__inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 64px;
+    }
+
+    &__links {
+      display: none;
+      gap: 1.25rem;
+
+      @media (min-width: 860px) {
+        display: flex;
+      }
+
+      a {
+        color: #cbd5e1;
+        text-decoration: none;
+        font-size: 0.86rem;
+        font-weight: 600;
+
+        &:hover {
+          color: #f59e0b;
+        }
+      }
+    }
+  }
+
+  .seo-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    text-decoration: none;
+    color: #fff;
+
+    &__mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #dc2626, #f59e0b);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 0.85rem;
+      color: #fff;
+    }
+
+    strong {
+      display: block;
+      font-size: 0.96rem;
+    }
+
+    span {
+      display: block;
+      font-size: 0.72rem;
+      color: #94a3b8;
+    }
+  }
+
+  .seo-hero {
+    padding: 3.4rem 0 3rem;
+    background: radial-gradient(circle at 20% 0%, rgba(245, 158, 11, 0.14), transparent 55%), #0b111c;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+
+    h1 {
+      font-family: 'Space Grotesk', 'Inter', sans-serif;
+      font-size: clamp(1.9rem, 4vw, 3rem);
+      line-height: 1.12;
+      margin: 0.9rem 0 1rem;
+      max-width: 900px;
+      color: #fff;
+    }
+  }
+
+  .seo-crumb {
+    display: flex;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+    color: #94a3b8;
+    margin-bottom: 1.1rem;
+
+    a {
+      color: #cbd5e1;
+      text-decoration: none;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+  }
+
+  .seo-pill {
+    display: inline-block;
+    padding: 0.35rem 0.8rem;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .seo-lead {
+    font-size: 1.05rem;
+    line-height: 1.65;
+    color: #cbd5e1;
+    max-width: 820px;
+    margin: 0 0 1.6rem;
+  }
+
+  .seo-cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 2.2rem;
+  }
+
+  .seo-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.78rem 1.25rem;
+    border-radius: 9px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    text-decoration: none;
+    transition: transform 0.14s ease, opacity 0.14s ease;
+
+    &:hover {
+      transform: translateY(-1px);
+    }
+
+    &--primary {
+      background: #dc2626;
+      color: #fff;
+    }
+
+    &--amber {
+      background: #f59e0b;
+      color: #0b1528;
+      font-weight: 800;
+    }
+
+    &--teal {
+      background: #0d9488;
+      color: #fff;
+    }
+
+    &--ghost {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #f8fafc;
+    }
+  }
+
+  .seo-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 0.85rem;
+  }
+
+  .seo-stat {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 10px;
+    padding: 1rem 1.1rem;
+
+    strong {
+      display: block;
+      font-size: 1.35rem;
+      color: #f59e0b;
+      font-family: 'Space Grotesk', sans-serif;
+    }
+
+    span {
+      display: block;
+      margin-top: 0.25rem;
+      font-size: 0.82rem;
+      color: #cbd5e1;
+    }
+  }
+
+  .seo-section {
+    padding: 3.1rem 0;
+
+    &--alt {
+      background: #0f172a;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    h2 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(1.35rem, 2.6vw, 2rem);
+      margin: 0 0 1.4rem;
+      color: #fff;
+    }
+  }
+
+  .seo-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1rem;
+  }
+
+  .seo-card {
+    background: #111c32;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-top: 3px solid #f59e0b;
+    border-radius: 12px;
+    padding: 1.25rem;
+
+    h3 {
+      margin: 0.45rem 0 0.6rem;
+      font-size: 1.05rem;
+      color: #fff;
+    }
+
+    p {
+      margin: 0;
+      font-size: 0.9rem;
+      line-height: 1.6;
+      color: #cbd5e1;
+    }
+  }
+
+  .seo-kicker {
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #f59e0b;
+  }
+
+  .seo-table-wrap {
+    overflow-x: auto;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+  }
+
+  .seo-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+
+    th {
+      background: #0b1528;
+      color: #f8fafc;
+      text-align: left;
+      padding: 0.85rem 1rem;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    td {
+      padding: 0.85rem 1rem;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      color: #cbd5e1;
+      vertical-align: top;
+    }
+
+    .seo-win {
+      color: #a7f3d0;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.08);
+    }
+  }
+
+  .seo-body {
+    font-size: 0.98rem;
+    line-height: 1.7;
+    color: #cbd5e1;
+    max-width: 850px;
+    margin: 0 0 1.25rem;
+  }
+
+  .seo-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .seo-tag {
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    background: #111c32;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #e2e8f0;
+  }
+
+  .seo-faq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .seo-faq {
+    background: #111c32;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+    padding: 1rem 1.15rem;
+
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #fff;
+      font-size: 0.96rem;
+    }
+
+    p {
+      margin: 0.65rem 0 0;
+      font-size: 0.9rem;
+      line-height: 1.65;
+      color: #cbd5e1;
+    }
+  }
+
+  .seo-cta-band {
+    background: linear-gradient(135deg, #0b1528, #1e293b);
+    border-top: 2px solid #f59e0b;
+    border-bottom: 2px solid #f59e0b;
+    padding: 2.2rem 0;
+
+    &__inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+
+    h2 {
+      margin: 0 0 0.4rem;
+      font-size: 1.4rem;
+      color: #fff;
+    }
+
+    p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+
+      a {
+        color: #fde68a;
+        font-weight: 700;
+        text-decoration: none;
+      }
+    }
+  }
+
+  .seo-cluster {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.75rem;
+
+    &__link {
+      display: block;
+      padding: 0.9rem 1rem;
+      border-radius: 10px;
+      background: #111c32;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      font-weight: 700;
+      font-size: 0.88rem;
+      text-decoration: none;
+
+      &:hover {
+        border-color: #f59e0b;
+        color: #fde68a;
+      }
+    }
+  }
+
+  .seo-footer {
+    border-top: 1px solid rgba(148, 163, 184, 0.15);
+    padding: 1.6rem 0;
+    font-size: 0.82rem;
+    color: #94a3b8;
+
+    &__inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.8rem;
+
+      a {
+        color: #fde68a;
+        text-decoration: none;
+        font-weight: 600;
+      }
+    }
+  }
+</style>

@@ -113,6 +113,21 @@ test('Astro production build outputs clean dist/ with instant SSR Landing SEO & 
   for (const rel of ['wasm/smash_quote_engine.wasm', 'wasm/aeterna_zig_damage_cv.wasm', 'favicon.svg']) {
     assert.ok(fs.existsSync(path.join(distDir, rel)), `Missing dist asset: ${rel}`);
   }
+
+  for (const slug of [
+    'smash-repair-quoting-software-australia',
+    'capricorn-pdf-quote-auditor',
+    'motor-assessor-software-australia',
+    'ibodyshop-estimage-companion',
+    'smash-repair-software-melbourne',
+  ]) {
+    const seoHtmlPath = path.join(distDir, slug, 'index.html');
+    assert.ok(fs.existsSync(seoHtmlPath), `Missing static SEO landing page: ${slug}/index.html`);
+    const seoHtml = fs.readFileSync(seoHtmlPath, 'utf8');
+    assert.match(seoHtml, new RegExp(`rel="canonical" href="https://autoquoteservice\\.com\\.au/${slug}/"`));
+    assert.match(seoHtml, /FAQPage/);
+    assert.match(seoHtml, /BreadcrumbList/);
+  }
 });
 
 test('HMAC-SHA256 license engine issues, verifies, rejects tampered, and revokes keys', async () => {

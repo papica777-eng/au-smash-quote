@@ -764,6 +764,13 @@
   </main>
 
   <footer class="lp-footer">
+    <div class="lp-container lp-footer__seo-cluster" aria-label="Australian SEO Solutions">
+      <a href="/smash-repair-quoting-software-australia/">Smash Repair Quoting Software AU</a>
+      <a href="/capricorn-pdf-quote-auditor/">Capricorn &amp; Pentana PDF Auditor</a>
+      <a href="/motor-assessor-software-australia/">Motor Assessor Software Australia</a>
+      <a href="/ibodyshop-estimage-companion/">iBodyshop &amp; EstImage Companion</a>
+      <a href="/smash-repair-software-melbourne/">Melbourne VIC Panel Shops</a>
+    </div>
     <div class="lp-container lp-footer__inner">
       <div class="lp-footer__brand">
         <strong>DigitalWorld AU · Melbourne VIC</strong>
@@ -2057,6 +2064,27 @@
     &:hover {
       color: #fff;
       text-decoration: underline;
+    }
+  }
+
+  .lp-footer__seo-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem 1.2rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+
+    a {
+      color: #94a3b8;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-decoration: none;
+
+      &:hover {
+        color: #fde68a;
+        text-decoration: underline;
+      }
     }
   }
 
