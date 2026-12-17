@@ -81,6 +81,7 @@
   let authChecking = $state(false);
   let showAuthGate = $state(false);
   let authGateTab = $state<'trial' | 'key' | 'buy' | 'login'>('trial');
+  let authPrefillValue = $state('');
   let landingRefCode = $state('');
   let licenseSession = $state<LicenseSession | null>(null);
   let currentUser = $state<UserAccount | null>(null);
@@ -375,8 +376,13 @@
     }
   }
 
-  function openAuthGate(tab: 'trial' | 'key' | 'buy' | 'login') {
+  function openAuthGate(
+    tab: 'trial' | 'key' | 'buy' | 'login',
+    _planTier?: string,
+    prefillValue?: string
+  ) {
     authGateTab = tab;
+    authPrefillValue = prefillValue || '';
     licenseError = '';
     showAuthGate = true;
   }
@@ -709,14 +715,20 @@
     </div>
   </div>
 {:else if !licenseSession}
-  <LandingHome resellerCode={landingRefCode} onOpenAuth={openAuthGate} />
+  <LandingHome
+    resellerCode={landingRefCode}
+    onOpenAuth={openAuthGate}
+    onInstallDesktopApp={handleInstallDesktopApp}
+  />
   <LicenseGate
     open={showAuthGate}
     initialError={licenseError}
     initialTab={authGateTab}
     initialRefCode={landingRefCode}
+    initialPrefill={authPrefillValue}
     onBackToHome={() => {
       showAuthGate = false;
+      authPrefillValue = '';
       licenseError = '';
     }}
     onAuthenticated={handleAuthenticated}

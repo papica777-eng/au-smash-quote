@@ -1,17 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <rect width="64" height="64" rx="14" fill="#07090E" />
-  <rect x="2.5" y="2.5" width="59" height="59" rx="11.5" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
-  <!-- Swiss Viewfinder Brackets -->
-  <path d="M11 19V13.5C11 12.1 12.1 11 13.5 11H19" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
-  <path d="M45 11H50.5C51.9 11 53 12.1 53 13.5V19" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
-  <path d="M11 45V50.5C11 51.9 12.1 53 13.5 53H19" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
-  <path d="M45 53H50.5C51.9 53 53 51.9 53 50.5V45" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
-  <!-- Top & bottom micro reticles -->
-  <path d="M32 7.5V11.5M32 52.5V56.5M7.5 32H11.5M52.5 32H56.5" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="square" />
-  <!-- Interlocking Swiss Geometric A + Q -->
-  <path d="M15.5 45L25.5 19H31.2L37.6 35.8C39.1 39.2 42 40.5 44.8 39.6C47.7 38.6 49.4 35.6 49.4 32C49.4 26.8 45.8 23.4 41.2 23.4C37.8 23.4 35.4 25.1 34 27.6L31.4 22.8C33.8 19.8 37.3 18.2 41.4 18.2C49.3 18.2 54.6 24.1 54.6 32C54.6 39.9 49.3 45.4 41.8 45.4C37.1 45.4 33.4 43.2 31.3 39L28.2 26.6L21.3 45H15.5Z" fill="#FFFFFF" />
-  <!-- Signal Amber A crossbar -->
-  <path d="M23.2 36.2H29.6L30.8 40.4H21.9L23.2 36.2Z" fill="#F59E0B" />
-  <!-- Signal Amber Q tail -->
-  <path d="M42.2 37.2H47.6L53.2 45.6H47.4L42.2 37.2Z" fill="#F59E0B" />
+  <rect x="2" y="2" width="60" height="60" rx="12" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+  <!-- Connected Swiss Geometric AQ Monogram -->
+  <g transform="translate(5 12) scale(0.75)">
+    <path d="M4 46L21.5 6H29.5L47 46H38.2L25.5 15.8L12.8 46H4Z" fill="#FFFFFF" />
+    <polygon points="18.5,36 32.5,36 29.3,28.5 21.7,28.5" fill="#F59E0B" />
+    <path d="M35.5 15.2C38.6 10.2 44.2 7 50.6 7C60.5 7 68 14.6 68 24.5C68 29.2 66.2 33.4 63.2 36.5L57.4 30.9C59.1 29.2 60.1 27 60.1 24.5C60.1 19.1 55.9 14.8 50.6 14.8C46.3 14.8 42.7 17.5 41.4 21.4L35.5 15.2Z" fill="#FFFFFF" />
+    <path d="M43.2 34.4C45.3 36.2 47.8 37.2 50.6 37.2C51.9 37.2 53.1 37 54.2 36.6L59.8 42.2C57.1 43.9 54 44.8 50.6 44.8C45.2 44.8 40.3 42.4 37.1 38.6L43.2 34.4Z" fill="#FFFFFF" />
+    <polygon points="48.5,28.5 56.8,28.5 69.5,46 61.2,46" fill="#F59E0B" />
+  </g>
 </svg>

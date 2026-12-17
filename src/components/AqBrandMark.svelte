@@ -1,58 +1,65 @@
 <script lang="ts">
   interface Props {
-    size?: number;
+    variant?: 'lockup' | 'badge';
+    compactMobile?: boolean;
     showWordmark?: boolean;
     subtitle?: string;
-    framed?: boolean;
+    size?: number;
+    statusDot?: boolean;
   }
 
   let {
-    size = 34,
+    variant = 'lockup',
+    compactMobile = false,
     showWordmark = true,
-    subtitle = 'AU-SYD EDGE · 163 MAKES LIVE',
-    framed = true,
+    subtitle = '',
+    size = 26,
+    statusDot = false,
   }: Props = $props();
 </script>
 
-<span class="aq-brand">
-  <svg
-    class="aq-brand__svg"
-    viewBox="0 0 64 48"
-    width={Math.round(size * 1.32)}
-    height={size}
-    fill="none"
-    aria-hidden="true"
-  >
-    {#if framed}
-      <!-- Swiss Viewfinder Frame -->
-      <path d="M5 13V6.5C5 5.4 5.9 4.5 7 4.5H13.5" stroke="#64748B" stroke-width="1.8" stroke-linecap="square" />
-      <path d="M50.5 4.5H57C58.1 4.5 59 5.4 59 6.5V13" stroke="#64748B" stroke-width="1.8" stroke-linecap="square" />
-      <path d="M5 35V41.5C5 42.6 5.9 43.5 7 43.5H13.5" stroke="#64748B" stroke-width="1.8" stroke-linecap="square" />
-      <path d="M50.5 43.5H57C58.1 43.5 59 42.6 59 41.5V35" stroke="#64748B" stroke-width="1.8" stroke-linecap="square" />
-      <!-- Signal Amber Micro Reticles -->
-      <path d="M32 1.5V5.5M32 42.5V46.5M1.5 24H5.5M58.5 24H62.5" stroke="#F59E0B" stroke-width="1.6" stroke-linecap="square" />
-    {/if}
-    <!-- Interlocking Geometric AQ Monogram -->
-    <path
-      d="M11.5 37L22.2 11H28L34.7 28.4C36.3 32 39.4 33.4 42.4 32.4C45.5 31.4 47.4 28.4 47.4 24.5C47.4 19.2 43.6 15.6 38.7 15.6C35.2 15.6 32.6 17.4 31.1 20L28.3 15C30.9 11.9 34.6 10.2 39 10.2C47.3 10.2 53 16.3 53 24.5C53 32.8 47.3 38.5 39.4 38.5C34.4 38.5 30.5 36.2 28.3 31.8L25 18.8L17.6 37H11.5Z"
-      fill="#FFFFFF"
-    />
-    <!-- Signal Amber A Crossbar -->
-    <path d="M19.8 28.5H26.4L27.7 32.8H18.4L19.8 28.5Z" fill="#F59E0B" />
-    <!-- Signal Amber Q Tail -->
-    <path d="M39.8 29.8H45.5L51.5 38.6H45.4L39.8 29.8Z" fill="#F59E0B" />
-  </svg>
-
-  {#if showWordmark}
-    <span class="aq-brand__copy">
-      <span class="aq-brand__title">
-        <strong>AutoQuote</strong>
-        <span class="aq-brand__au">AU</span>
+<span class="aq-brand" class:aq-brand--badge={variant === 'badge'} class:aq-brand--mobile-compact={compactMobile}>
+  {#if variant === 'badge'}
+    <span class="aq-compact-badge" aria-hidden="true">AQ</span>
+    {#if showWordmark}
+      <span class="aq-badge-wordmark">
+        AutoQuote AU{#if statusDot}<i class="aq-live-dot" aria-hidden="true"></i>{/if}
       </span>
-      {#if subtitle}
-        <span class="aq-brand__sub">{subtitle}</span>
-      {/if}
-    </span>
+    {/if}
+  {:else}
+    <svg
+      class="aq-lockup-svg"
+      width={Math.round(size * 1.38)}
+      height={size}
+      viewBox="0 0 72 52"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path d="M4 46L21.5 6H29.5L47 46H38.2L25.5 15.8L12.8 46H4Z" fill="#FFFFFF" />
+      <polygon points="18.5,36 32.5,36 29.3,28.5 21.7,28.5" fill="#F59E0B" />
+      <path d="M35.5 15.2C38.6 10.2 44.2 7 50.6 7C60.5 7 68 14.6 68 24.5C68 29.2 66.2 33.4 63.2 36.5L57.4 30.9C59.1 29.2 60.1 27 60.1 24.5C60.1 19.1 55.9 14.8 50.6 14.8C46.3 14.8 42.7 17.5 41.4 21.4L35.5 15.2Z" fill="#FFFFFF" />
+      <path d="M43.2 34.4C45.3 36.2 47.8 37.2 50.6 37.2C51.9 37.2 53.1 37 54.2 36.6L59.8 42.2C57.1 43.9 54 44.8 50.6 44.8C45.2 44.8 40.3 42.4 37.1 38.6L43.2 34.4Z" fill="#FFFFFF" />
+      <polygon points="48.5,28.5 56.8,28.5 69.5,46 61.2,46" fill="#F59E0B" />
+    </svg>
+
+    {#if compactMobile}
+      <span class="aq-compact-badge aq-mobile-only" aria-hidden="true">AQ</span>
+    {/if}
+
+    {#if showWordmark}
+      <span class="aq-brand__copy">
+        <span class="aq-brand-text">
+          <span class="aq-wordmark">AutoQuote</span>
+          <span class="aq-au-pill">AU</span>
+          {#if statusDot}
+            <i class="aq-live-dot" aria-hidden="true"></i>
+          {/if}
+        </span>
+        {#if subtitle}
+          <span class="aq-brand__sub">{subtitle}</span>
+        {/if}
+      </span>
+    {/if}
   {/if}
 </span>
 
@@ -63,60 +70,135 @@
     gap: 0.62rem;
     min-width: 0;
 
-    &__svg {
-      flex-shrink: 0;
-      display: block;
-    }
-
     &__copy {
       display: flex;
       flex-direction: column;
-      line-height: 1.12;
-      min-width: 0;
-    }
-
-    &__title {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.36rem;
-      white-space: nowrap;
-
-      strong {
-        font-family: 'Space Grotesk', 'Inter', sans-serif;
-        font-size: 1.02rem;
-        font-weight: 700;
-        letter-spacing: -0.025em;
-        color: #ffffff;
-      }
-    }
-
-    &__au {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0.12rem 0.36rem;
-      border-radius: 4px;
-      background: #f59e0b;
-      color: #07090e;
-      font-family: 'Space Grotesk', 'Inter', sans-serif;
-      font-size: 0.64rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
       line-height: 1.1;
+      min-width: 0;
     }
 
     &__sub {
       display: none;
-      margin-top: 0.14rem;
+      margin-top: 0.2rem;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.61rem;
+      font-size: 0.59rem;
+      font-weight: 500;
       color: #64748b;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
       white-space: nowrap;
 
-      @media (min-width: 520px) {
+      @media (min-width: 768px) {
         display: block;
       }
     }
+  }
+
+  .aq-lockup-svg {
+    flex-shrink: 0;
+    display: block;
+  }
+
+  .aq-mobile-only {
+    display: none;
+  }
+
+  .aq-brand--mobile-compact {
+    .aq-mobile-only {
+      display: none;
+    }
+
+    @media (max-width: 767px) {
+      gap: 0.5rem;
+
+      .aq-lockup-svg {
+        display: none;
+      }
+
+      .aq-mobile-only {
+        display: inline-grid;
+      }
+
+      .aq-au-pill {
+        background: transparent;
+        color: #f8fafc;
+        padding: 0;
+        font-size: 0.94rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        transform: none;
+      }
+
+      .aq-wordmark {
+        font-size: 0.94rem;
+      }
+    }
+  }
+
+  .aq-brand-text {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.28rem;
+    white-space: nowrap;
+  }
+
+  .aq-wordmark {
+    font-family: 'Inter', 'Space Grotesk', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 1.02rem;
+    letter-spacing: -0.025em;
+    color: #ffffff;
+    line-height: 1;
+  }
+
+  .aq-au-pill {
+    display: inline-block;
+    padding: 0.12rem 0.32rem;
+    border-radius: 4px;
+    background: #f59e0b;
+    color: #07090e;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    transform: translateY(-1px);
+  }
+
+  .aq-compact-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: #f59e0b;
+    color: #07090e;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 0.72rem;
+    letter-spacing: -0.03em;
+    flex-shrink: 0;
+  }
+
+  .aq-badge-wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 0.92rem;
+    letter-spacing: -0.02em;
+    color: #f8fafc;
+    white-space: nowrap;
+  }
+
+  .aq-live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+    display: inline-block;
+    align-self: center;
+    margin-left: 0.18rem;
   }
 </style>

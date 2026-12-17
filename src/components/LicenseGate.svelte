@@ -29,6 +29,7 @@
     initialError?: string;
     initialTab?: AuthTab;
     initialRefCode?: string;
+    initialPrefill?: string;
     onBackToHome?: () => void;
     onAuthenticated: (payload: AuthSuccessPayload) => void;
   }
@@ -38,6 +39,7 @@
     initialError = '',
     initialTab,
     initialRefCode = '',
+    initialPrefill = '',
     onBackToHome,
     onAuthenticated,
   }: Props = $props();
@@ -82,6 +84,16 @@
     if (open && initialTab) {
       activeTab = initialTab;
       errorMsg = initialError || '';
+      const pf = (initialPrefill || '').trim();
+      if (pf) {
+        if (initialTab === 'key' || pf.toUpperCase().startsWith('AQAU-')) {
+          licenseInput = pf;
+        } else if (pf.includes('@')) {
+          trialEmail = pf;
+          buyEmail = pf;
+          loginEmail = pf;
+        }
+      }
     }
   });
 

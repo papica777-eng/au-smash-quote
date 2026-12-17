@@ -1,1099 +1,636 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
+  import type { DamagedUte3DHandle, ZoneId } from '../lib/damagedUte3D';
 
-  type ZoneId = 'bumper' | 'guard' | 'adas' | 'rail';
-  type DocTabId = 'estimate' | 'capricorn' | 'invoice';
+  type DocTabId = 'audit' | 'estimate' | 'invoice';
 
   interface Props {
-    onOpenAuth: (tab: 'trial' | 'key' | 'buy' | 'login', planTier?: string) => void;
+    onOpenAuth: (tab: 'trial' | 'key' | 'buy' | 'login', planTier?: string, prefill?: string) => void;
+    onJumpToProof?: () => void;
   }
 
-  let { onOpenAuth }: Props = $props();
+  let { onOpenAuth, onJumpToProof }: Props = $props();
 
-  interface QuoteZoneLine {
+  interface DiagnosticRow {
     zone: ZoneId;
-    shortBtn: string;
-    dotColor: 'red' | 'amber' | 'green';
-    title: string;
-    estimateSub: string;
-    capricornSub: string;
-    invoiceSub: string;
+    part: string;
     oemList: string;
+    market: string;
+    auditStatus: string;
+    tone: 'emerald' | 'amber' | 'crimson';
+    ntarTitle: string;
+    ntarSub: string;
+    invoiceSub: string;
     price: string;
-    badge: string;
-    badgeTone: 'emerald' | 'amber' | 'crimson';
+    savedBadge: string;
     elapsed: string;
-    auditPrompt: string;
+    prompt: string;
   }
 
-  const QUOTE_LINES: QuoteZoneLine[] = [
+  const DIAG_ROWS: DiagnosticRow[] = [
     {
       zone: 'bumper',
-      shortBtn: '1. FR-Bumper (88% Replace)',
-      dotColor: 'red',
-      title: 'Front Bumper Bar Assy (Replace)',
-      estimateSub: 'NTAR R&R 2.4 hrs @ A$110/hr + Clips',
-      capricornSub: 'OEM List A$2,850 → NSW/VIC Wrecker A$1,420',
-      invoiceSub: 'MPN: EB3B-17757 · 10% GST Included',
+      part: 'Front Bumper Assy',
       oemList: 'A$2,850.00',
+      market: 'A$1,420.00 (NSW Wrecker)',
+      auditStatus: '[✓ MATCHED]',
+      tone: 'emerald',
+      ntarTitle: 'Front Bumper Bar Assy (Replace)',
+      ntarSub: 'NTAR R&R 2.4 hrs @ A$110/hr + Clips',
+      invoiceSub: 'MPN: EB3B-17757 · 10% GST Included',
       price: 'A$1,684.00',
-      badge: '[✓ SAVED A$1,430]',
-      badgeTone: 'emerald',
+      savedBadge: '-A$1,430',
       elapsed: '00:18 / 88s',
-      auditPrompt: 'Visible fracture confirmed — Replace recommended',
+      prompt: '86% REPLACE · DAMAGE CONFIRMED',
     },
     {
       zone: 'guard',
-      shortBtn: '2. R/H Guard (54% Repair)',
-      dotColor: 'amber',
-      title: 'R/H Front Guard Panel (Repair & Paint)',
-      estimateSub: 'NTAR Panel 2.2 hrs + Two-Pack Clearcoat 1.6 hrs',
-      capricornSub: 'OEM List A$1,240 → VIC Salvage A$680',
-      invoiceSub: 'Metallic Charcoal Blend · Booth Allowance',
+      part: 'R/H Front Guard',
       oemList: 'A$1,240.00',
+      market: 'A$680.00 (VIC Salvage)',
+      auditStatus: '[✓ APPROVED]',
+      tone: 'emerald',
+      ntarTitle: 'R/H Front Guard Panel (Repair & Paint)',
+      ntarSub: 'NTAR Panel 2.2 hrs + 2K Clearcoat 1.6 hrs',
+      invoiceSub: 'Metallic Charcoal Blend · Booth Allowance',
       price: 'A$1,098.00',
-      badge: '[✓ SAVED A$560]',
-      badgeTone: 'emerald',
+      savedBadge: '-A$560',
       elapsed: '00:42 / 88s',
-      auditPrompt: 'Crease & scuff localised — Repair vs VIC Salvage compared',
+      prompt: '54% REPAIR · ADAS CHECK',
     },
     {
       zone: 'adas',
-      shortBtn: '3. ADAS & Backorder Check',
-      dotColor: 'amber',
-      title: 'ADAS Radar Bracket & Calibration Prompt',
-      estimateSub: 'Behind-Bumper Strip-Down Check · Estimator Sign-Off',
-      capricornSub: 'Alert: EX CHINA NO ETA → Switched Local VIC Stock',
-      invoiceSub: 'Pre- & Post-Scan Certificate Attached',
+      part: 'ADAS Sensor Calib',
       oemList: 'A$580.00',
+      market: 'A$580.00 (Strip-Down Prompt)',
+      auditStatus: '[✓ COMPLIANT]',
+      tone: 'emerald',
+      ntarTitle: 'ADAS Radar Bracket & Calibration',
+      ntarSub: 'EX CHINA NO ETA → Switched VIC Stock',
+      invoiceSub: 'Pre- & Post-Scan · Estimator Sign-Off',
       price: 'A$580.00',
-      badge: '[✓ BACKORDER AVOIDED]',
-      badgeTone: 'amber',
+      savedBadge: 'NO ETA AVOIDED',
       elapsed: '01:04 / 88s',
-      auditPrompt: 'Hidden zone prompt — Estimator Final Sign-Off required',
+      prompt: 'STRIP-DOWN & ADAS PROMPT',
     },
     {
       zone: 'rail',
-      shortBtn: '4. 65% Write-Off Pass',
-      dotColor: 'green',
-      title: 'Structural Rail & 65% Write-Off Pre-Audit',
-      estimateSub: '0.0% Chassis Deviation · Balance Panels & Sundries',
-      capricornSub: 'IAG/NRMA 65% Threshold: PASS (31.4% PAV)',
-      invoiceSub: 'Tamper-Proof SHA-256 Audit Stamp · Xero Ready',
-      oemList: 'A$4,628.62',
+      part: 'Structural Rail Check',
+      oemList: 'A$0.00',
+      market: '0.0% Deviation (31.4% PAV)',
+      auditStatus: '[✓ PASS]',
+      tone: 'emerald',
+      ntarTitle: 'Structural Rail & 65% Write-Off Audit',
+      ntarSub: 'IAG/NRMA 65% Threshold: PASS (31.4%)',
+      invoiceSub: 'SHA-256 Audit Stamp · Xero/MYOB Ready',
       price: 'A$4,628.62',
-      badge: '[✓ INSURER COMPLIANT]',
-      badgeTone: 'emerald',
+      savedBadge: 'PASS',
       elapsed: '01:28 / 88s',
-      auditPrompt: '0.0% glare error · Under 65% IAG/NRMA write-off ceiling',
+      prompt: '0.0% DEVIATION · PASS',
     },
   ];
 
+  const OLD_TICKS = Array.from({ length: 48 }, (_, i) => i);
+  const NEW_TICKS = Array.from({ length: 4 }, (_, i) => i);
+
   let activeZone = $state<ZoneId>('bumper');
-  let activeDocTab = $state<DocTabId>('estimate');
-  let visibleCount = $state<number>(4);
-  let isScanning = $state<boolean>(false);
+  let activeTab = $state<DocTabId>('audit');
+  let isScanning = $state(false);
+  let scanSweepCss = $state(false);
+  let visibleCount = $state(4);
 
-  // Lazy-hydrated 3D WebGL state (0 KB Three.js on initial SSR/LCP paint)
-  let mode3d = $state<boolean>(false);
-  let loading3d = $state<boolean>(false);
-  let error3d = $state<string>('');
-  let canvasWrapEl = $state<HTMLDivElement | null>(null);
+  let mode3d = $state(false);
+  let loading3d = $state(false);
+  let modelSource = $state<'glb' | 'procedural-pbr' | ''>('');
+  let error3d = $state('');
+
+  let viewportEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let uteHandle: DamagedUte3DHandle | null = null;
+  let cssScanTimer: ReturnType<typeof setInterval> | null = null;
 
-  let scanTimer: ReturnType<typeof setInterval> | null = null;
-  let focusCameraFn: ((zoneId: ZoneId) => void) | null = null;
-  let triggerScanSweepFn: (() => void) | null = null;
-  let cleanupThreeFn: (() => void) | null = null;
+  const activeRow = $derived(DIAG_ROWS.find((r) => r.zone === activeZone) ?? DIAG_ROWS[0]);
 
-  const activeLine = $derived(
-    QUOTE_LINES.find((l) => l.zone === activeZone) ?? QUOTE_LINES[0]
-  );
-
-  function stopAutoScan() {
-    if (scanTimer) {
-      clearInterval(scanTimer);
-      scanTimer = null;
+  function stopCssScan() {
+    if (cssScanTimer) {
+      clearInterval(cssScanTimer);
+      cssScanTimer = null;
     }
-    isScanning = false;
+    scanSweepCss = false;
   }
 
   function selectZone(zoneId: ZoneId) {
-    stopAutoScan();
+    stopCssScan();
+    isScanning = false;
     activeZone = zoneId;
-    visibleCount = QUOTE_LINES.length;
-    focusCameraFn?.(zoneId);
+    visibleCount = DIAG_ROWS.length;
+    uteHandle?.setActiveZone(zoneId);
+    uteHandle?.focusZone(zoneId);
   }
 
-  function runAutoWriteSequence() {
-    stopAutoScan();
+  function replayDiagnosis() {
+    stopCssScan();
     isScanning = true;
     visibleCount = 1;
-    activeZone = QUOTE_LINES[0].zone;
-    focusCameraFn?.(QUOTE_LINES[0].zone);
-    triggerScanSweepFn?.();
+    activeZone = 'bumper';
 
+    if (mode3d && uteHandle) {
+      uteHandle.triggerScanSweep();
+      return;
+    }
+
+    scanSweepCss = true;
     let step = 2;
-    scanTimer = setInterval(() => {
-      if (step > QUOTE_LINES.length) {
-        stopAutoScan();
+    cssScanTimer = setInterval(() => {
+      if (step > DIAG_ROWS.length) {
+        stopCssScan();
+        isScanning = false;
         return;
       }
       visibleCount = step;
-      activeZone = QUOTE_LINES[step - 1].zone;
-      focusCameraFn?.(activeZone);
+      activeZone = DIAG_ROWS[step - 1].zone;
       step++;
-    }, 850);
+    }, 820);
   }
 
-  async function activate3DMode() {
+  async function launchInteractive3D() {
     if (mode3d || loading3d) return;
-    loading3d = true;
+    stopCssScan();
     error3d = '';
+    loading3d = true;
     mode3d = true;
 
-    // Wait a tick for <canvas> to mount
     await new Promise((r) => requestAnimationFrame(() => r(null)));
-
-    if (!canvasWrapEl || !canvasEl) {
+    if (!viewportEl || !canvasEl) {
       loading3d = false;
+      mode3d = false;
       return;
     }
 
     try {
-      const [THREE, orbitMod, gltfMod, dracoMod] = await Promise.all([
-        import('three'),
-        import('three/examples/jsm/controls/OrbitControls.js'),
-        import('three/examples/jsm/loaders/GLTFLoader.js'),
-        import('three/examples/jsm/loaders/DRACOLoader.js'),
-      ]);
+      const { mountDamagedUte3D } = await import('../lib/damagedUte3D');
+      isScanning = true;
+      visibleCount = 1;
 
-      const { OrbitControls } = orbitMod;
-      const { GLTFLoader } = gltfMod;
-      const { DRACOLoader } = dracoMod;
-
-      const wrap = canvasWrapEl;
-      const canvas = canvasEl;
-      const width = Math.max(280, wrap.clientWidth);
-      const height = Math.max(280, wrap.clientHeight);
-
-      const renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        alpha: true,
-        powerPreference: 'high-performance',
+      uteHandle = await mountDamagedUte3D({
+        container: viewportEl,
+        canvas: canvasEl,
+        initialZone: activeZone,
+        onZoneSelected: (z) => {
+          isScanning = false;
+          visibleCount = DIAG_ROWS.length;
+          activeZone = z;
+        },
+        onZoneScanned: (z) => {
+          activeZone = z;
+          const idx = DIAG_ROWS.findIndex((r) => r.zone === z);
+          if (idx >= 0) {
+            visibleCount = Math.max(visibleCount, idx + 1);
+          }
+        },
+        onScanComplete: () => {
+          isScanning = false;
+          visibleCount = DIAG_ROWS.length;
+        },
+        onModelSource: (src) => {
+          modelSource = src;
+        },
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(width, height, false);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.18;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 80);
-      camera.position.set(-3.8, 1.65, 4.35);
-
-      const controls = new OrbitControls(camera, canvas);
-      controls.enableDamping = true;
-      controls.dampingFactor = 0.065;
-      controls.enablePan = false;
-      controls.minDistance = 3.1;
-      controls.maxDistance = 7.4;
-      controls.maxPolarAngle = Math.PI * 0.485;
-      controls.target.set(0, 0.68, 0.15);
-
-      // Melbourne Spray-Booth Studio Lighting
-      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x07090e, 1.35));
-
-      const overheadStrip1 = new THREE.DirectionalLight(0xffffff, 2.35);
-      overheadStrip1.position.set(4.5, 8.5, 4.2);
-      scene.add(overheadStrip1);
-
-      const overheadStrip2 = new THREE.DirectionalLight(0x93c5fd, 1.15);
-      overheadStrip2.position.set(-5.0, 5.0, -3.5);
-      scene.add(overheadStrip2);
-
-      const amberRim = new THREE.DirectionalLight(0xf59e0b, 1.25);
-      amberRim.position.set(-3.6, 1.8, 3.8);
-      scene.add(amberRim);
-
-      // Workshop Precision Floor Grid + Subtle Shadow Plane
-      const grid = new THREE.GridHelper(13, 26, 0x1e293b, 0x101622);
-      grid.position.y = 0.002;
-      scene.add(grid);
-
-      const floorGlow = new THREE.Mesh(
-        new THREE.CircleGeometry(3.2, 48),
-        new THREE.MeshBasicMaterial({
-          color: 0x0f172a,
-          transparent: true,
-          opacity: 0.45,
-        })
-      );
-      floorGlow.rotation.x = -Math.PI / 2;
-      scene.add(floorGlow);
-
-      // Laser Auto-Scan Plane
-      const scanPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.6, 1.8),
-        new THREE.MeshBasicMaterial({
-          color: 0xf59e0b,
-          transparent: true,
-          opacity: 0.0,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        })
-      );
-      scanPlane.position.set(0, 0.9, 2.5);
-      scene.add(scanPlane);
-
-      const uteGroup = new THREE.Group();
-      scene.add(uteGroup);
-
-      // Sculpted High-Detail Procedural Australian RHD 4x4 Dual-Cab Ute (Ford Ranger proportions)
-      const buildSculptedRhdUte = () => {
-        const paintMat = new THREE.MeshStandardMaterial({
-          color: 0x3b4452,
-          metalness: 0.82,
-          roughness: 0.24,
-        });
-        const scuffedPaintMat = new THREE.MeshStandardMaterial({
-          color: 0x4b5563,
-          metalness: 0.35,
-          roughness: 0.68,
-        });
-        const darkTrimMat = new THREE.MeshStandardMaterial({
-          color: 0x11151d,
-          metalness: 0.35,
-          roughness: 0.72,
-        });
-        const chromeMat = new THREE.MeshStandardMaterial({
-          color: 0x94a3b8,
-          metalness: 0.92,
-          roughness: 0.16,
-        });
-        const glassMat = new THREE.MeshStandardMaterial({
-          color: 0x0b1220,
-          metalness: 0.95,
-          roughness: 0.08,
-        });
-        const ledWhiteMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-        const drlAmberMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-        const tailRedMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
-
-        // 1. Ladder Chassis Underbody
-        const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.2, 4.42), darkTrimMat);
-        chassis.position.set(0, 0.38, 0);
-        uteGroup.add(chassis);
-
-        // 2. Main Lower Body Sill & Side Panels
-        const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.46, 4.46), paintMat);
-        lowerBody.position.set(0, 0.72, -0.04);
-        uteGroup.add(lowerBody);
-
-        // 3. Sculpted Bonnet (sloped nose)
-        const bonnetGeo = new THREE.BoxGeometry(1.76, 0.16, 1.38, 8, 2, 8);
-        const bPos = bonnetGeo.attributes.position;
-        for (let i = 0; i < bPos.count; i++) {
-          const vx = bPos.getX(i);
-          const vy = bPos.getY(i);
-          const vz = bPos.getZ(i);
-          // Slight forward downward rake + power dome ridge
-          if (vy > 0) {
-            const slope = Math.max(0, vz + 0.69) * -0.065;
-            const dome = Math.abs(vx) < 0.48 ? 0.032 : 0;
-            bPos.setY(i, vy + slope + dome);
-          }
-        }
-        bonnetGeo.computeVertexNormals();
-        const bonnet = new THREE.Mesh(bonnetGeo, paintMat);
-        bonnet.position.set(0, 1.0, 1.48);
-        uteGroup.add(bonnet);
-
-        // 4. Dual-Cab Cabin (extruded trapezoid side silhouette)
-        const cabShape = new THREE.Shape();
-        cabShape.moveTo(-0.85, 0);
-        cabShape.lineTo(1.05, 0);
-        cabShape.lineTo(0.62, 0.66);
-        cabShape.lineTo(-0.78, 0.66);
-        cabShape.closePath();
-
-        const cabGeo = new THREE.ExtrudeGeometry(cabShape, {
-          depth: 1.66,
-          bevelEnabled: true,
-          bevelThickness: 0.05,
-          bevelSize: 0.04,
-          bevelSegments: 2,
-        });
-        cabGeo.center();
-        const cabin = new THREE.Mesh(cabGeo, paintMat);
-        cabin.rotation.y = Math.PI / 2;
-        cabin.position.set(0, 1.29, 0.16);
-        uteGroup.add(cabin);
-
-        // 5. Windscreen & Side Windows
-        const windscreen = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.56, 0.05), glassMat);
-        windscreen.position.set(0, 1.28, 0.94);
-        windscreen.rotation.x = -0.56;
-        uteGroup.add(windscreen);
-
-        const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.42, 1.44), glassMat);
-        sideGlass.position.set(0, 1.31, 0.08);
-        uteGroup.add(sideGlass);
-
-        // 6. RHD Steering Wheel & Dash (visible inside cabin on Australia Right-Hand Side X < 0)
-        const steeringWheel = new THREE.Mesh(
-          new THREE.TorusGeometry(0.14, 0.022, 8, 18),
-          darkTrimMat
-        );
-        steeringWheel.position.set(-0.42, 1.15, 0.58);
-        steeringWheel.rotation.x = 0.35;
-        uteGroup.add(steeringWheel);
-
-        // 7. Rear Tub & Sports Rollbar
-        const tubLeft = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.44, 1.48), paintMat);
-        tubLeft.position.set(0.86, 1.0, -1.52);
-        uteGroup.add(tubLeft);
-        const tubRight = tubLeft.clone();
-        tubRight.position.x = -0.86;
-        uteGroup.add(tubRight);
-        const tailgate = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.46, 0.12), paintMat);
-        tailgate.position.set(0, 0.98, -2.22);
-        uteGroup.add(tailgate);
-        const tubFloor = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.12, 1.42), darkTrimMat);
-        tubFloor.position.set(0, 0.84, -1.52);
-        uteGroup.add(tubFloor);
-
-        const rollBar = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.036, 10, 24, Math.PI), darkTrimMat);
-        rollBar.position.set(0, 1.12, -0.88);
-        uteGroup.add(rollBar);
-
-        // 8. Front Grille + Twin Horizontal Bars + C-Clamp LED Headlights
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.36, 0.1), darkTrimMat);
-        grille.position.set(0, 0.78, 2.21);
-        uteGroup.add(grille);
-
-        const grilleBar = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.055, 0.12), chromeMat);
-        grilleBar.position.set(0, 0.78, 2.22);
-        uteGroup.add(grilleBar);
-
-        [-0.72, 0.72].forEach((hx) => {
-          const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.1), ledWhiteMat);
-          headlight.position.set(hx, 0.82, 2.2);
-          uteGroup.add(headlight);
-          const drl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.11), drlAmberMat);
-          drl.position.set(hx, 0.73, 2.21);
-          uteGroup.add(drl);
-          const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.08), tailRedMat);
-          tail.position.set(hx * 1.15, 0.88, -2.26);
-          uteGroup.add(tail);
-        });
-
-        // 9. Side Mirrors & Side Steps
-        [-0.98, 0.98].forEach((mx) => {
-          const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.1), darkTrimMat);
-          mirror.position.set(mx, 1.18, 0.72);
-          uteGroup.add(mirror);
-          const step = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 1.85), darkTrimMat);
-          step.position.set(mx * 0.94, 0.34, 0.02);
-          uteGroup.add(step);
-        });
-
-        // 10. Real Vertex-Deformed Damaged Front Bumper (R/H Corner Impact)
-        const bumperGeo = new THREE.BoxGeometry(1.9, 0.34, 0.34, 14, 4, 4);
-        const bmPos = bumperGeo.attributes.position;
-        for (let i = 0; i < bmPos.count; i++) {
-          const vx = bmPos.getX(i);
-          const vy = bmPos.getY(i);
-          const vz = bmPos.getZ(i);
-          if (vx < -0.25 && vz > 0) {
-            const impact = Math.exp(-Math.pow((vx + 0.72) * 2.2, 2));
-            bmPos.setZ(i, vz - 0.13 * impact);
-            bmPos.setY(i, vy - 0.045 * impact);
-          }
-        }
-        bumperGeo.computeVertexNormals();
-        const bumperMesh = new THREE.Mesh(bumperGeo, darkTrimMat);
-        bumperMesh.name = 'Panel_FrontBumper';
-        bumperMesh.position.set(0, 0.5, 2.24);
-        uteGroup.add(bumperMesh);
-
-        // 11. Real Vertex-Deformed R/H Front Guard (Scuffed Clearcoat & Crease)
-        const guardGeo = new THREE.BoxGeometry(0.18, 0.52, 1.14, 4, 8, 12);
-        const gPos = guardGeo.attributes.position;
-        for (let i = 0; i < gPos.count; i++) {
-          const vx = gPos.getX(i);
-          const vy = gPos.getY(i);
-          const vz = gPos.getZ(i);
-          if (vx < 0 && vz > -0.18) {
-            const dent = 0.095 * Math.exp(-(vz * vz) * 4.5 - Math.pow((vy - 0.04) * 3.2, 2));
-            gPos.setX(i, vx + dent);
-          }
-        }
-        guardGeo.computeVertexNormals();
-        const dentedGuard = new THREE.Mesh(guardGeo, scuffedPaintMat);
-        dentedGuard.name = 'Panel_RH_Guard';
-        dentedGuard.position.set(-0.88, 0.78, 1.54);
-        uteGroup.add(dentedGuard);
-
-        // 12. Detailed 4x4 Wheels + Alloy Rims + Brake Discs
-        const tireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.28, 28);
-        const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.29, 12);
-        const hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.31, 12);
-        const tireMat = new THREE.MeshStandardMaterial({ color: 0x0d1016, roughness: 0.88 });
-
-        const wheelCoords: [number, number, number][] = [
-          [-0.9, 0.4, 1.48],
-          [0.9, 0.4, 1.48],
-          [-0.9, 0.4, -1.44],
-          [0.9, 0.4, -1.44],
-        ];
-        wheelCoords.forEach(([x, y, z]) => {
-          const wGroup = new THREE.Group();
-          wGroup.position.set(x, y, z);
-
-          const tire = new THREE.Mesh(tireGeo, tireMat);
-          tire.rotation.z = Math.PI / 2;
-          wGroup.add(tire);
-
-          const rim = new THREE.Mesh(rimGeo, chromeMat);
-          rim.rotation.z = Math.PI / 2;
-          wGroup.add(rim);
-
-          const hub = new THREE.Mesh(hubGeo, darkTrimMat);
-          hub.rotation.z = Math.PI / 2;
-          wGroup.add(hub);
-
-          // Wheel arch flare
-          const arch = new THREE.Mesh(
-            new THREE.TorusGeometry(0.45, 0.055, 8, 18, Math.PI),
-            darkTrimMat
-          );
-          arch.rotation.y = Math.PI / 2;
-          arch.position.set(x < 0 ? -0.02 : 0.02, 0.04, 0);
-          wGroup.add(arch);
-
-          uteGroup.add(wGroup);
-        });
-      };
-
-      // Try loading real compressed Blender .glb first (/models/ranger_damaged_rhd.opt.glb), fallback cleanly to sculpted procedural RHD Ute
-      const loader = new GLTFLoader();
-      const draco = new DRACOLoader();
-      draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
-      loader.setDRACOLoader(draco);
-
-      let loadedExternal = false;
-      try {
-        const headCheck = await fetch('/models/ranger_damaged_rhd.opt.glb', { method: 'HEAD' });
-        if (headCheck.ok && (headCheck.headers.get('content-type') || '').includes('model')) {
-          await new Promise<void>((resolve, reject) => {
-            loader.load(
-              '/models/ranger_damaged_rhd.opt.glb',
-              (gltf) => {
-                uteGroup.add(gltf.scene);
-                loadedExternal = true;
-                resolve();
-              },
-              undefined,
-              reject
-            );
-          });
-        }
-      } catch {
-        // Fallback below
-      }
-      if (!loadedExternal) {
-        buildSculptedRhdUte();
-      }
-
-      // 4 Clickable 3-Zone AI Wireframe Overlays (Honest Visible + Behind-Bumper Prompt)
-      const makeZoneOverlay = (
-        geo: InstanceType<typeof THREE.BufferGeometry>,
-        pos: [number, number, number],
-        hex: number
-      ) => {
-        const mat = new THREE.MeshBasicMaterial({
-          color: hex,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.45,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(pos[0], pos[1], pos[2]);
-        uteGroup.add(mesh);
-        return mesh;
-      };
-
-      const zoneMeshes: Record<ZoneId, InstanceType<typeof THREE.Mesh>> = {
-        bumper: makeZoneOverlay(
-          new THREE.BoxGeometry(1.98, 0.42, 0.42, 8, 3, 2),
-          [0, 0.52, 2.26],
-          0xef4444
-        ),
-        guard: makeZoneOverlay(
-          new THREE.BoxGeometry(0.26, 0.58, 1.18, 2, 4, 8),
-          [-0.91, 0.78, 1.54],
-          0xf59e0b
-        ),
-        adas: makeZoneOverlay(
-          new THREE.IcosahedronGeometry(0.22, 1),
-          [-0.46, 0.56, 2.32],
-          0xf59e0b
-        ),
-        rail: makeZoneOverlay(
-          new THREE.BoxGeometry(0.2, 0.16, 2.15, 2, 2, 10),
-          [-0.88, 0.36, 0.04],
-          0x10b981
-        ),
-      };
-
-      const camTargets: Record<
-        ZoneId,
-        { pos: InstanceType<typeof THREE.Vector3>; look: InstanceType<typeof THREE.Vector3> }
-      > = {
-        bumper: { pos: new THREE.Vector3(-2.35, 1.38, 4.35), look: new THREE.Vector3(0, 0.55, 1.85) },
-        guard: { pos: new THREE.Vector3(-3.85, 1.48, 3.05), look: new THREE.Vector3(-0.72, 0.75, 1.35) },
-        adas: { pos: new THREE.Vector3(-1.95, 1.18, 4.15), look: new THREE.Vector3(-0.42, 0.56, 2.15) },
-        rail: { pos: new THREE.Vector3(-4.35, 1.52, 0.65), look: new THREE.Vector3(-0.55, 0.45, 0.05) },
-      };
-
-      const desiredCamPos = camera.position.clone();
-      const desiredLook = controls.target.clone();
-      let isAutoMoving = false;
-      let scanSweepProgress = -1;
-
-      focusCameraFn = (zoneId: ZoneId) => {
-        const cfg = camTargets[zoneId];
-        if (!cfg) return;
-        desiredCamPos.copy(cfg.pos);
-        desiredLook.copy(cfg.look);
-        isAutoMoving = true;
-      };
-
-      triggerScanSweepFn = () => {
-        scanSweepProgress = 0;
-      };
-
-      controls.addEventListener('start', () => {
-        isAutoMoving = false;
-      });
-
-      // Bidirectional Raycaster: clicking a 3D damage mesh highlights the corresponding document line
-      const raycaster = new THREE.Raycaster();
-      const pointer = new THREE.Vector2();
-      let downX = 0;
-      let downY = 0;
-
-      const onPointerDown = (e: PointerEvent) => {
-        downX = e.clientX;
-        downY = e.clientY;
-      };
-
-      const onPointerUp = (e: PointerEvent) => {
-        // Ignore orbit drags
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
-        const rect = canvas.getBoundingClientRect();
-        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(pointer, camera);
-        const entries = Object.entries(zoneMeshes) as [ZoneId, InstanceType<typeof THREE.Mesh>][];
-        const hits = raycaster.intersectObjects(entries.map(([, m]) => m));
-        if (hits.length > 0) {
-          const hit = entries.find(([, m]) => m === hits[0].object);
-          if (hit) selectZone(hit[0]);
-        }
-      };
-
-      canvas.addEventListener('pointerdown', onPointerDown);
-      canvas.addEventListener('pointerup', onPointerUp);
-
-      const clock = new THREE.Clock();
-      let rafId = 0;
-      let disposed = false;
-
-      const animate = () => {
-        if (disposed) return;
-        rafId = requestAnimationFrame(animate);
-        const dt = Math.min(0.05, clock.getDelta());
-        const t = clock.getElapsedTime();
-
-        (Object.entries(zoneMeshes) as [ZoneId, InstanceType<typeof THREE.Mesh>][]).forEach(
-          ([id, mesh]) => {
-            const mat = mesh.material as InstanceType<typeof THREE.MeshBasicMaterial>;
-            const isSel = id === activeZone;
-            mat.opacity = isSel ? 0.62 + Math.sin(t * 5.2) * 0.22 : 0.16;
-            const s = isSel ? 1.03 : 1.0;
-            mesh.scale.set(s, s, s);
-            if (id === 'adas') {
-              mesh.rotation.y = t * 1.4;
-            }
-          }
-        );
-
-        // Laser sweep effect during Replay Auto-Scan
-        const scanMat = scanPlane.material as InstanceType<typeof THREE.MeshBasicMaterial>;
-        if (scanSweepProgress >= 0) {
-          scanSweepProgress += dt * 0.65;
-          scanPlane.position.z = 2.6 - scanSweepProgress * 5.2;
-          scanMat.opacity = Math.sin(Math.min(1, scanSweepProgress) * Math.PI) * 0.18;
-          if (scanSweepProgress >= 1) {
-            scanSweepProgress = -1;
-            scanMat.opacity = 0;
-          }
-        }
-
-        if (isAutoMoving) {
-          camera.position.lerp(desiredCamPos, 0.08);
-          controls.target.lerp(desiredLook, 0.09);
-          if (camera.position.distanceTo(desiredCamPos) < 0.04) {
-            isAutoMoving = false;
-          }
-        }
-
-        controls.update();
-        renderer.render(scene, camera);
-      };
-
-      animate();
-      focusCameraFn(activeZone);
-
-      const ro = new ResizeObserver(() => {
-        if (!canvasWrapEl) return;
-        const w = Math.max(280, canvasWrapEl.clientWidth);
-        const h = Math.max(280, canvasWrapEl.clientHeight);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h, false);
-      });
-      ro.observe(wrap);
-
-      cleanupThreeFn = () => {
-        disposed = true;
-        cancelAnimationFrame(rafId);
-        ro.disconnect();
-        canvas.removeEventListener('pointerdown', onPointerDown);
-        canvas.removeEventListener('pointerup', onPointerUp);
-        controls.dispose();
-        draco.dispose();
-        renderer.dispose();
-        focusCameraFn = null;
-        triggerScanSweepFn = null;
-      };
     } catch (err) {
       error3d = err instanceof Error ? err.message : 'WebGL unavailable on this device.';
       mode3d = false;
+      isScanning = false;
+      visibleCount = DIAG_ROWS.length;
     } finally {
       loading3d = false;
     }
   }
 
-  function exit3DMode() {
-    cleanupThreeFn?.();
-    cleanupThreeFn = null;
+  function exitInteractive3D() {
+    uteHandle?.dispose();
+    uteHandle = null;
     mode3d = false;
+    isScanning = false;
+    visibleCount = DIAG_ROWS.length;
+    modelSource = '';
   }
 
-  onMount(() => {
-    // Gentle progressive reveal on client hydration without hiding SSR lines
-    if (typeof window !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const t = setTimeout(() => {
-        // Keep all 4 lines rendered for SEO & immediate reading; highlight active zone cleanly
-        activeZone = 'bumper';
-      }, 250);
-      return () => clearTimeout(t);
-    }
-  });
-
   onDestroy(() => {
-    stopAutoScan();
-    cleanupThreeFn?.();
+    stopCssScan();
+    uteHandle?.dispose();
   });
 </script>
 
-<div class="cockpit-grid" id="aq-live-3d-demo">
-  <!-- LEFT COLUMN: 0ms Static WebP Studio Poster <-> Lazy-Hydrated 3D RHD Damaged Ute -->
-  <div class="cockpit-panel cockpit-stage">
-    <div class="cockpit-stage__top">
-      <div class="stage-tag">AI DAMAGE TRIAGE · FORD RANGER 3.2L 4X4 (RHD) · REG: VIC-AQ88</div>
-      <div class="stage-pills">
-        <span class="stage-pill stage-pill--green">
-          <i aria-hidden="true"></i> 91.7% Crash Recall · 0.0% Glare Error
+<div class="cmd-shell" id="aq-live-3d-demo">
+  <!-- BORDERLESS 2-COLUMN COMMAND STAGE -->
+  <div class="cmd-grid">
+    <!-- LEFT: BORDERLESS STUDIO / ORIGIGI-GRADE PBR 3D RHD FORD RANGER -->
+    <div class="cmd-stage">
+      <div class="cmd-stage__meta">
+        <span class="cmd-chip">AI DAMAGE TRIAGE · FORD RANGER 3.2L 4X4 · REG: VIC-AQ88</span>
+        <span class="cmd-recall-pill">
+          <i aria-hidden="true"></i>91.7% RECALL · 0.0% GLARE
         </span>
       </div>
-    </div>
 
-    <!-- 4-Zone Interactive Selector Bar -->
-    <div class="zone-bar" role="tablist" aria-label="Detected 3-Zone Damage Regions">
-      {#each QUOTE_LINES as z (z.zone)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeZone === z.zone}
-          class="zone-btn"
-          class:is-active={activeZone === z.zone}
-          onclick={() => selectZone(z.zone)}
-        >
-          <span class={`z-dot z-${z.dotColor}`} aria-hidden="true"></span>
-          <span>{z.shortBtn}</span>
-        </button>
-      {/each}
-    </div>
+      <div class="cmd-viewport" bind:this={viewportEl}>
+        {#if mode3d}
+          <canvas
+            bind:this={canvasEl}
+            class="cmd-canvas"
+            aria-label="Interactive 3D Right-Hand-Drive Damaged Ford Ranger with Studio PBR Reflections"
+          ></canvas>
 
-    <!-- Visual Viewport (0ms WebP Poster by default -> Interactive Three.js 360° on click) -->
-    <div class="stage-viewport" bind:this={canvasWrapEl}>
-      {#if mode3d}
-        <canvas bind:this={canvasEl} class="stage-canvas" aria-label="Interactive 3D Right-Hand-Drive Damaged Ford Ranger"></canvas>
-        {#if loading3d}
-          <div class="stage-loading">Loading 3D RHD Collision Mesh...</div>
+          {#if loading3d}
+            <div class="cmd-loading">Initializing Studio PBR 3D Scanner…</div>
+          {/if}
+
+          <div class="cmd-live-tag">
+            <i aria-hidden="true"></i>
+            <span>
+              {modelSource === 'glb' ? '3D GLB' : '3D STUDIO PBR'} · {activeRow.prompt}
+            </span>
+          </div>
+        {:else}
+          <img
+            src="/media/ford-ranger-telemetry-hero.webp"
+            alt="2020 Ford Ranger 3.2L 4x4 right-hand-drive ute seamlessly emerging from obsidian studio with 3-zone AI collision damage telemetry"
+            width="1024"
+            height="576"
+            fetchpriority="high"
+            decoding="async"
+            class="cmd-poster"
+          />
+
+          {#if scanSweepCss}
+            <div class="cmd-css-laser" aria-hidden="true"></div>
+          {/if}
+
+          <!-- Precision SVG Leader Lines linking Callouts to Physical Zones -->
+          <svg class="cmd-leaders" viewBox="0 0 640 360" preserveAspectRatio="none" aria-hidden="true">
+            <polyline points="150,158 188,158 206,225" stroke="#EF4444" stroke-width="1.2" fill="none" opacity="0.85" />
+            <circle cx="206" cy="225" r="3.5" fill="#EF4444" />
+
+            <polyline points="482,88 430,88 398,176" stroke="#F59E0B" stroke-width="1.2" fill="none" opacity="0.85" />
+            <circle cx="398" cy="176" r="3.5" fill="#F59E0B" />
+
+            <polyline points="478,274 446,274 428,236" stroke="#10B981" stroke-width="1.2" fill="none" opacity="0.85" />
+            <circle cx="428" cy="236" r="3.5" fill="#10B981" />
+          </svg>
+
+          <!-- Floating Precision HUD Callouts (Desktop / Tablet) -->
+          <button
+            type="button"
+            class="hud-tag hud-tag--red"
+            class:is-focused={activeZone === 'bumper'}
+            onclick={() => selectZone('bumper')}
+          >
+            <strong>FR-BUMPER / BRACKET</strong>
+            <span>• 86% REPLACE</span>
+            <span>• DAMAGE CONFIRMED</span>
+          </button>
+
+          <button
+            type="button"
+            class="hud-tag hud-tag--amber"
+            class:is-focused={activeZone === 'guard' || activeZone === 'adas'}
+            onclick={() => selectZone(activeZone === 'guard' ? 'adas' : 'guard')}
+          >
+            <strong>{activeZone === 'adas' ? 'ADAS RADAR · CHECK' : 'R/H GUARD PANEL'}</strong>
+            <span>{activeZone === 'adas' ? '• STRIP-DOWN PROMPT' : '• 54% REPAIR'}</span>
+            <span>{activeZone === 'adas' ? '• ESTIMATOR SIGN-OFF' : '• ADAS CHECK'}</span>
+          </button>
+
+          <button
+            type="button"
+            class="hud-tag hud-tag--emerald"
+            class:is-focused={activeZone === 'rail'}
+            onclick={() => selectZone('rail')}
+          >
+            <strong>STRUCTURAL RAIL</strong>
+            <span>• 0.0% DEVIATION</span>
+            <span>• PASS</span>
+          </button>
         {/if}
-        <div class="stage-3d-badge">
-          <span class="dot-live"></span>
-          <span>3D WEBGL · {activeLine.auditPrompt}</span>
+      </div>
+
+      <!-- Minimal Action Bar directly underneath Vehicle -->
+      <div class="cmd-stage__bar">
+        <div class="cmd-zone-dots" role="tablist" aria-label="Detected collision zones">
+          {#each DIAG_ROWS as row (row.zone)}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeZone === row.zone}
+              class="zdot-btn"
+              class:is-on={activeZone === row.zone}
+              onclick={() => selectZone(row.zone)}
+            >
+              <i
+                class:is-red={row.zone === 'bumper'}
+                class:is-amber={row.zone === 'guard' || row.zone === 'adas'}
+                class:is-green={row.zone === 'rail'}
+                aria-hidden="true"
+              ></i>
+              <span>{row.zone === 'bumper' ? 'Bumper' : row.zone === 'guard' ? 'Guard' : row.zone === 'adas' ? 'ADAS' : 'Rail'}</span>
+            </button>
+          {/each}
         </div>
-      {:else}
-        <img
-          src="/media/ford-ranger-telemetry-hero.webp"
-          alt="2020 Ford Ranger 3.2L 4x4 right-hand-drive Australian ute showing 3-zone collision damage telemetry overlay"
-          width="1024"
-          height="576"
-          fetchpriority="high"
-          decoding="async"
-          class="stage-poster"
-        />
 
-        <!-- Interactive Vector Callouts synchronized with Document Rows -->
-        <button
-          type="button"
-          class="callout callout--red"
-          class:is-selected={activeZone === 'bumper'}
-          onclick={() => selectZone('bumper')}
-        >
-          <strong>FR-BUMPER / BRACKET</strong>
-          <span>• 88% REPLACE</span>
-          <span>• DAMAGE CONFIRMED</span>
-        </button>
+        <div class="cmd-stage__btns">
+          {#if mode3d}
+            <button type="button" class="cmd-action" onclick={exitInteractive3D}>
+              Studio Photo
+            </button>
+          {:else}
+            <button type="button" class="cmd-action cmd-action--amber" onclick={launchInteractive3D}>
+              <span class="lbl-desk">↻ Interactive 3D PBR Scan (360°)</span>
+              <span class="lbl-mob">↻ Tap to Rotate 3D Ute</span>
+            </button>
+          {/if}
+          <button type="button" class="cmd-action" onclick={replayDiagnosis}>
+            {isScanning ? '● Scanning…' : '↻ Replay Live Diagnosis'}
+          </button>
+        </div>
+      </div>
 
-        <button
-          type="button"
-          class="callout callout--amber"
-          class:is-selected={activeZone === 'guard' || activeZone === 'adas'}
-          onclick={() => selectZone(activeZone === 'guard' ? 'adas' : 'guard')}
-        >
-          <strong>{activeZone === 'adas' ? 'ADAS RADAR · STRIP-DOWN' : 'R/H GUARD PANEL'}</strong>
-          <span>{activeZone === 'adas' ? '• BEHIND-BUMPER PROMPT' : '• 54% REPAIR'}</span>
-          <span>{activeZone === 'adas' ? '• ESTIMATOR SIGN-OFF' : '• ADAS RADAR CHECK REQUIRED'}</span>
-        </button>
-
-        <button
-          type="button"
-          class="callout callout--green"
-          class:is-selected={activeZone === 'rail'}
-          onclick={() => selectZone('rail')}
-        >
-          <strong>STRUCTURAL RAIL</strong>
-          <span>• 0.0% DEVIATION</span>
-          <span>• 65% WRITE-OFF PASS</span>
-        </button>
+      {#if error3d}
+        <p class="cmd-err">{error3d}</p>
       {/if}
     </div>
 
-    <!-- Bottom Controls: 3D Launch Toggle (scroll-safe on mobile) + Replay Auto-Scan -->
-    <div class="stage-footer">
-      <div class="stage-hint">
-        {#if mode3d}
-          <span>Drag to rotate 360° · Click glowing panels to sync quote</span>
-        {:else}
-          <span>Click any damage zone or launch 360° interactive 3D RHD Ute</span>
-        {/if}
-        {#if error3d}
-          <span class="stage-err">{error3d}</span>
-        {/if}
+    <!-- RIGHT: BORDERLESS HAIRLINE CAPRICORN AUDIT & LIVE AU PARTS FEED -->
+    <div class="cmd-feed">
+      <div class="cmd-feed__head">
+        <h2 class="cmd-feed__title">CAPRICORN PDF AUDIT &amp; LIVE AU PARTS FEED</h2>
+        <div class="cmd-mode-switch" role="tablist" aria-label="Document view mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'audit'}
+            class:is-on={activeTab === 'audit'}
+            onclick={() => (activeTab = 'audit')}
+          >
+            Parts Audit
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'estimate'}
+            class:is-on={activeTab === 'estimate'}
+            onclick={() => (activeTab = 'estimate')}
+          >
+            Live NTAR
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'invoice'}
+            class:is-on={activeTab === 'invoice'}
+            onclick={() => (activeTab = 'invoice')}
+          >
+            ATO Invoice
+          </button>
+        </div>
       </div>
 
-      <div class="stage-actions">
-        {#if mode3d}
-          <button type="button" class="mini-btn" onclick={exit3DMode}>
-            Studio Photo View
-          </button>
-        {:else}
-          <button type="button" class="mini-btn mini-btn--amber" onclick={activate3DMode}>
-            <span class="desktop-lbl">↻ Interactive 3D 360° View</span>
-            <span class="mobile-lbl">↻ Tap to Rotate 3D Ute</span>
-          </button>
-        {/if}
-        <button type="button" class="mini-btn" onclick={runAutoWriteSequence}>
-          {isScanning ? '● Scanning...' : '↻ Replay Auto-Scan'}
-        </button>
+      {#if activeTab === 'audit'}
+        <div class="cmd-table-wrap">
+          <table class="cmd-table">
+            <thead>
+              <tr>
+                <th scope="col">Part Description</th>
+                <th scope="col">OEM List</th>
+                <th scope="col">Live Wrecker / eBay AU</th>
+                <th scope="col">Audit Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each DIAG_ROWS.slice(0, visibleCount) as row (row.zone)}
+                <tr
+                  class="cmd-row"
+                  class:is-focused={row.zone === activeZone}
+                  onclick={() => selectZone(row.zone)}
+                  onmouseenter={() => {
+                    if (!isScanning) {
+                      activeZone = row.zone;
+                      uteHandle?.setActiveZone(row.zone);
+                    }
+                  }}
+                >
+                  <td class="c-part">{row.part}</td>
+                  <td class="c-mono c-muted">{row.oemList}</td>
+                  <td class="c-mono">{row.market}</td>
+                  <td class="c-mono c-emerald">{row.auditStatus}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <div class="cmd-lines">
+          {#each DIAG_ROWS.slice(0, visibleCount) as row (row.zone)}
+            <button
+              type="button"
+              class="cmd-line"
+              class:is-focused={row.zone === activeZone}
+              onclick={() => selectZone(row.zone)}
+            >
+              <div>
+                <strong>{row.ntarTitle}</strong>
+                <span>{activeTab === 'invoice' ? row.invoiceSub : row.ntarSub}</span>
+              </div>
+              <div class="cmd-line__amt">
+                <strong>{row.price}</strong>
+                <span class:c-amber={row.zone === 'adas'}>{row.savedBadge}</span>
+              </div>
+            </button>
+          {/each}
+
+          <div class="cmd-totals">
+            <div><span>Capricorn / Wrecker Savings Caught</span><strong class="c-emerald">-A$1,990.00</strong></div>
+            <div><span>Australian GST (10% Integer-Cent)</span><strong>A$799.06</strong></div>
+            <div class="cmd-totals__grand"><span>ATO Tax Invoice Total (Inc-GST)</span><strong class="c-amber">A$8,789.68</strong></div>
+          </div>
+        </div>
+      {/if}
+
+      <div class="cmd-feed__foot">
+        <span class="cmd-api-chip">eBay AU + Wrecker API: 14 Live Matches • Verified</span>
+        <span class="cmd-timer">{activeRow.elapsed}</span>
       </div>
+
+      <button type="button" class="cmd-inline-cta" onclick={() => onOpenAuth('trial')}>
+        Run Your Own Capricorn PDF Free (2-Hr Trial) →
+      </button>
     </div>
   </div>
 
-  <!-- RIGHT COLUMN: Synchronized Auto-Writing Australian Quote, Capricorn Audit & ATO Invoice -->
-  <div class="cockpit-panel cockpit-doc">
-    <div class="doc-tabs" role="tablist" aria-label="Live Australian Document Views">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeDocTab === 'estimate'}
-        class="doc-tab"
-        class:is-active={activeDocTab === 'estimate'}
-        onclick={() => (activeDocTab = 'estimate')}
-      >
-        Live NTAR Quote
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeDocTab === 'capricorn'}
-        class="doc-tab"
-        class:is-active={activeDocTab === 'capricorn'}
-        onclick={() => (activeDocTab = 'capricorn')}
-      >
-        Capricorn PDF Audit
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeDocTab === 'invoice'}
-        class="doc-tab"
-        class:is-active={activeDocTab === 'invoice'}
-        onclick={() => (activeDocTab = 'invoice')}
-      >
-        A4 ATO Tax Invoice
-      </button>
-    </div>
-
-    <div class="doc-meta">
-      <span class="doc-status">
-        {#if isScanning}
-          ● Localising {activeLine.title}...
-        {:else}
-          ✓ 88s Draft Ready · Estimator Final Sign-Off
-        {/if}
-      </span>
-      <span class="doc-timer">{activeLine.elapsed}</span>
-    </div>
-
-    <div class="doc-lines" aria-live="polite">
-      {#each QUOTE_LINES.slice(0, visibleCount) as item (item.zone)}
-        <button
-          type="button"
-          class="doc-line"
-          class:is-focused={item.zone === activeZone}
-          onclick={() => selectZone(item.zone)}
-        >
-          <div class="doc-line__left">
-            <span class="doc-line__title">{item.title}</span>
-            <span class="doc-line__sub">
-              {#if activeDocTab === 'capricorn'}
-                {item.capricornSub}
-              {:else if activeDocTab === 'invoice'}
-                {item.invoiceSub}
-              {:else}
-                {item.estimateSub}
-              {/if}
-            </span>
-          </div>
-          <div class="doc-line__right">
-            <strong>{item.price}</strong>
-            <span class={`tone-${item.badgeTone}`}>{item.badge}</span>
-          </div>
-        </button>
-      {/each}
-    </div>
-
-    <div class="doc-totals">
-      <div class="tot-row">
-        <span>Parts (Live VIC/NSW Trade Net) + NTAR Labour</span>
-        <strong>A$7,990.62</strong>
+  <!-- BOTTOM TELEMETRY DOCK (1px top hairline, zero outer box) -->
+  <div class="cmd-dock">
+    <a
+      href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
+      target="_blank"
+      rel="noopener"
+      class="cmd-dock__doc"
+      onclick={(e) => {
+        if (onJumpToProof) {
+          e.preventDefault();
+          onJumpToProof();
+        }
+      }}
+    >
+      <img
+        src="/media/autoquote-a4-proof.webp"
+        alt="ATO Tax Invoice A4 sample thumbnail"
+        width="44"
+        height="56"
+        loading="lazy"
+        decoding="async"
+      />
+      <div>
+        <strong>ATO TAX INVOICE • A$8,789.68 INC-GST</strong>
+        <span class="dock-badge">XERO &amp; MYOB SYNCED • CAPRICORN APPROVED</span>
       </div>
-      <div class="tot-row tot-row--saved">
-        <span>Capricorn / Wrecker Audit Savings Caught</span>
-        <strong>-A$1,990.00 Saved</strong>
+    </a>
+
+    <div class="cmd-dock__wave" aria-label="90 minutes manual estimation versus 88 seconds AutoQuote AU">
+      <div class="wave-row">
+        <span class="wave-lbl"><strong>90m</strong> MANUAL ESTIMATION</span>
+        <span class="wave-ticks" aria-hidden="true">
+          {#each OLD_TICKS as t}
+            <i class="t-old" data-t={t}></i>
+          {/each}
+        </span>
+        <span class="wave-end">90m</span>
       </div>
-      <div class="tot-row">
-        <span>Australian GST (10% Integer-Cent)</span>
-        <strong>A$799.06</strong>
-      </div>
-      <div class="tot-row tot-row--final">
-        <span>ATO Tax Invoice Total (Inc-GST)</span>
-        <strong>A$8,789.68</strong>
+      <div class="wave-row">
+        <span class="wave-lbl wave-lbl--amber"><strong>88s</strong> AUTOQUOTE</span>
+        <span class="wave-ticks wave-ticks--short" aria-hidden="true">
+          {#each NEW_TICKS as t}
+            <i class="t-new" data-t={t}></i>
+          {/each}
+        </span>
+        <span class="wave-meta">Photo Triage (18s) · Live Parts (24s) · Capricorn Audit (14s) · Compliance (32s)</span>
       </div>
     </div>
 
-    <div class="doc-footer">
-      <div class="sync-tags">
-        <span>✓ XERO &amp; MYOB CSV</span>
-        <span>✓ iBODYSHOP / ESTIMAGE</span>
-        <span>✓ SHA-256 STAMPED</span>
-      </div>
-      <button
-        type="button"
-        class="doc-cta"
-        onclick={() => onOpenAuth('trial')}
-      >
-        Launch Free 2-Hr Trial (No Card) →
-      </button>
+    <div class="cmd-dock__edge">
+      <strong>0.4s Cloudflare Edge · Melbourne, VIC</strong>
+      <span>91.7% Recall · 0.0% Glare · 163 AU Makes</span>
     </div>
   </div>
 </div>
 
 <style lang="scss">
-  .cockpit-grid {
+  .cmd-shell {
+    width: 100%;
+    background: transparent;
+  }
+
+  .cmd-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.9rem;
+    gap: 1.5rem;
+    align-items: start;
 
-    @media (min-width: 980px) {
-      grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
-      align-items: stretch;
+    @media (min-width: 1020px) {
+      grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+      gap: 2.2rem;
     }
   }
 
-  .cockpit-panel {
-    background: #0c1017;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 14px;
-    overflow: hidden;
-    min-width: 0;
-  }
-
-  /* LEFT 3D / STUDIO VIEWPORT */
-  .cockpit-stage {
+  /* LEFT: BORDERLESS VEHICLE CANVAS */
+  .cmd-stage {
     display: flex;
     flex-direction: column;
-    padding: 0.95rem 1rem 0.85rem;
-    background: radial-gradient(circle at 46% 54%, rgba(30, 41, 59, 0.34), #07090e 74%);
+    min-width: 0;
 
-    &__top {
+    &__meta {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.45rem;
+    }
+
+    &__bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.55rem;
+      padding-top: 0.65rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    &__btns {
+      display: flex;
+      flex-wrap: wrap;
       gap: 0.45rem;
-      margin-bottom: 0.6rem;
-
-      @media (min-width: 1180px) {
-        flex-wrap: nowrap;
-      }
     }
   }
 
-  .stage-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.25rem 0.55rem;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.09);
+  .cmd-chip {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.62rem;
-    color: #cbd5e1;
-    letter-spacing: 0.02em;
-    max-width: 100%;
-  }
-
-  .stage-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-
-  .stage-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.25rem 0.55rem;
-    border-radius: 6px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.62rem;
-
-    &--green {
-      background: rgba(16, 185, 129, 0.08);
-      border: 1px solid rgba(16, 185, 129, 0.26);
-      color: #34d399;
-
-      i {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #10b981;
-        flex-shrink: 0;
-      }
-    }
-  }
-
-  .zone-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.38rem;
-    margin-bottom: 0.55rem;
-  }
-
-  .zone-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.34rem 0.58rem;
-    border-radius: 7px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    background: rgba(12, 16, 23, 0.85);
+    font-size: 0.64rem;
+    letter-spacing: 0.04em;
     color: #94a3b8;
-    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cmd-recall-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.22rem 0.56rem;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    color: #34d399;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.63rem;
     font-weight: 600;
-    cursor: pointer;
-    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    font-variant-numeric: tabular-nums;
 
-    &:hover {
-      color: #f8fafc;
-      border-color: rgba(255, 255, 255, 0.22);
-    }
-
-    &.is-active {
-      border-color: rgba(245, 158, 11, 0.68);
-      background: rgba(245, 158, 11, 0.14);
-      color: #ffffff;
+    i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
     }
   }
 
-  .z-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-
-  .z-red {
-    background: #ef4444;
-    box-shadow: 0 0 6px #ef4444;
-  }
-
-  .z-amber {
-    background: #f59e0b;
-    box-shadow: 0 0 6px #f59e0b;
-  }
-
-  .z-green {
-    background: #10b981;
-    box-shadow: 0 0 6px #10b981;
-  }
-
-  .stage-viewport {
+  .cmd-viewport {
     position: relative;
-    flex: 1;
-    min-height: 280px;
+    min-height: 250px;
     display: grid;
     place-items: center;
     overflow: hidden;
-    border-radius: 10px;
-    background: radial-gradient(circle at 50% 48%, rgba(22, 32, 51, 0.45), rgba(7, 9, 14, 0.92) 74%);
 
-    @media (min-width: 980px) {
-      min-height: 330px;
+    @media (min-width: 640px) {
+      min-height: 320px;
+    }
+
+    @media (min-width: 1020px) {
+      min-height: 356px;
     }
   }
 
-  .stage-canvas {
+  .cmd-poster {
+    width: 100%;
+    height: auto;
+    max-height: 365px;
+    object-fit: contain;
+    display: block;
+    /* Melts the Ford Ranger organically into #050608 obsidian with ZERO box edges */
+    -webkit-mask-image: radial-gradient(ellipse 84% 82% at 50% 52%, #000 56%, transparent 98%);
+    mask-image: radial-gradient(ellipse 84% 82% at 50% 52%, #000 56%, transparent 98%);
+  }
+
+  .cmd-canvas {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -1107,170 +644,195 @@
     }
   }
 
-  .stage-loading {
+  .cmd-loading {
     position: absolute;
     inset: 0;
     display: grid;
     place-items: center;
-    background: rgba(7, 9, 14, 0.72);
+    background: rgba(5, 6, 8, 0.65);
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.76rem;
     color: #f59e0b;
-    z-index: 4;
+    z-index: 5;
   }
 
-  .stage-3d-badge {
+  .cmd-live-tag {
     position: absolute;
-    left: 10px;
-    bottom: 10px;
-    z-index: 3;
+    left: 6px;
+    bottom: 8px;
+    z-index: 4;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    padding: 0.3rem 0.6rem;
+    padding: 0.28rem 0.6rem;
     border-radius: 6px;
-    background: rgba(7, 9, 14, 0.84);
+    background: rgba(5, 6, 8, 0.8);
     border: 1px solid rgba(245, 158, 11, 0.35);
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.64rem;
+    font-size: 0.63rem;
     color: #fde68a;
+    pointer-events: none;
+
+    i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #f59e0b;
+      box-shadow: 0 0 8px #f59e0b;
+    }
+  }
+
+  .cmd-css-laser {
+    position: absolute;
+    top: 12%;
+    bottom: 12%;
+    width: 2px;
+    background: linear-gradient(180deg, transparent, #f59e0b 45%, #10b981 65%, transparent);
+    box-shadow: 0 0 22px rgba(245, 158, 11, 0.85), 0 0 42px rgba(16, 185, 129, 0.45);
+    animation: laserSweep 3.2s linear forwards;
     pointer-events: none;
   }
 
-  .dot-live {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #f59e0b;
-    box-shadow: 0 0 6px #f59e0b;
+  @keyframes laserSweep {
+    0% { left: 10%; opacity: 0; }
+    10% { opacity: 1; }
+    90% { opacity: 1; }
+    100% { left: 90%; opacity: 0; }
   }
 
-  .stage-poster {
-    width: 100%;
-    height: auto;
-    max-height: 345px;
-    object-fit: contain;
-    display: block;
-    mask-image: radial-gradient(ellipse 85% 85% at 50% 52%, #000 68%, transparent 100%);
-  }
-
-  .callout {
+  .cmd-leaders {
     position: absolute;
-    text-align: left;
-    padding: 0.44rem 0.64rem;
-    border-radius: 7px;
-    backdrop-filter: blur(10px);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.63rem;
-    line-height: 1.38;
-    cursor: pointer;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
     display: none;
-    transition: transform 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+
+    @media (min-width: 620px) {
+      display: block;
+    }
+  }
+
+  .hud-tag {
+    position: absolute;
+    display: none;
+    flex-direction: column;
+    text-align: left;
+    padding: 0.42rem 0.62rem;
+    border-radius: 6px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.61rem;
+    line-height: 1.38;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: transform 150ms ease, box-shadow 150ms ease;
 
     @media (min-width: 620px) {
       display: flex;
-      flex-direction: column;
     }
 
     strong {
-      font-size: 0.66rem;
+      font-size: 0.64rem;
       letter-spacing: 0.03em;
       margin-bottom: 1px;
     }
 
-    &.is-selected {
+    &.is-focused {
       transform: scale(1.04);
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 10px 24px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 10px 28px rgba(0, 0, 0, 0.65);
     }
 
     &--red {
-      left: 10px;
-      top: 38%;
-      background: rgba(35, 12, 16, 0.86);
-      border: 1px solid rgba(239, 68, 68, 0.54);
+      left: 4px;
+      top: 36%;
+      background: rgba(28, 8, 12, 0.78);
+      border: 1px solid rgba(239, 68, 68, 0.48);
       color: #fca5a5;
 
-      strong {
-        color: #fecaca;
-      }
+      strong { color: #fecaca; }
     }
 
     &--amber {
-      right: 12px;
-      top: 10%;
-      background: rgba(34, 24, 10, 0.86);
-      border: 1px solid rgba(245, 158, 11, 0.54);
+      right: 4px;
+      top: 14%;
+      background: rgba(28, 19, 6, 0.78);
+      border: 1px solid rgba(245, 158, 11, 0.48);
       color: #fde68a;
 
-      strong {
-        color: #fef3c7;
-      }
+      strong { color: #fef3c7; }
     }
 
-    &--green {
-      right: 12px;
-      bottom: 8%;
-      background: rgba(8, 30, 22, 0.88);
-      border: 1px solid rgba(16, 185, 129, 0.52);
+    &--emerald {
+      right: 4px;
+      bottom: 14%;
+      background: rgba(6, 26, 18, 0.8);
+      border: 1px solid rgba(16, 185, 129, 0.48);
       color: #a7f3d0;
 
-      strong {
-        color: #d1fae5;
-      }
+      strong { color: #d1fae5; }
     }
   }
 
-  .stage-footer {
-    margin-top: 0.65rem;
-    padding-top: 0.65rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.07);
+  .cmd-zone-dots {
     display: flex;
     flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .zdot-btn {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .stage-hint {
-    font-size: 0.72rem;
+    gap: 0.32rem;
+    padding: 0.26rem 0.54rem;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: transparent;
     color: #94a3b8;
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-  }
-
-  .stage-err {
-    color: #fca5a5;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem;
+    font-size: 0.65rem;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+
+    i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    .is-red { background: #ef4444; }
+    .is-amber { background: #f59e0b; }
+    .is-green { background: #10b981; }
+
+    &:hover,
+    &.is-on {
+      color: #f8fafc;
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.08);
+    }
   }
 
-  .stage-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-  }
-
-  .mini-btn {
-    padding: 0.36rem 0.68rem;
-    border-radius: 7px;
+  .cmd-action {
+    padding: 0.34rem 0.68rem;
+    border-radius: 6px;
     border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.04);
-    color: #e2e8f0;
-    font-size: 0.71rem;
+    background: rgba(255, 255, 255, 0.03);
+    color: #cbd5e1;
+    font-size: 0.72rem;
     font-weight: 600;
     cursor: pointer;
     transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 
     &:hover {
       border-color: rgba(255, 255, 255, 0.28);
-      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
     }
 
     &--amber {
       border-color: rgba(245, 158, 11, 0.5);
-      background: rgba(245, 158, 11, 0.12);
-      color: #fbbf24;
+      background: rgba(245, 158, 11, 0.11);
+      color: #f59e0b;
 
       &:hover {
         background: rgba(245, 158, 11, 0.22);
@@ -1279,232 +841,433 @@
     }
   }
 
-  .desktop-lbl {
+  .lbl-desk {
     display: none;
-
-    @media (min-width: 640px) {
-      display: inline;
-    }
+    @media (min-width: 640px) { display: inline; }
   }
-
-  .mobile-lbl {
+  .lbl-mob {
     display: inline;
-
-    @media (min-width: 640px) {
-      display: none;
-    }
+    @media (min-width: 640px) { display: none; }
   }
 
-  /* RIGHT AUTO-WRITING DOCUMENT PANEL */
-  .cockpit-doc {
+  .cmd-err {
+    margin: 0.45rem 0 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: #fca5a5;
+  }
+
+  /* RIGHT: BORDERLESS HAIRLINE TABLE */
+  .cmd-feed {
     display: flex;
     flex-direction: column;
-    padding: 0.95rem 1.05rem;
+    min-width: 0;
+    padding-top: 0.35rem;
+
+    &__head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-bottom: 0.85rem;
+    }
+
+    &__title {
+      margin: 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #f59e0b;
+    }
+
+    &__foot {
+      margin-top: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
   }
 
-  .doc-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    background: #07090e;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    padding: 3px;
-    border-radius: 9px;
-    margin-bottom: 0.72rem;
+  .cmd-mode-switch {
+    display: inline-flex;
+    gap: 0.2rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+    button {
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 0.25rem 0.5rem;
+      font-size: 0.69rem;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      transition: color 130ms ease, border-color 130ms ease;
+
+      &:hover { color: #cbd5e1; }
+      &.is-on {
+        color: #f8fafc;
+        border-bottom-color: #f59e0b;
+      }
+    }
   }
 
-  .doc-tab {
-    padding: 0.48rem 0.35rem;
-    border-radius: 6px;
-    border: none;
+  .cmd-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cmd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.76rem;
+
+    @media (max-width: 599px) {
+      thead { display: none; }
+
+      tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 0.22rem 0.6rem;
+        padding: 0.72rem 0.2rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+
+      td {
+        padding: 0;
+        border-bottom: none;
+      }
+
+      td:nth-child(1) { grid-column: 1; font-size: 0.82rem; font-weight: 600; }
+      td:nth-child(4) { grid-column: 2; grid-row: 1; text-align: right; }
+      td:nth-child(2) { grid-column: 1; grid-row: 2; font-size: 0.68rem; }
+      td:nth-child(2)::before { content: 'OEM '; color: #64748b; }
+      td:nth-child(3) { grid-column: 2; grid-row: 2; text-align: right; font-size: 0.68rem; color: #cbd5e1; }
+    }
+
+    th {
+      text-align: left;
+      padding: 0.62rem 0.45rem;
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: #64748b;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 0.85rem 0.45rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      vertical-align: middle;
+    }
+  }
+
+  .cmd-row {
+    cursor: pointer;
+    transition: background 140ms ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    &.is-focused {
+      background: rgba(245, 158, 11, 0.07);
+      box-shadow: inset 2px 0 0 #f59e0b;
+    }
+  }
+
+  .c-part {
+    color: #f8fafc;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .c-mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.71rem;
+  }
+
+  .c-muted { color: #94a3b8; }
+  .c-emerald { color: #10b981; font-weight: 600; white-space: nowrap; }
+  .c-amber { color: #f59e0b; }
+
+  .cmd-lines {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cmd-line {
+    width: 100%;
     background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 0.74rem 0.4rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background 140ms ease;
+
+    &:hover { background: rgba(255, 255, 255, 0.025); }
+    &.is-focused {
+      background: rgba(245, 158, 11, 0.07);
+      box-shadow: inset 2px 0 0 #f59e0b;
+    }
+
+    strong {
+      display: block;
+      font-size: 0.79rem;
+      color: #f8fafc;
+    }
+
+    span {
+      display: block;
+      margin-top: 0.14rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.67rem;
+      color: #94a3b8;
+    }
+
+    &__amt {
+      text-align: right;
+      flex-shrink: 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+
+      span {
+        color: #10b981;
+        font-weight: 600;
+        font-size: 0.64rem;
+      }
+    }
+  }
+
+  .cmd-totals {
+    padding: 0.75rem 0.4rem 0.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.74rem;
     color: #94a3b8;
-    font-size: 0.72rem;
-    font-weight: 600;
+
+    div {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    strong {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+      color: #e2e8f0;
+    }
+
+    &__grand {
+      margin-top: 0.25rem;
+      padding-top: 0.45rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.84rem;
+      color: #f8fafc;
+      font-weight: 600;
+    }
+  }
+
+  .cmd-api-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.28rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    color: #94a3b8;
+  }
+
+  .cmd-timer {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #f59e0b;
+  }
+
+  .cmd-inline-cta {
+    margin-top: 0.85rem;
+    width: 100%;
+    padding: 0.7rem 1rem;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    background: rgba(245, 158, 11, 0.08);
+    color: #fbbf24;
+    font-size: 0.81rem;
+    font-weight: 700;
     cursor: pointer;
     transition: background 140ms ease, color 140ms ease;
 
     &:hover {
-      color: #f8fafc;
-    }
-
-    &.is-active {
-      background: rgba(245, 158, 11, 0.16);
-      color: #fde68a;
+      background: #f59e0b;
+      color: #050608;
     }
   }
 
-  .doc-meta {
-    display: flex;
+  /* BOTTOM TELEMETRY DOCK (1px top hairline, NO outer box) */
+  .cmd-dock {
+    margin-top: 1.8rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2rem;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.69rem;
-    margin-bottom: 0.62rem;
-  }
 
-  .doc-status {
-    color: #34d399;
-  }
-
-  .doc-timer {
-    color: #f59e0b;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .doc-lines {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    margin-bottom: 0.75rem;
-    flex: 1;
-  }
-
-  .doc-line {
-    width: 100%;
-    text-align: left;
-    padding: 0.62rem 0.74rem;
-    border-radius: 9px;
-    background: #07090e;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.65rem;
-    cursor: pointer;
-    transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
-
-    &:hover {
-      border-color: rgba(255, 255, 255, 0.2);
+    @media (min-width: 1020px) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 1.8rem;
     }
 
-    &.is-focused {
-      border-color: rgba(245, 158, 11, 0.68);
-      background: rgba(245, 158, 11, 0.07);
-      transform: translateX(2px);
-    }
-
-    &__left {
-      min-width: 0;
-    }
-
-    &__title {
-      display: block;
-      font-size: 0.78rem;
-      font-weight: 600;
+    &__doc {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      text-decoration: none;
       color: #f8fafc;
-      margin-bottom: 0.14rem;
-    }
 
-    &__sub {
-      display: block;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.66rem;
-      color: #94a3b8;
-      line-height: 1.35;
-    }
-
-    &__right {
-      text-align: right;
-      font-family: 'JetBrains Mono', monospace;
-      flex-shrink: 0;
+      img {
+        width: 44px;
+        height: 54px;
+        object-fit: cover;
+        border-radius: 4px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+        flex-shrink: 0;
+      }
 
       strong {
         display: block;
-        font-size: 0.8rem;
-        color: #ffffff;
+        font-family: 'JetBrains Mono', monospace;
+        font-variant-numeric: tabular-nums;
+        font-size: 0.76rem;
+        letter-spacing: 0.02em;
+      }
+    }
+
+    &__wave {
+      display: flex;
+      flex-direction: column;
+      gap: 0.42rem;
+      min-width: 0;
+
+      @media (min-width: 1020px) {
+        padding: 0 1.4rem;
+        border-left: 1px solid rgba(255, 255, 255, 0.06);
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+      }
+    }
+
+    &__edge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.69rem;
+      color: #cbd5e1;
+      text-align: left;
+
+      @media (min-width: 1020px) {
+        text-align: right;
+      }
+
+      strong {
+        display: block;
+        font-weight: 600;
+        color: #e2e8f0;
       }
 
       span {
+        display: block;
+        margin-top: 0.16rem;
         font-size: 0.63rem;
-        font-weight: 700;
+        color: #64748b;
       }
     }
   }
 
-  .tone-emerald {
+  .dock-badge {
+    display: inline-block;
+    margin-top: 0.28rem;
+    padding: 0.18rem 0.48rem;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.28);
     color: #34d399;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.61rem;
+    font-weight: 700;
   }
 
-  .tone-amber {
-    color: #fbbf24;
-  }
-
-  .tone-crimson {
-    color: #f87171;
-  }
-
-  .doc-totals {
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    padding-top: 0.65rem;
+  .wave-row {
     display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    font-size: 0.74rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.67rem;
     color: #94a3b8;
   }
 
-  .tot-row {
+  .wave-lbl {
+    min-width: 138px;
+    strong { color: #e2e8f0; }
+
+    &--amber {
+      color: #f59e0b;
+      strong { color: #fbbf24; }
+    }
+  }
+
+  .wave-ticks {
     display: flex;
-    justify-content: space-between;
-    gap: 0.6rem;
+    align-items: center;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
 
-    strong {
-      font-family: 'JetBrains Mono', monospace;
-      color: #e2e8f0;
-      white-space: nowrap;
-    }
-
-    &--saved strong {
-      color: #34d399;
-    }
-
-    &--final {
-      margin-top: 0.25rem;
-      padding-top: 0.45rem;
-      border-top: 1px dashed rgba(255, 255, 255, 0.14);
-      font-size: 0.84rem;
-      color: #ffffff;
-      font-weight: 600;
-
-      strong {
-        color: #f59e0b;
-        font-size: 0.9rem;
-      }
+    &--short {
+      flex: 0 0 auto;
+      overflow: visible;
     }
   }
 
-  .doc-footer {
-    margin-top: 0.78rem;
+  .t-old {
+    width: 2px;
+    height: 11px;
+    background: rgba(148, 163, 184, 0.32);
+    display: inline-block;
+    flex-shrink: 0;
   }
 
-  .sync-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem 0.75rem;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.64rem;
-    color: #34d399;
-    margin-bottom: 0.62rem;
-  }
-
-  .doc-cta {
-    width: 100%;
-    padding: 0.72rem 1rem;
-    border-radius: 8px;
-    border: none;
+  .t-new {
+    width: 2.5px;
+    height: 11px;
     background: #f59e0b;
-    color: #07090e;
-    font-size: 0.84rem;
-    font-weight: 800;
-    cursor: pointer;
-    transition: background 140ms ease, transform 140ms ease;
+    display: inline-block;
+    flex-shrink: 0;
+  }
 
-    &:hover {
-      background: #fbbf24;
-      transform: translateY(-1px);
-    }
+  .wave-end {
+    color: #e2e8f0;
+    font-weight: 700;
+  }
+
+  .wave-meta {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.7rem;
+    color: #94a3b8;
   }
 </style>
