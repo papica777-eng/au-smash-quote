@@ -9,6 +9,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -91,24 +92,48 @@ async function main() {
   const updateDseq = updateArg ? updateArg.slice('--update-dseq='.length).trim() : '';
 
   if (updateDseq) {
-    const revLine = `      - "DEPLOY_REV=${Date.now()}"`;
+    const revArg = process.argv.find((a) => a.startsWith('--rev='));
+    let deployRev = revArg ? revArg.slice('--rev='.length).trim() : '';
+    if (!deployRev) {
+      try {
+        deployRev = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+      } catch {
+        deployRev = String(Date.now());
+      }
+    }
+    const revLine = `      - "DEPLOY_REV=${deployRev}"`;
     const marker = '      - "NODE_ENV=production"';
     if (!sdl.includes(marker)) {
       throw new Error('Could not locate NODE_ENV marker in akash-deploy.yaml env block.');
     }
     sdl = sdl.replace(marker, `${marker}\n${revLine}`);
 
-    console.log(`[Akash Update] Updating existing deployment dseq=${updateDseq} in-place (preserving /data)...`);
+    console.log(`[Akash Update] Updating existing deployment dseq=${updateDseq} (rev=${deployRev}, preserving /data)...`);
     let updated;
+    const submitUpdate = async (targetSdl) => {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          return await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`, {
+            method: 'PUT',
+            body: {
+              data: {
+                sdl: targetSdl,
+              },
+            },
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes('provider_manifest_version_stale') && attempt < 3) {
+            console.log(`[Akash Update] Provider syncing on-chain hash (attempt ${attempt}/3) — retrying same rev=${deployRev} in 35s...`);
+            await sleep(35_000);
+            continue;
+          }
+          throw err;
+        }
+      }
+    };
     try {
-      updated = await akashReq(`/deployments/${encodeURIComponent(updateDseq)}`, {
-        method: 'PUT',
-        body: {
-          data: {
-            sdl,
-          },
-        },
-      });
+      updated = await submitUpdate(sdl);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes('deployment_resources_changed')) throw err;

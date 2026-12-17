@@ -1,4 +1,6 @@
 <script lang="ts">
+  import AqBrandMark from './AqBrandMark.svelte';
+  import CollisionCockpit3D from './CollisionCockpit3D.svelte';
   import LegalComplianceModal from './LegalComplianceModal.svelte';
   import { trackAutoQuoteEvent } from '../lib/analytics';
 
@@ -244,16 +246,7 @@
   <header class="ent-nav">
     <div class="ent-wrap ent-nav__inner">
       <a href="#top" class="ent-brand" aria-label="AutoQuote AU Home">
-        <svg class="ent-brand__svg" viewBox="0 0 28 28" width="26" height="26" fill="none" aria-hidden="true">
-          <path d="M14 3L24 24H19.4L17.3 19.2H10.7L8.6 24H4L14 3ZM15.8 15.6L14 11.2L12.2 15.6H15.8Z" fill="#F8FAFC" />
-          <path d="M19.8 24L24 24L18.2 11.5L16.3 15.8L19.8 24Z" fill="#F5A623" />
-        </svg>
-        <div class="ent-brand__copy">
-          <span class="ent-brand__name">
-            AutoQuote AU <i class="ent-brand__dot" aria-hidden="true"></i>
-          </span>
-          <span class="ent-brand__meta">AU-SYD EDGE · 163 MAKES LIVE</span>
-        </div>
+        <AqBrandMark size={32} subtitle="AU-SYD EDGE · 163 MAKES LIVE" />
       </a>
 
       <nav class="ent-nav__tabs" aria-label="Platform capabilities">
@@ -346,111 +339,9 @@
           </div>
         </div>
 
-        <!-- ENTERPRISE 2-COLUMN TELEMETRY BENTO STAGE (NO FAKE BROWSER CHROME) -->
-        <div class="ent-bento" id="telemetry-stage">
-          <!-- LEFT 60%: INTERACTIVE 3D VEHICLE DAMAGE TRIAGE STAGE -->
-          <div class="ent-panel ent-stage">
-            <div class="ent-stage__top">
-              <span class="ent-mono-tag">AI DAMAGE TRIAGE · FORD RANGER 3.2L 4X4 · REG: VIC-AQ88</span>
-              <span class="ent-telemetry-pill">
-                <i aria-hidden="true"></i>91.7% Crash Recall · 0.0% Glare Error · 88s Elapsed
-              </span>
-            </div>
-
-            <div class="ent-vehicle-canvas">
-              <img
-                src="/media/ford-ranger-telemetry-hero.webp"
-                alt="Right-hand-drive Australian Ford Ranger 3.2L 4x4 with 3-zone AI collision telemetry highlighting front bumper replace, guard repair, and structural rail pass"
-                width="1280"
-                height="720"
-                fetchpriority="high"
-                decoding="async"
-                class="ent-vehicle-img"
-              />
-
-              <!-- Vector Crisp Callouts (No Baked-In Blurry AI Text) -->
-              <div class="ent-callout ent-callout--red">
-                <strong>FR-BUMPER / BRACKET</strong>
-                <span>• 88% REPLACE</span>
-                <span>• DAMAGE CONFIRMED</span>
-              </div>
-
-              <div class="ent-callout ent-callout--amber">
-                <strong>R/H GUARD PANEL</strong>
-                <span>• 54% REPAIR</span>
-                <span>• ADAS RADAR CHECK REQUIRED</span>
-              </div>
-
-              <div class="ent-callout ent-callout--green">
-                <strong>STRUCTURAL RAIL</strong>
-                <span>• 0.0% DEVIATION</span>
-                <span>• PASS</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- RIGHT 40%: LIVE CAPRICORN PDF AUDIT & AU PARTS FEED -->
-          <div class="ent-panel ent-feed">
-            <div class="ent-feed__head">
-              <h2>CAPRICORN PDF AUDIT &amp; LIVE AU PARTS FEED</h2>
-              <div class="ent-feed__switch" role="tablist" aria-label="Switch live telemetry dataset">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeHeroFeed === 'ranger'}
-                  class:is-on={activeHeroFeed === 'ranger'}
-                  onclick={() => (activeHeroFeed = 'ranger')}
-                >
-                  Ranger Feed
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeHeroFeed === 'capricorn'}
-                  class:is-on={activeHeroFeed === 'capricorn'}
-                  onclick={() => (activeHeroFeed = 'capricorn')}
-                >
-                  Geely #300468A
-                </button>
-              </div>
-            </div>
-
-            <div class="ent-table-wrap">
-              <table class="ent-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Part Description</th>
-                    <th scope="col">OEM List</th>
-                    <th scope="col">{activeHeroFeed === 'ranger' ? 'Live Wrecker / eBay AU' : 'Capricorn Trade Net'}</th>
-                    <th scope="col">Audit Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each activeHeroFeed === 'ranger' ? RANGER_FEED_ROWS : CAPRICORN_FEED_ROWS as row}
-                    <tr>
-                      <td class="c-part">{row.part}</td>
-                      <td class="c-num">{row.oem}</td>
-                      <td class="c-mkt">{row.market}</td>
-                      <td>
-                        <span class={`ent-status ent-status--${row.tone}`}>[{row.status}]</span>
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
-
-            <div class="ent-feed__foot">
-              <span class="ent-api-chip">
-                {activeHeroFeed === 'ranger'
-                  ? 'eBay AU + Wrecker API: 14 Live Matches'
-                  : 'List A$3,458.62 vs Net A$3,150.44 · Margin A$308.18 (8.9%)'}
-              </span>
-              <button type="button" class="ent-link-amber" onclick={() => onOpenAuth('trial')}>
-                Run Your PDF →
-              </button>
-            </div>
-          </div>
+        <!-- INTERACTIVE 3D RHD DAMAGED UTE + LIVE AUTO-WRITING AUSTRALIAN QUOTE & ATO INVOICE -->
+        <div id="telemetry-stage">
+          <CollisionCockpit3D {onOpenAuth} />
         </div>
 
         <!-- FULL-WIDTH BOTTOM TELEMETRY STRIP (ATO INVOICE + 90m vs 88s BAR + EDGE PING) -->

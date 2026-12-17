@@ -1,11 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#b91c1c" />
-      <stop offset="100%" stop-color="#ef4444" />
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="#0d1420" />
-  <rect x="6" y="6" width="52" height="52" rx="10" fill="url(#g)" />
-  <text x="32" y="40" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="24" fill="#ffffff">AQ</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#07090E" />
+  <rect x="2.5" y="2.5" width="59" height="59" rx="11.5" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
+  <!-- Swiss Viewfinder Brackets -->
+  <path d="M11 19V13.5C11 12.1 12.1 11 13.5 11H19" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
+  <path d="M45 11H50.5C51.9 11 53 12.1 53 13.5V19" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
+  <path d="M11 45V50.5C11 51.9 12.1 53 13.5 53H19" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
+  <path d="M45 53H50.5C51.9 53 53 51.9 53 50.5V45" stroke="#64748B" stroke-width="2" stroke-linecap="square" />
+  <!-- Top & bottom micro reticles -->
+  <path d="M32 7.5V11.5M32 52.5V56.5M7.5 32H11.5M52.5 32H56.5" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="square" />
+  <!-- Interlocking Swiss Geometric A + Q -->
+  <path d="M15.5 45L25.5 19H31.2L37.6 35.8C39.1 39.2 42 40.5 44.8 39.6C47.7 38.6 49.4 35.6 49.4 32C49.4 26.8 45.8 23.4 41.2 23.4C37.8 23.4 35.4 25.1 34 27.6L31.4 22.8C33.8 19.8 37.3 18.2 41.4 18.2C49.3 18.2 54.6 24.1 54.6 32C54.6 39.9 49.3 45.4 41.8 45.4C37.1 45.4 33.4 43.2 31.3 39L28.2 26.6L21.3 45H15.5Z" fill="#FFFFFF" />
+  <!-- Signal Amber A crossbar -->
+  <path d="M23.2 36.2H29.6L30.8 40.4H21.9L23.2 36.2Z" fill="#F59E0B" />
+  <!-- Signal Amber Q tail -->
+  <path d="M42.2 37.2H47.6L53.2 45.6H47.4L42.2 37.2Z" fill="#F59E0B" />
 </svg>

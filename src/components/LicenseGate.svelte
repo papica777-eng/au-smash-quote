@@ -11,6 +11,7 @@
   } from '../lib/apiClient';
   import { trackAutoQuoteEvent } from '../lib/analytics';
   import type { LicenseSession, SaasPlan, UserAccount, UserRole } from '../lib/apiClient';
+  import AqBrandMark from './AqBrandMark.svelte';
   import LegalComplianceModal from './LegalComplianceModal.svelte';
 
   export interface AuthSuccessPayload {
@@ -367,15 +368,8 @@
 >
   <section class="gate-card">
     <header class="gate-card__top">
-      <div class="gate-brand">
-        <svg class="gate-brand__logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-          <path d="M16 3 L29 28 H22.8 L16 14.5 L9.2 28 H3 Z" fill="#F8FAFC" />
-          <path d="M12.5 22.5 H22 L20 26.5 H10.5 Z" fill="#F5A623" />
-        </svg>
-        <div>
-          <h2 id="gate-dialog-title" class="gate-brand__title">AutoQuote AU</h2>
-          <p class="gate-brand__domain">AUTOQUOTESERVICE.COM.AU · AU-SYD EDGE</p>
-        </div>
+      <div class="gate-brand" id="gate-dialog-title">
+        <AqBrandMark size={30} subtitle="AUTOQUOTESERVICE.COM.AU · AU-SYD EDGE" />
       </div>
       <div class="gate-top-actions">
         <span class="gate-status"><span class="gate-status__dot"></span>TLS 1.3</span>

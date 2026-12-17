@@ -45,6 +45,7 @@
     loadSmashWasm,
   } from '../lib/wasmEngine';
   import type { SmashWasmEngine } from '../lib/wasmEngine';
+  import AqBrandMark from './AqBrandMark.svelte';
   import AdminPanel from './AdminPanel.svelte';
   import BillingPanel from './BillingPanel.svelte';
   import DamagePhotosPanel from './DamagePhotosPanel.svelte';
@@ -725,11 +726,7 @@
   <!-- Left Navigation Rail -->
   <aside class="app-rail no-print" aria-label="Primary Navigation">
     <div class="rail-brand">
-      <div class="rail-brand__mark">AQ</div>
-      <div>
-        <div class="rail-brand__title">AutoQuote AU</div>
-        <div class="rail-brand__sub">autoquoteservice.com.au</div>
-      </div>
+      <AqBrandMark size={28} subtitle="autoquoteservice.com.au" />
     </div>
 
     <nav class="rail-nav">
