@@ -251,6 +251,67 @@ async function renderBrandedAd03({ send, tmpDir }, srcJpgPath, outJpgPath) {
   fs.writeFileSync(outJpgPath, Buffer.from(shot.data, 'base64'));
 }
 
+async function renderFinishedCarouselSlide2({ send, tmpDir }, srcJpgPath, outJpgPath) {
+  const b64 = fs.readFileSync(srcJpgPath).toString('base64');
+  const htmlFile = path.join(tmpDir, 'ig-slide2.html');
+  const html = `<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1024px; height: 1024px; overflow: hidden; font-family: 'Segoe UI', Inter, Arial, sans-serif; background: #0b1528; }
+  .frame {
+    position: relative; width: 1024px; height: 1024px;
+    background: url('data:image/jpeg;base64,${b64}') center center / 100% 100% no-repeat;
+  }
+  .hud-pill {
+    position: absolute; top: 34px; right: 34px;
+    background: rgba(11, 21, 40, 0.9);
+    border: 2px solid #10b981; border-radius: 999px;
+    padding: 8px 18px; color: #f8fafc;
+    font-size: 15px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
+    box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+  }
+  .footer-bar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 118px;
+    background: #0b1528;
+    border-top: 10px solid #f59e0b;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 0 28px;
+  }
+  .h1 {
+    font-family: Impact, 'Arial Narrow', 'Segoe UI Black', sans-serif;
+    font-size: 42px; line-height: 1.04; color: #ffffff; letter-spacing: 0.015em; text-transform: uppercase;
+  }
+  .sub {
+    margin-top: 5px; font-size: 16.5px; font-weight: 800; color: #f59e0b; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="hud-pill">3-ZONE AI YARD TRIAGE · 88 SEC</div>
+    <div class="footer-bar">
+      <div class="h1">SNAP 1 YARD PHOTO → FIRST DRAFT</div>
+      <div class="sub">163 AU MAKES • LIVE WRECKER FEED • XERO &amp; MYOB AU CSV</div>
+    </div>
+  </div>
+</body>
+</html>`;
+  fs.writeFileSync(htmlFile, html, 'utf8');
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 1024,
+    height: 1024,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await send('Page.navigate', { url: `file:///${htmlFile.replace(/\\/g, '/')}` });
+  await new Promise((r) => setTimeout(r, 250));
+  const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 95 });
+  fs.writeFileSync(outJpgPath, Buffer.from(shot.data, 'base64'));
+}
+
 async function renderPrintFlyerPdf({ send, tmpDir }, flyerJpgPath, outPdfPath) {
   const b64 = fs.readFileSync(flyerJpgPath).toString('base64');
   const htmlFile = path.join(tmpDir, 'flyer-print.html');
@@ -287,6 +348,9 @@ async function main() {
 
   const dlFlyer = 'C:\\Users\\papic\\Downloads\\Gemini_Generated_Image_093d9d996f849363.jpeg';
   const dlVideo = 'C:\\Users\\papic\\Downloads\\gemini_generated_video_e536fa11.mp4';
+  const dlIg1 = 'C:\\Users\\papic\\Downloads\\Gemini_Generated_Image_7b44ba9f44f5ffc3.jpeg';
+  const dlIg2 = 'C:\\Users\\papic\\Downloads\\Gemini_Generated_Image_7b44ba9f44f5ffc3 (1).jpeg';
+  const dlIg3 = 'C:\\Users\\papic\\Downloads\\Gemini_Generated_Image_7b44ba9f44f5ffc3 (2).jpeg';
 
   const flyerOut = path.join(packDir, '05_Melbourne_Workshop_Print_Flyer_3x4.jpg');
   const flyerPdfOut = path.join(packDir, '05B_Melbourne_Workshop_Print_Flyer_PRINT_READY.pdf');
@@ -294,11 +358,20 @@ async function main() {
   const capVidOut = path.join(packDir, '07_Promo_Reel_1080p_WITH_CAPTIONS_9x16.mp4');
   const ad03Raw = path.join(packDir, '03_Assessor_Desk_PDF_Audit_4x5.jpg');
   const ad03Branded = path.join(packDir, '03B_Assessor_Desk_PDF_Audit_BRANDED_4x5.jpg');
+  const ig1Out = path.join(packDir, '08_IG_Carousel_Slide1_9PM_1x1.jpg');
+  const ig2Out = path.join(packDir, '09_IG_Carousel_Slide2_Yard_Photo_1x1.jpg');
+  const ig3Out = path.join(packDir, '10_IG_Carousel_Slide3_PDF_Audit_CTA_1x1.jpg');
 
   if (fs.existsSync(dlFlyer)) fs.copyFileSync(dlFlyer, flyerOut);
   if (fs.existsSync(dlVideo)) fs.copyFileSync(dlVideo, rawVidOut);
+  if (fs.existsSync(dlIg1)) fs.copyFileSync(dlIg1, ig1Out);
+  if (fs.existsSync(dlIg3)) fs.copyFileSync(dlIg3, ig3Out);
 
   await withCdpBrowser(async (ctx) => {
+    if (fs.existsSync(dlIg2)) {
+      await renderFinishedCarouselSlide2(ctx, dlIg2, ig2Out);
+      console.log(`[Campaign Pack] Generated ${ig2Out}`);
+    }
     if (fs.existsSync(ad03Raw)) {
       await renderBrandedAd03(ctx, ad03Raw, ad03Branded);
       console.log(`[Campaign Pack] Generated ${ad03Branded}`);
@@ -309,7 +382,7 @@ async function main() {
       console.log(`[Campaign Pack] Generated ${flyerPdfOut}`);
     }
 
-    if (fs.existsSync(rawVidOut)) {
+    if (fs.existsSync(rawVidOut) && !fs.existsSync(capVidOut)) {
       const ov1 = await renderTransparentOverlay(
         ctx,
         'ov1',
