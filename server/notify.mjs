@@ -44,8 +44,8 @@ export function notifyNewTrialSignup({
     currency: 'AUD',
     budget: '2-Hour Trial -> A$299–A$799/mo',
     pageUrl: resellerCode
-      ? `https://autoquote.digitalworldau.com/?ref=${encodeURIComponent(resellerCode)}`
-      : 'https://autoquote.digitalworldau.com/',
+      ? `https://autoquoteservice.com.au/?ref=${encodeURIComponent(resellerCode)}`
+      : 'https://autoquoteservice.com.au/',
     message: [
       `SPEED-TO-LEAD ALERT: New Australian Workshop / Assessor just registered on AutoQuote AU!`,
       `• User ID: ${userId}`,
@@ -98,7 +98,7 @@ export function notifyPaidStripeActivation({
     scopes: `AutoQuote AU — PAID ${tier} (${formatAudFromCents(amountAudCents)} AUD)`,
     currency: 'AUD',
     budget: `${formatAudFromCents(amountAudCents)} PAID`,
-    pageUrl: 'https://autoquote.digitalworldau.com/',
+    pageUrl: 'https://autoquoteservice.com.au/',
     message: [
       `STRIPE AUD PAYMENT CONFIRMED ON AUTOQUOTE AU!`,
       `• Payment ID: ${paymentId}`,

@@ -734,7 +734,7 @@
       <div class="rail-brand__mark">AQ</div>
       <div>
         <div class="rail-brand__title">AutoQuote AU</div>
-        <div class="rail-brand__sub">autoquote.digitalworldau.com</div>
+        <div class="rail-brand__sub">autoquoteservice.com.au</div>
       </div>
     </div>
 

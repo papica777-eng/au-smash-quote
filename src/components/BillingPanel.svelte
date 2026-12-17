@@ -54,7 +54,7 @@
 
   const referralUrl = $derived(
     user?.ownResellerCode
-      ? `https://autoquote.digitalworldau.com/?ref=${encodeURIComponent(user.ownResellerCode)}`
+      ? `https://autoquoteservice.com.au/?ref=${encodeURIComponent(user.ownResellerCode)}`
       : ''
   );
 

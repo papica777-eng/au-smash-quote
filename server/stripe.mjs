@@ -44,7 +44,7 @@ export async function createStripeCheckoutSession({
   clientName = '',
   resellerCode = '',
   existingLicenseId = '',
-  originUrl = 'https://autoquote.digitalworldau.com',
+  originUrl = 'https://autoquoteservice.com.au',
 }) {
   const plan = getPlanSpec(tier);
   if (!plan || plan.priceAudCents <= 0) {

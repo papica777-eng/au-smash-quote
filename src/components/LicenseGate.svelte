@@ -300,7 +300,7 @@
         <div class="gate-brand__mark">AQ</div>
         <div>
           <h1 class="gate-brand__title">AutoQuote AU</h1>
-          <p class="gate-brand__domain">autoquote.digitalworldau.com</p>
+          <p class="gate-brand__domain">autoquoteservice.com.au</p>
         </div>
       </div>
       <div class="gate-top-actions">

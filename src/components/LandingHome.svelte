@@ -254,7 +254,7 @@
     },
     {
       q: 'Does AutoQuote AU run on Windows workshop PCs as well as in the browser?',
-      a: 'Yes. Log in right here at autoquote.digitalworldau.com or install the standalone Windows Desktop app with local ONNX vision on your workshop PCs.',
+      a: 'Yes. Log in right here at autoquoteservice.com.au or install the standalone Windows Desktop app with local ONNX vision on your workshop PCs.',
     },
     {
       q: 'Is AutoQuote AU compliant with Australian GST, ATO Tax Invoices, and Xero?',
@@ -315,7 +315,7 @@
         <span class="lp-brand__mark">AQ</span>
         <span class="lp-brand__meta">
           <strong>AutoQuote AU</strong>
-          <span>autoquote.digitalworldau.com</span>
+          <span>autoquoteservice.com.au</span>
         </span>
       </a>
 
@@ -404,7 +404,7 @@
               <span class="dot dot--red"></span>
               <span class="dot dot--amber"></span>
               <span class="dot dot--green"></span>
-              <span class="lp-stage-url">autoquote.digitalworldau.com — 3-Zone AI Vision Cockpit</span>
+              <span class="lp-stage-url">autoquoteservice.com.au — 3-Zone AI Vision Cockpit</span>
             </div>
             <img
               src="/media/autoquote-cockpit-hero.webp"
@@ -676,7 +676,7 @@
             Start Free for 2 Hours or Activate Instant Stripe AUD Access.
           </h2>
           <p class="lp-section-lead">
-            Every paid licence unlocks both the web portal here on autoquote.digitalworldau.com and the standalone Windows Desktop app.
+            Every paid licence unlocks both the web portal here on autoquoteservice.com.au and the standalone Windows Desktop app.
           </p>
         </div>
 

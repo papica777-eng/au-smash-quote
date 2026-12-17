@@ -130,7 +130,7 @@
   }
 
   function buildWhatsAppInvite(lic: IssuedLicenseResponse): string {
-    const directLink = `https://autoquote.digitalworldau.com/?key=${encodeURIComponent(lic.key)}`;
+    const directLink = `https://autoquoteservice.com.au/?key=${encodeURIComponent(lic.key)}`;
     const limitLabel = lic.weeklyLimit > 0 ? `${lic.weeklyLimit} lookups/week` : 'Unlimited lookups';
     const durLabel = formatDurationLabel(lic.hours);
     return [
@@ -343,7 +343,7 @@
                   onclick={() =>
                     lastIssued &&
                     copyText(
-                      `https://autoquote.digitalworldau.com/?key=${encodeURIComponent(lastIssued.key)}`,
+                      `https://autoquoteservice.com.au/?key=${encodeURIComponent(lastIssued.key)}`,
                       '1-Click Portal Link'
                     )}
                 >
