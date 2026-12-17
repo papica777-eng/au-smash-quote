@@ -1,0 +1,15 @@
+# AutoQuote AU — Australian Smash Repair Quoting & Independent Motor Assessor Platform
+
+- Canonical App URL: https://autoquote.digitalworldau.com/
+- Product Overview & ROI Calculator: https://digitalworldau.com/autoquote-au/
+- Operator: Digital World AU (Melbourne, Victoria, Australia) · Phone: +61 423 269 586
+
+## Core Australian Capabilities
+- 88-second first-draft collision triage from yard photos (3-Zone optical confidence + behind-the-bumper strip-down prompts).
+- 1-Click Capricorn & Pentana DMS PDF Quote Auditor: splits Dealer List RRP vs Capricorn Trade Net margins, flags EX CHINA / NO ETA backorder credit-hire demurrage traps, and decodes ISO-3779 VINs (including Geely, BYD, MG, Chery, Toyota, Ford, Holden).
+- 6 Australian Insurer Write-Off & Total-Loss Profiles (IAG/NRMA/RACV, Suncorp/AAMI/GIO, Allianz, QBE/Elders, RACQ/RAA/RACWA, Youi/Budget Direct) + Pickles/Manheim salvage break-even + Austroads WOVR structural checks + AS 5732:2022 EV high-voltage safety alerts.
+- 50 NTAR/LTAR & AS 5732:2022 EV Australian labour operations + 1-click 2K paint materials calculator.
+- Live AU Wrecker & eBay Australia feed across 163 Australian makes and 2,047 models (7,348+ crash parts).
+- 1-Click exports: ATO Tax Invoice PDF (10% GST + MTAA MVIRI Code sign-off), Xero Australia CSV, MYOB Business / AccountRight AU CSV, Universal DMS / iBodyshop CSV.
+- Companion desk alongside iBodyshop, IAG ORM, EstImage, AudaNet, and PartsCheck.
+- Transparent AUD plans: Free 2-Hour Preview Trial (no card, starts on 1st login), Starter A$299/30d, Pro A$449/30d, Team A$799/30d.
