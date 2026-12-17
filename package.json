@@ -23,6 +23,7 @@
     "capture:ui": "bun server/cdp-capture.mjs",
     "export:client-pdf": "bun server/export-client-pdf.mjs",
     "export:capricorn-audit": "node server/export-capricorn-audit-pdf.mjs",
+    "export:campaign-pack": "node server/export-campaign-pack.mjs",
     "zig:test": "zig test -O ReleaseFast vision-zig/src/damage_cv.zig",
     "zig:build": "zig build-exe vision-zig/src/damage_cv.zig -target wasm32-freestanding -O ReleaseFast -fstrip -fno-entry -rdynamic -femit-bin=public/wasm/aeterna_zig_damage_cv.wasm",
     "gleam:test": "gleam test --target javascript",
