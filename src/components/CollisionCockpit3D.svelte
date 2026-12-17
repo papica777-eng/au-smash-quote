@@ -140,7 +140,7 @@
 
   let is3dReady = $state(false);
   let surfaceMeshActive = $state(false);
-  let autoSpinActive = $state(false);
+  let autoSpinActive = $state(true);
   let isCoarsePointer = $state(false);
   let touchRotateUnlocked = $state(false);
   let hasInteracted = $state(false);
@@ -238,6 +238,9 @@
 
     isCoarsePointer =
       window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      autoSpinActive = false;
+    }
 
     const syncPausedState = () => {
       if (!engineHandle) return;
@@ -359,6 +362,9 @@
 
 <div class="nfs-hero" id="telemetry-stage">
   <span class="sr-only" aria-live="polite">{liveAnnouncement}</span>
+  <span class="sr-only">
+    Works alongside Capricorn PDF, Xero AU, MYOB AU, iBodyshop, EstImage, AudaNet, and MTAA MVIRI Code. Independent companion desk; third-party names are trademarks of their respective owners.
+  </span>
 
   <!-- 1. FULL-BLEED 3D UNDERGROUND CONCRETE GARAGE & AQ-88 TURNTABLE -->
   <div
@@ -435,10 +441,19 @@
         <button
           type="button"
           class="mini-tool"
+          class:is-on={autoSpinActive}
+          aria-pressed={autoSpinActive}
+          onclick={handleToggleSpin}
+        >
+          {autoSpinActive ? '⏸ Pause' : '▶ 360°'}
+        </button>
+        <button
+          type="button"
+          class="mini-tool"
           class:is-on={touchRotateUnlocked}
           onclick={handleToggleTouchRotate}
         >
-          {touchRotateUnlocked ? 'Done · Scroll' : '↻ 360° Rotate'}
+          {touchRotateUnlocked ? 'Done · Scroll' : '↻ Drag'}
         </button>
         <button
           type="button"
@@ -512,10 +527,11 @@
           type="button"
           class="mini-tool"
           class:is-on={autoSpinActive}
+          aria-pressed={autoSpinActive}
           onclick={handleToggleSpin}
-          title={autoSpinActive ? 'Pause 360° turntable' : 'Spin 360° turntable'}
+          title={autoSpinActive ? 'Pause 360° turntable rotation' : 'Start 360° turntable rotation'}
         >
-          {autoSpinActive ? 'Pause' : '360°'}
+          {autoSpinActive ? '⏸ Pause' : '▶ 360°'}
         </button>
         <button
           type="button"
@@ -802,7 +818,7 @@
       top: 86px;
       right: clamp(24px, 4vw, 60px);
       z-index: 6;
-      width: 372px;
+      width: 396px;
       margin: 0;
     }
 
@@ -825,6 +841,7 @@
       font-weight: 600;
       letter-spacing: 0.04em;
       color: #f1f5f9;
+      white-space: nowrap;
     }
 
     &__tools {
@@ -1009,7 +1026,8 @@
     &.is-on {
       border-color: #f59e0b;
       color: #fbbf24;
-      background: rgba(245, 158, 11, 0.14);
+      background: rgba(15, 20, 28, 0.92);
+      box-shadow: inset 0 0 0 999px rgba(245, 158, 11, 0.14);
     }
 
     &:focus-visible {
@@ -1039,14 +1057,13 @@
 
   .turntable-hint {
     position: absolute;
-    bottom: 8px;
-    left: 54%;
-    transform: translateX(-50%);
+    bottom: 10px;
+    right: clamp(24px, 4vw, 60px);
     z-index: 4;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: 0.13em;
-    color: rgba(226, 232, 240, 0.56);
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    color: rgba(226, 232, 240, 0.5);
     pointer-events: none;
     white-space: nowrap;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);

@@ -198,23 +198,6 @@
       />
     </section>
 
-    <!-- COMPATIBILITY & WORKFLOW ECOSYSTEM STRIP -->
-    <section class="compat-strip" aria-label="Australian workshop ecosystem compatibility">
-      <div class="compat-strip__inner">
-        <span class="compat-strip__lbl">WORKS ALONGSIDE</span>
-        <div class="compat-strip__badges">
-          <span>Capricorn PDF</span>
-          <span>Xero AU</span>
-          <span>MYOB AU</span>
-          <span>iBodyshop</span>
-          <span>EstImage</span>
-          <span>AudaNet</span>
-          <span>MTAA MVIRI Code</span>
-        </div>
-        <small class="compat-strip__note">Independent companion desk · trademarks belong to their respective owners</small>
-      </div>
-    </section>
-
     <!-- 3. SECTION 01 — THE 5 MOMENTS (no STAGE box) -->
     <section class="enterprise-section" id="moments" aria-labelledby="ob-moments-title">
       <div class="sec-head">
@@ -850,56 +833,6 @@
     position: relative;
     padding: 0;
     background: #030406;
-  }
-
-  /* COMPATIBILITY & ECOSYSTEM STRIP */
-  .compat-strip {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.065);
-    background: #06080c;
-    padding: 15px 20px;
-
-    &__inner {
-      max-width: 1160px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px 18px;
-    }
-
-    &__lbl {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      color: #64748b;
-      white-space: nowrap;
-    }
-
-    &__badges {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 7px;
-
-      span {
-        padding: 4px 10px;
-        border-radius: 6px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        background: rgba(255, 255, 255, 0.025);
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 11px;
-        font-weight: 600;
-        color: #cbd5e1;
-        white-space: nowrap;
-      }
-    }
-
-    &__note {
-      font-size: 11px;
-      color: #5b6472;
-    }
   }
 
   /* SHARED SECTION HEADERS & BUTTONS */

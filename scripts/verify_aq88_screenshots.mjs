@@ -175,15 +175,20 @@ try {
   if (bakePoster) {
     const canvasShot = await cdp.send('Runtime.evaluate', {
       expression: `(() => {
-        // Capture the raw WebGL frame via Page screenshot crop of .nfs-bay without HUD overlays
-        const overlays = document.querySelectorAll('.hover-hud, .draft-card, .hud-svg, .turntable-hint, .ob-header');
-        overlays.forEach(el => el.style.visibility = 'hidden');
+        // Inject a stylesheet instead of inline style so Svelte reactive style={} cannot re-show .hover-hud
+        let st = document.getElementById('aq-poster-hide');
+        if (!st) {
+          st = document.createElement('style');
+          st.id = 'aq-poster-hide';
+          st.textContent = '.hover-hud,.draft-card,.hud-svg,.turntable-hint,.mobile-bay-tools,.ob-header,.partner-banner{display:none!important;opacity:0!important;visibility:hidden!important;}';
+          document.head.appendChild(st);
+        }
         const r = document.querySelector('.nfs-bay').getBoundingClientRect();
         return { x: r.x, y: r.y, width: r.width, height: r.height };
       })()`,
       returnByValue: true,
     });
-    await Bun.sleep(120);
+    await Bun.sleep(180);
     const clip = canvasShot.result.value;
     const rawWebp = await cdp.send('Page.captureScreenshot', {
       format: 'webp',
@@ -194,9 +199,9 @@ try {
     fs.writeFileSync(posterDest, Buffer.from(rawWebp.data, 'base64'));
     console.log('[BAKED_POSTER]', posterDest, fs.statSync(posterDest).size);
     await cdp.send('Runtime.evaluate', {
-      expression: `document.querySelectorAll('.hover-hud, .draft-card, .hud-svg, .turntable-hint, .ob-header').forEach(el => el.style.visibility = '');`,
+      expression: `document.getElementById('aq-poster-hide')?.remove();`,
     });
-    await Bun.sleep(150);
+    await Bun.sleep(180);
   }
 
   // Verify 7-point DOM & Conversion Polish + 3D Mouse Raycast across vehicle exterior & CAD wheels
@@ -210,6 +215,8 @@ try {
       const hasXrayText = /360°\\s*X-Ray|>X-Ray</i.test(bodyHtml);
       const hasSurfaceMeshBtn = [...document.querySelectorAll('.draft-card .mini-tool')]
         .some(b => b.textContent.trim() === '3-Zone Surface Mesh');
+      const hasPauseBtn = [...document.querySelectorAll('.draft-card .mini-tool')]
+        .some(b => b.textContent.includes('Pause'));
       const editorialPrimaryCta = document.querySelector('.editorial-band .hero-primary-cta')?.textContent?.trim() || '';
       const a4Hash = document.querySelector('.a4-hash')?.textContent?.trim() || '';
       const partnerUrl = document.querySelector('.ref-live-url output')?.textContent?.trim() || '';
@@ -247,6 +254,7 @@ try {
         rhGuardMatches,
         hasXrayText,
         hasSurfaceMeshBtn,
+        hasPauseBtn,
         editorialPrimaryCta,
         a4Hash,
         partnerUrl,

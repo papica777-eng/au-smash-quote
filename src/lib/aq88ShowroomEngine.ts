@@ -466,30 +466,44 @@ function createTurntableTopTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createAq88DecalTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 220;
+function createTurntablePlaqueTexture(label: string, isHeroBrand: boolean): THREE.CanvasTexture {
+  const w = 768;
+  const h = 136;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
 
-  ctx.fillStyle = 'rgba(203, 213, 225, 0.54)';
-  ctx.font = '600 108px "Inter", system-ui, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillText('AQ-88', 36, 118);
+  ctx.fillStyle = 'rgba(10, 14, 21, 0.94)';
+  ctx.strokeStyle = isHeroBrand ? 'rgba(245, 158, 11, 0.78)' : 'rgba(226, 232, 240, 0.28)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(16, 14, 736, 108, 20);
+  ctx.fill();
+  ctx.stroke();
 
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
-  ctx.font = '600 23px "JetBrains Mono", monospace';
-  ctx.fillText('(AUSTRALIAN', 385, 88);
-  ctx.fillText('COLLISION', 385, 118);
-  ctx.fillText('BENCHMARK)', 385, 148);
+  ctx.fillStyle = isHeroBrand ? '#F59E0B' : '#10B981';
+  ctx.beginPath();
+  ctx.arc(58, 68, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (isHeroBrand) {
+    ctx.font = '800 45px "Inter", system-ui, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+  } else {
+    ctx.font = '700 44px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = '#F8FAFC';
+  }
+  ctx.fillText(label, 404, 70);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -908,7 +922,6 @@ export async function createAq88ShowroomEngine(
   scene.add(turntableGroup);
 
   const podiumTopTex = createTurntableTopTexture();
-  const podiumDecalTex = createAq88DecalTexture();
 
   const drumTopMat = new THREE.MeshStandardMaterial({
     map: podiumTopTex,
@@ -930,28 +943,46 @@ export async function createAq88ShowroomEngine(
   plinthDrum.receiveShadow = !isSoftwareGl;
   turntableGroup.add(plinthDrum);
 
-  const decalMat = new THREE.MeshBasicMaterial({
-    map: podiumDecalTex,
-    transparent: true,
-    opacity: 0.88,
-    depthWrite: false,
-  });
-  for (const thetaStart of [0.34, 2.44, 4.54]) {
-    const decalArc = new THREE.Mesh(
+  const TURNTABLE_PLAQUES = [
+    { label: 'AQ-88 · AU BENCHMARK', hero: true },
+    { label: 'Capricorn PDF', hero: false },
+    { label: 'Xero AU', hero: false },
+    { label: 'MYOB AU', hero: false },
+    { label: 'iBodyshop', hero: false },
+    { label: 'EstImage', hero: false },
+    { label: 'AudaNet', hero: false },
+    { label: 'MTAA MVIRI Code', hero: false },
+  ] as const;
+
+  const plaqueTextures: THREE.CanvasTexture[] = [];
+  const thetaLen = 0.56;
+  const stepAngle = (Math.PI * 2) / TURNTABLE_PLAQUES.length;
+  for (let i = 0; i < TURNTABLE_PLAQUES.length; i++) {
+    const item = TURNTABLE_PLAQUES[i];
+    const pTex = createTurntablePlaqueTexture(item.label, item.hero);
+    plaqueTextures.push(pTex);
+    const pMat = new THREE.MeshBasicMaterial({
+      map: pTex,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    });
+    const thetaStart = 0.06 + i * stepAngle;
+    const plaqueMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(
         PLINTH_RADIUS + 0.018,
-        PLINTH_RADIUS + 0.034,
-        PLINTH_HEIGHT * 0.72,
+        PLINTH_RADIUS + 0.038,
+        PLINTH_HEIGHT * 0.78,
         28,
         1,
         true,
         thetaStart,
-        0.54
+        thetaLen
       ),
-      decalMat
+      pMat
     );
-    decalArc.position.y = -PLINTH_HEIGHT * 0.52;
-    turntableGroup.add(decalArc);
+    plaqueMesh.position.y = -PLINTH_HEIGHT * 0.5;
+    turntableGroup.add(plaqueMesh);
   }
 
   const drumRim = new THREE.Mesh(
@@ -1009,8 +1040,8 @@ export async function createAq88ShowroomEngine(
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.06;
   controls.rotateSpeed = 0.72;
-  controls.autoRotate = false;
-  controls.autoRotateSpeed = 0.34;
+  controls.autoRotate = !prefersReducedMotion;
+  controls.autoRotateSpeed = 0.95;
   controls.update();
 
   // State
@@ -1018,7 +1049,7 @@ export async function createAq88ShowroomEngine(
   let paused = false;
   let rafId = 0;
   let surfaceMeshMode = false;
-  let autoSpinEnabled = false;
+  let autoSpinEnabled = !prefersReducedMotion;
   let hoveredEntry: MeshEntry | null = null;
   let externalHoverZone: DiagnosticZoneId | null = null;
   let selectedZone: DiagnosticZoneId | null = null;
@@ -1191,6 +1222,8 @@ export async function createAq88ShowroomEngine(
 
   const onControlStart = () => {
     camLerpActive = false;
+    autoSpinEnabled = false;
+    controls.autoRotate = false;
     callbacks.onUserInteract();
   };
 
@@ -1497,6 +1530,13 @@ export async function createAq88ShowroomEngine(
         camLerpActive = false;
       }
     }
+    // Pause spin smoothly only while cursor actively hovers a panel, then resume cleanly if spin is enabled
+    controls.autoRotate =
+      autoSpinEnabled &&
+      !prefersReducedMotion &&
+      selectedZone === null &&
+      hoveredEntry === null &&
+      externalHoverZone === null;
     controls.update();
 
     // Priority: Direct 3D Cursor Hover > Locked Selection > External Row Hover > Automatic Idle Tour
@@ -1605,7 +1645,7 @@ export async function createAq88ShowroomEngine(
       wallTex.dispose();
       wetFloorTex.dispose();
       podiumTopTex.dispose();
-      podiumDecalTex.dispose();
+      for (const t of plaqueTextures) t.dispose();
       contactShadowTex.dispose();
       glowTex.dispose();
       envRT.dispose();
