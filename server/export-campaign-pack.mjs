@@ -312,6 +312,245 @@ async function renderFinishedCarouselSlide2({ send, tmpDir }, srcJpgPath, outJpg
   fs.writeFileSync(outJpgPath, Buffer.from(shot.data, 'base64'));
 }
 
+async function renderSotirSalesBiblePdf({ send, tmpDir }, outPdfPath) {
+  const htmlFile = path.join(tmpDir, 'sotir-sales-bible.html');
+  const html = `<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8" />
+<style>
+  @page { size: A4; margin: 11mm 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #0f172a; margin: 0; font-size: 9.4px; line-height: 1.42; }
+  .cover-bar {
+    background: #0b1528; color: #fff; border-bottom: 5px solid #f59e0b;
+    border-radius: 8px; padding: 13px 16px; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .cover-bar h1 { margin: 0; font-size: 16px; letter-spacing: 0.01em; color: #fff; }
+  .cover-bar .sub { color: #cbd5e1; font-size: 9.2px; margin-top: 3px; }
+  .cover-bar .right { text-align: right; font-size: 8.8px; color: #fde68a; font-weight: 700; line-height: 1.45; }
+  .golden-rule {
+    background: #fffbeb; border: 1.5px solid #f59e0b; border-left: 5px solid #d97706;
+    border-radius: 6px; padding: 8px 11px; margin-bottom: 10px; font-size: 9.3px;
+  }
+  h2 {
+    margin: 11px 0 5px; font-size: 11.2px; text-transform: uppercase; letter-spacing: 0.03em;
+    color: #0b1528; border-bottom: 2px solid #f59e0b; padding-bottom: 3px;
+    page-break-after: avoid;
+  }
+  .pitch-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 8px; }
+  .p-card { background: #f8fafc; border: 1px solid #cbd5e1; border-top: 3px solid #0b1528; border-radius: 6px; padding: 7px 9px; }
+  .p-card strong { display: block; color: #b91c1c; font-size: 9.2px; margin-bottom: 3px; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.6px; margin-bottom: 8px; }
+  th { background: #0b1528; color: #fff; text-align: left; padding: 5px 6px; font-size: 8.1px; text-transform: uppercase; }
+  td { padding: 4.5px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .pro-row td { background: #ecfdf5 !important; font-weight: 600; }
+  .badge { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 7.5px; font-weight: 800; background: #f59e0b; color: #0b1528; }
+  .facts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 8px; }
+  .fact { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; padding: 6px 8px; font-size: 8.6px; }
+  .fact b { color: #0b1528; }
+  .page-break { page-break-before: always; }
+  .script-box {
+    border: 1.2px solid #cbd5e1; border-left: 4px solid #0b1528; border-radius: 6px;
+    background: #ffffff; padding: 8px 10px; margin-bottom: 8px; page-break-inside: avoid;
+  }
+  .script-box.hot { border-left-color: #b91c1c; background: #fef2f2; }
+  .script-box.sms { border-left-color: #059669; background: #ecfdf5; }
+  .script-head { font-weight: 800; font-size: 9.6px; color: #0b1528; margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .script-en { font-style: italic; color: #1e293b; font-size: 9px; line-height: 1.45; }
+  .script-note { font-size: 8.2px; color: #475569; margin-bottom: 4px; font-weight: 600; }
+  .obj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .obj { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6.5px 8.5px; background: #f8fafc; page-break-inside: avoid; }
+  .obj .q { font-weight: 800; color: #b91c1c; font-size: 8.7px; margin-bottom: 3px; }
+  .obj .a { font-size: 8.4px; color: #0f172a; line-height: 1.38; }
+  .schedule-bar {
+    background: #0b1528; color: #f8fafc; border-radius: 6px; padding: 8px 11px; margin-top: 8px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 8.4px;
+  }
+  .schedule-bar strong { color: #f59e0b; display: block; font-size: 9px; margin-bottom: 2px; }
+  .foot { margin-top: 8px; font-size: 7.8px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 4px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+  <div class="cover-bar">
+    <div>
+      <h1>AUTOQUOTE AU — ТЪРГОВСКА БИБЛИЯ ЗА СОТИР (МЕЛБЪРН)</h1>
+      <div class="sub">Какво предлагаме · Защо нямаме аналог в Австралия · Цени (AUD) · Телефонни скриптове &amp; Възражения</div>
+    </div>
+    <div class="right">
+      <div>autoquote.digitalworldau.com</div>
+      <div>digitalworldau.com/autoquote-au</div>
+      <div>Melbourne Desk: +61 423 269 586</div>
+    </div>
+  </div>
+
+  <div class="golden-rule">
+    <strong>ЗЛАТНОТО ПРАВИЛО НА СОТИР:</strong> На първото обаждане <u>НЕ продаваш абонамент с карта по телефона</u>. Целта ти за 60–90 секунди е една: да им запалиш интереса и да им пратиш по SMS/WhatsApp линка за <strong>безплатния 2-часов тест БЕЗ кредитна карта</strong> (таймерът стои на пауза докато не влязат за пръв път!).
+  </div>
+
+  <h2>1. Какво предлагаме с 3 изречения (научи го наизуст)</h2>
+  <div class="pitch-3">
+    <div class="p-card">
+      <strong>1. Работи ДО iBodyshop &amp; EstImage</strong>
+      НЕ ги караме да си сменят стария застрахователен софтуер. AutoQuote AU стои до него и чисти 80% от бавната вечерна хамалогия.
+    </div>
+    <div class="p-card">
+      <strong>2. 88-сек оферта от снимка в двора</strong>
+      Снимат колата с телефона → готова NTAR/LTAR чернова (50 AU операции + EV), живи цени от морги/eBay AU (163 марки) и 1-клик Xero/MYOB CSV.
+    </div>
+    <div class="p-card">
+      <strong>3. 1.4-сек Capricorn / Pentana PDF одит</strong>
+      Пускат дилърски PDF → разделя List RRP от Trade Net маржа и хваща <strong>EX CHINA NO ETA</strong> капани с рент-а-кар (A$4,275 риск) ПРЕДИ разглобяване!
+    </div>
+  </div>
+
+  <h2>2. Защо НЯМАМЕ АНАЛОГ на австралийския пазар (7-те уникални коза)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24px;">#</th>
+        <th style="width:28%;">Какво има AutoQuote AU</th>
+        <th style="width:32%;">Старите (iBodyshop / EstImage / AudaNet / PartsCheck)</th>
+        <th>Реалната полза за клиента (AUD)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>1</strong></td><td><strong>1-Клик Capricorn / Pentana PDF Одит (1.4 сек)</strong></td><td>Ръчно ровене и преписване в Excel по 30–60 мин на кола.</td><td>Вади мигновено <strong>Dealer List RRP vs Trade Net</strong> марж (напр. A$3,458.62 vs A$3,150.44 = A$308.18 / 8.9%).</td></tr>
+      <tr><td><strong>2</strong></td><td><strong>Детектор за EX CHINA NO ETA + Рент-а-кар риск</strong></td><td><strong>НИКОЙ в Австралия го няма!</strong> Разбират чак след като разглобят колата.</td><td>Алармира за части без ETA + NOT RETURN и смята <strong>45 дни рент-а-кар риск (A$4,275 @ A$95/ден)</strong> преди разглобяване.</td></tr>
+      <tr><td><strong>3</strong></td><td><strong>88-сек AI визия (91.7% recall · 0.0% отблясъци)</strong></td><td>Ръчно цъкане на панели; евтините AI се бъркат от мокра боя и коли на заден фон.</td><td>3 зони (Зелено/Жълто/Червено) + подсещания зад бронята. <strong>Оценителят винаги запазва пълния контрол.</strong></td></tr>
+      <tr><td><strong>4</strong></td><td><strong>6 AU застрахователя + Salvage + WOVR</strong></td><td>Смятане на калкулатор; риск да разглобят тотална щета.</td><td>IAG/NRMA (65%), Suncorp (68%), Allianz (65%), QBE (65%), RACQ/RAA (67%), Youi (70%) + Pickles/Manheim Salvage + WOVR.</td></tr>
+      <tr><td><strong>5</strong></td><td><strong>AS 5732:2022 EV стандарт + 50 AU нормовремена</strong></td><td>Масово изпускат EV операции за BYD, Geely, MG, Tesla и губят пари.</td><td>По VIN хваща EV коли и предупреждава за HV LOTO, &lt;60°C камера и ADAS радар + 1-клик 2K боя (A$52/ч).</td></tr>
+      <tr><td><strong>6</strong></td><td><strong>163 AU марки / 2,047 модела + Живо AU Wrecker API</strong></td><td>Звънене по 5 морги и 10 отворени таба в браузъра.</td><td>Живо eBay AU &amp; локална база + импорт на собствени Dealer / PartsCheck CSV &amp; REST ценоразписи.</td></tr>
+      <tr><td><strong>7</strong></td><td><strong>Xero + MYOB + DMS CSV · MVIRI A4 · БЕЗ договор</strong></td><td>12–24 мес. договори, такси за инсталация, ръчно преписване в счетоводството.</td><td><strong>30-дневни планове без обвързване</strong>, 10% GST ATO фактура, SHA-256 защита и <strong>1-клик Windows Desktop икона</strong>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. Всичко, което клиентът трябва да знае (Цени в AUD &amp; Гаранции)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:19%;">План</th>
+        <th style="width:15%;">Цена (AUD)</th>
+        <th style="width:24%;">За кого е</th>
+        <th>Какво получава клиентът</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>2-Hour Trial</strong></td><td><strong>A$0 (без карта)</strong></td><td>Всеки за проба вечер</td><td>Таймерът НЕ тече до 1-ви вход! 25 търсения + 1 тест на PDF одитора, 6 застрахователя и Xero/MYOB + готов 1-клик Geely #300468A пример.</td></tr>
+      <tr><td><strong>STARTER</strong></td><td><strong>A$299 / 30 дни</strong></td><td>Малки частни / кеш сервизи</td><td>1 компютър · 150 търсения/седм. · 163 марки · 50 AU операции · Неограничени A4 оферти, ATO Tax Invoices (10% GST), Xero &amp; MYOB CSV.</td></tr>
+      <tr class="pro-row"><td><strong>PRO <span class="badge">ХИТ №1</span></strong></td><td><strong>A$449 / 30 дни</strong></td><td>Оценители &amp; активни сервизи</td><td>2 компютъра · 400 търсения/седм. · <strong>НЕОГРАНИЧЕН</strong> Capricorn/Pentana PDF одит, 6 застрахователя + Salvage/WOVR, Bulk eBay AU, Xero/MYOB/DMS CSV + REST конектор.</td></tr>
+      <tr><td><strong>TEAM</strong></td><td><strong>A$799 / 30 дни</strong></td><td>Големи сервизи / автопаркове</td><td>До 5 компютъра · 1,000 търсения/седм. · Всичко неограничено + приоритетна настройка и поддръжка от Мелбърн.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="facts-grid">
+    <div class="fact"><b>• Нулево обвързване:</b> 30-дневни планове през Stripe (AUD, 10% GST). Без 12-месечни договори и без скрити такси.</div>
+    <div class="fact"><b>• Изплаща се от 1-вата кола:</b> 1 хванат надценен детайл (A$600+) или спестен NO-ETA рент-а-кар (A$4,275) плаща PRO за 1 година.</div>
+    <div class="fact"><b>• Web + 1-клик Windows Desktop:</b> Никакви IT инсталации — влизат през Chrome/Edge и с 1 клик бутонът „Desktop App“ го закача на десктопа.</div>
+    <div class="fact"><b>• 100% поверителност (AU Privacy):</b> Офертите, снимките и маржовете на сервиза НИКОГА не се споделят с конкуренти или застрахователи.</div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h2>4. Готови телефонни скриптове за Сотир (чети ги естествено на австралийски английски)</h2>
+
+  <div class="script-box">
+    <div class="script-head"><span>СКРИПТ А — Студено обаждане към Smash Repair сервиз (собственик / оценител)</span><span>60–90 сек</span></div>
+    <div class="script-note">Тон: спокоен, колегиален („mate“), без агресивно продаване. Отваряне → Удар → Линк за 2-часовия безплатен тест.</div>
+    <div class="script-en">
+      <strong>[Отваряне]:</strong> "G'day mate, Sotir here from Digital World AU in Melbourne — am I speaking with the owner or estimator at [Shop Name]? Look, I won't keep you — I know you're flat out on the floor. Quick question: are you guys still stuck quoting private jobs at 9 PM or manually checking Capricorn dealer PDFs line-by-line?"<br/>
+      <strong>[Удар — нямаме аналог]:</strong> "We built a Melbourne tool called <strong>AutoQuote AU</strong> that sits right alongside iBodyshop and EstImage — doesn't replace them. Two things no other Aussie software does: First, snap one yard photo and get an 88-second NTAR/LTAR first draft with live AU wrecker prices across 163 makes, 50 labour ops including EV safety, and 1-click Xero or MYOB AU CSV. Second, drop any Capricorn or Pentana dealer PDF in and in 1.4 seconds it splits Dealer List RRP vs your Capricorn Trade Net margin and flags any 'EX CHINA / NO ETA' backorders that could trap you in a $4,000 hire-car nightmare before you strip the car."<br/>
+      <strong>[Затваряне към Trial]:</strong> "I'm not asking you to buy anything on the phone, mate. We've got a free 2-Hour Trial — no credit card, and the timer stays paused until you log in at your desk tonight. Mind if I text or email you the link right now so you can drop one real Capricorn PDF or yard photo in and see for yourself?"
+    </div>
+  </div>
+
+  <div class="script-box">
+    <div class="script-head"><span>СКРИПТ Б — Обаждане към Независим Автооценител (VSRI, Autohaus, Prestige, OA)</span><span>Цел: PRO A$449/м</span></div>
+    <div class="script-en">
+      "G'day [Name], Sotir calling from Digital World AU in Melbourne. We built <strong>AutoQuote AU</strong> with input from veteran Melbourne motor assessors specifically to kill the manual slog of auditing dealer and repairer PDFs. Drop any Capricorn or Pentana PDF in and in 1.4 seconds it splits List RRP vs Trade Net margin line-by-line, flags EX CHINA / NO ETA backorders with 45-day credit-hire demurrage risk, benchmarks parts against live AU wrecker pricing, and runs all 6 AU insurer write-off thresholds plus Pickles/Manheim salvage break-even and Austroads WOVR checks. We even pre-loaded a real Melbourne Geely EX5 Capricorn sample inside Step 2 so you can test it in 30 seconds — free 2-hour trial, no card. Can I text you the link so you can have a quick squiz?"
+    </div>
+  </div>
+
+  <div class="script-box hot">
+    <div class="script-head"><span>СКРИПТ В — „Правилото на 15-те минути“ (веднага щом видиш имейл [AQ-TRIAL-...])</span><span>3× по-високи продажби!</span></div>
+    <div class="script-en">
+      "G'day [Name], Sotir from AutoQuote AU here in Melbourne — saw you just kicked off your 2-hour trial! Just a quick courtesy call to make sure everything opened smoothly. Have you tried dropping one of your own Capricorn PDFs into Step 2 yet, or clicking the 1-click Geely sample? If you've got 2 minutes right now, I'll show you the List-vs-Net toggle and the Xero/MYOB export so you get full value out of your trial."
+    </div>
+  </div>
+
+  <div class="script-box sms">
+    <div class="script-head"><span>СКРИПТ Г — SMS / WhatsApp веднага след разговора (пращай до 60 сек след затваряне!)</span><span>Копирай и прати</span></div>
+    <div class="script-en">
+      G'day [Name], Sotir here from Digital World AU (Melbourne) — great chatting just now! Here's your free 2-Hour AutoQuote AU trial (no card — timer pauses until you sign in): https://digitalworldau.com/autoquote-au/ — Quick tip: click "Step 2 -&gt; Load Geely Capricorn #300468A Sample" (or drop in one of your own dealer PDFs) to see the List-vs-Net margin &amp; NO-ETA hire-car check in 1.4 seconds. Sing out anytime on +61 423 269 586!
+    </div>
+  </div>
+
+  <h2>5. Броня срещу 8-те най-чести възражения (готови отговори за Сотир)</h2>
+  <div class="obj-grid">
+    <div class="obj">
+      <div class="q">1. „Вече ползваме iBodyshop / EstImage / AudaNet.“</div>
+      <div class="a">"Perfect — don't touch them! AutoQuote AU sits right alongside iBodyshop &amp; EstImage as a fast pre-audit &amp; private/fleet desk. It catches 65% write-offs &amp; NO-ETA backorders BEFORE you strip the car and exports clean DMS, Xero &amp; MYOB CSVs."</div>
+    </div>
+    <div class="obj">
+      <div class="q">2. „AI не вижда скритите щети зад бронята!“</div>
+      <div class="a">"100% agree, mate — no software has X-ray vision. It strips glare &amp; parked cars to draft visible panels in 88 sec, then automatically adds behind-the-bumper strip-down &amp; AS 5732 EV prompts. Your estimator always signs off."</div>
+    </div>
+    <div class="obj">
+      <div class="q">3. „A$299 / A$449 на месец е още един разход.“</div>
+      <div class="a">"Catching ONE overquoted part or ONE 'EX CHINA NO ETA' rim that traps a hire car for 45 days saves A$600 to A$4,275 on a single job. One car pays for the whole year — and zero lock-in contract, 30 days at a time."</div>
+    </div>
+    <div class="obj">
+      <div class="q">4. „Прати ми имейл / сега съм зает.“</div>
+      <div class="a">"No dramas at all, mate — I'll send a 3-line email with a real 1-page Melbourne Capricorn audit PDF attached so you can glance at it with your coffee tonight. What's the best email for the estimator desk?"</div>
+    </div>
+    <div class="obj">
+      <div class="q">5. „Имаме си PartsCheck и дилъри по Capricorn.“</div>
+      <div class="a">"Awesome — AutoQuote AU works straight off your Capricorn dealer PDFs and PartsCheck CSV pricebooks. Instead of eyeballing 20 lines for 'EX CHINA NO ETA' or 'NOT RETURN', it audits the whole sheet in 1.4 seconds."</div>
+    </div>
+    <div class="obj">
+      <div class="q">6. „Сложно ли е за инсталиране на компютрите?“</div>
+      <div class="a">"Zero IT headache — runs straight in Chrome or Edge on any Windows PC, and there's a 1-click 'Desktop App' button inside that pins it straight to your Windows desktop."</div>
+    </div>
+    <div class="obj">
+      <div class="q">7. „Споделяте ли нашите оферти със застрахователи?“</div>
+      <div class="a">"Never. Full Australian Privacy Principles compliance — your quotes, photos and margins belong 100% to your workshop and are never shared with insurers or other shops."</div>
+    </div>
+    <div class="obj">
+      <div class="q">8. „Оценителят ни е на 60+ г. и не обича сложни неща.“</div>
+      <div class="a">"We refined the Capricorn PDF audit flow with feedback from a 66-year-old Melbourne assessor with 30 years' experience. Big clean buttons: Upload PDF → Instant Audit → Export CSV or Print A4."</div>
+    </div>
+  </div>
+
+  <div class="schedule-bar">
+    <div><strong>СУТРЕШЕН ПРОЗОРЕЦ (07:15–08:30)</strong>Най-лесно се хваща собственикът преди лудницата. Звъни по 10–12 номера от CSV списъка (38 контакта).</div>
+    <div><strong>СЛЕДОБЕДЕН ПРОЗОРЕЦ (16:00–17:30)</strong>Точно когато сядат да пишат оферти и мисълта „пак до 21:00 ч.“ ги удря най-силно!</div>
+    <div><strong>ЛИЧНО ПОСЕЩЕНИЕ (ФЛАЕР 05B)</strong>В Pakenham, Berwick, Dandenong &amp; Moorabbin оставяш печатния флаер на рецепцията и пращаш Скрипт Г от паркинга.</div>
+  </div>
+
+  <div class="foot">
+    <span>Digital World AU · AutoQuote AU Internal Sales Playbook (Melbourne, Victoria)</span>
+    <span>Свързани файлове: MELBOURNE_38_TARGET_LEADS.csv · 05B_Melbourne_Workshop_Print_Flyer_PRINT_READY.pdf</span>
+  </div>
+</body>
+</html>`;
+  fs.writeFileSync(htmlFile, html, 'utf8');
+  await send('Page.navigate', { url: `file:///${htmlFile.replace(/\\/g, '/')}` });
+  await new Promise((r) => setTimeout(r, 250));
+  const pdf = await send('Page.printToPDF', {
+    printBackground: true,
+    preferCSSPageSize: true,
+    paperWidth: 8.27,
+    paperHeight: 11.69,
+    marginTop: 0,
+    marginBottom: 0,
+    marginLeft: 0,
+    marginRight: 0,
+  });
+  fs.writeFileSync(outPdfPath, Buffer.from(pdf.data, 'base64'));
+}
+
 async function renderPrintFlyerPdf({ send, tmpDir }, flyerJpgPath, outPdfPath) {
   const b64 = fs.readFileSync(flyerJpgPath).toString('base64');
   const htmlFile = path.join(tmpDir, 'flyer-print.html');
@@ -361,6 +600,7 @@ async function main() {
   const ig1Out = path.join(packDir, '08_IG_Carousel_Slide1_9PM_1x1.jpg');
   const ig2Out = path.join(packDir, '09_IG_Carousel_Slide2_Yard_Photo_1x1.jpg');
   const ig3Out = path.join(packDir, '10_IG_Carousel_Slide3_PDF_Audit_CTA_1x1.jpg');
+  const sotirBiblePdf = path.join(packDir, 'SOTIR_SALES_BIBLE_AUTOQUOTE_AU.pdf');
 
   if (fs.existsSync(dlFlyer)) fs.copyFileSync(dlFlyer, flyerOut);
   if (fs.existsSync(dlVideo)) fs.copyFileSync(dlVideo, rawVidOut);
@@ -368,6 +608,9 @@ async function main() {
   if (fs.existsSync(dlIg3)) fs.copyFileSync(dlIg3, ig3Out);
 
   await withCdpBrowser(async (ctx) => {
+    await renderSotirSalesBiblePdf(ctx, sotirBiblePdf);
+    console.log(`[Campaign Pack] Generated ${sotirBiblePdf}`);
+
     if (fs.existsSync(dlIg2)) {
       await renderFinishedCarouselSlide2(ctx, dlIg2, ig2Out);
       console.log(`[Campaign Pack] Generated ${ig2Out}`);
