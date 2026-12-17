@@ -4,10 +4,12 @@
     createStripeCheckout,
     fetchSaasPlans,
     loginAccountWithServer,
+    registerAccountWithServer,
     setStoredLicenseKey,
     setStoredSessionToken,
     verifyLicenseWithServer,
   } from '../lib/apiClient';
+  import { trackAutoQuoteEvent } from '../lib/analytics';
   import type { LicenseSession, SaasPlan, UserAccount, UserRole } from '../lib/apiClient';
   import LegalComplianceModal from './LegalComplianceModal.svelte';
 
@@ -27,7 +29,7 @@
     onAuthenticated: (payload: AuthSuccessPayload) => void;
   }
 
-  type AuthTab = 'key' | 'buy' | 'login';
+  type AuthTab = 'trial' | 'key' | 'buy' | 'login';
 
   let {
     initialError = '',
@@ -37,11 +39,19 @@
     onAuthenticated,
   }: Props = $props();
 
-  let activeTab = $state<AuthTab>('key');
+  let activeTab = $state<AuthTab>('trial');
   let submitting = $state(false);
   let errorMsg = $state('');
   let legalOpen = $state(false);
   let legalSection = $state<'privacy' | 'terms'>('privacy');
+
+  // Tab 0: Instant Free 2-Hour Trial Registration (No Credit Card)
+  let trialFullName = $state('');
+  let trialCompany = $state('');
+  let trialPhone = $state('');
+  let trialEmail = $state('');
+  let trialPassword = $state('');
+  let trialResellerCode = $state('');
 
   // Tab 1: Direct License Key
   let licenseInput = $state('');
@@ -65,6 +75,61 @@
   function switchTab(next: AuthTab) {
     activeTab = next;
     errorMsg = '';
+  }
+
+  async function handleStartFreeTrial(e: Event) {
+    e.preventDefault();
+    if (trialFullName.trim().length < 2) {
+      errorMsg = 'Enter your name (or estimator name) to start your free 2-Hour Trial.';
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trialEmail.trim())) {
+      errorMsg = 'Enter a valid work email address.';
+      return;
+    }
+    if (trialPassword.length < 8) {
+      errorMsg = 'Choose a password of at least 8 characters.';
+      return;
+    }
+    submitting = true;
+    errorMsg = '';
+    try {
+      const cleanRef = trialResellerCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const res = await registerAccountWithServer({
+        fullName: trialFullName.trim(),
+        companyName: trialCompany.trim() || undefined,
+        phone: trialPhone.trim() || undefined,
+        email: trialEmail.trim(),
+        password: trialPassword,
+        resellerCode: cleanRef || undefined,
+      });
+      if (!res.ok) {
+        errorMsg = res.error || 'Could not start your 2-Hour Trial. If you already registered, sign in on the Sign In tab.';
+        return;
+      }
+      if (res.sessionToken) setStoredSessionToken(res.sessionToken);
+      if (res.licenseKey) setStoredLicenseKey(res.licenseKey);
+      trackAutoQuoteEvent('autoquote_trial_started', {
+        tier: 'TRIAL',
+        valueAud: 0,
+        partnerCode: cleanRef,
+        licenseId: res.license?.id || '',
+      });
+      onAuthenticated({
+        licenseKey: res.licenseKey || '',
+        sessionToken: res.sessionToken,
+        session: res.license || {
+          valid: true,
+          tier: 'TRIAL',
+          remainingSeconds: 7200,
+          client: trialCompany.trim() || trialFullName.trim(),
+        },
+        user: res.user || null,
+        role: res.user?.role || 'USER',
+      });
+    } finally {
+      submitting = false;
+    }
   }
 
   async function handleUnlockKey(e?: Event) {
@@ -159,11 +224,16 @@
     buyingTier = tier;
     errorMsg = '';
     try {
+      const cleanRef = buyResellerCode.trim().toUpperCase() || undefined;
       const res = await createStripeCheckout({
         tier,
         email: buyEmail.trim(),
         clientName: buyClientName.trim(),
-        resellerCode: buyResellerCode.trim().toUpperCase() || undefined,
+        resellerCode: cleanRef,
+      });
+      trackAutoQuoteEvent('autoquote_checkout_started', {
+        tier,
+        partnerCode: cleanRef || '',
       });
       window.location.href = res.checkoutUrl;
     } catch (err) {
@@ -182,7 +252,9 @@
     }
 
     if (initialRefCode) {
-      buyResellerCode = initialRefCode.trim().toUpperCase();
+      const cleanRef = initialRefCode.trim().toUpperCase();
+      buyResellerCode = cleanRef;
+      trialResellerCode = cleanRef;
     }
     if (initialTab) {
       activeTab = initialTab;
@@ -195,12 +267,16 @@
     const urlMode = params.get('mode');
 
     if (urlRef) {
-      buyResellerCode = urlRef.trim().toUpperCase();
-      if (!initialTab) {
-        activeTab = 'buy';
+      const cleanRef = urlRef.trim().toUpperCase();
+      buyResellerCode = cleanRef;
+      trialResellerCode = cleanRef;
+      if (!initialTab && !urlMode) {
+        activeTab = 'trial';
       }
     }
-    if (urlMode === 'login') {
+    if (urlMode === 'trial') {
+      activeTab = 'trial';
+    } else if (urlMode === 'login') {
       activeTab = 'login';
     } else if (urlMode === 'buy') {
       activeTab = 'buy';
@@ -241,6 +317,14 @@
       <button
         type="button"
         class="gate-tab"
+        class:gate-tab--active={activeTab === 'trial'}
+        onclick={() => switchTab('trial')}
+      >
+        Free 2-Hr Trial
+      </button>
+      <button
+        type="button"
+        class="gate-tab"
         class:gate-tab--active={activeTab === 'key'}
         onclick={() => switchTab('key')}
       >
@@ -252,7 +336,7 @@
         class:gate-tab--active={activeTab === 'buy'}
         onclick={() => switchTab('buy')}
       >
-        Buy License (Stripe)
+        Buy Plan (AUD)
       </button>
       <button
         type="button"
@@ -260,12 +344,94 @@
         class:gate-tab--active={activeTab === 'login'}
         onclick={() => switchTab('login')}
       >
-        Manager Sign In
+        Sign In
       </button>
     </nav>
 
     <div class="gate-card__body">
-      {#if activeTab === 'key'}
+      {#if activeTab === 'trial'}
+        <h2 class="gate-heading">Start Your Free 2-Hour Trial (No Credit Card)</h2>
+        <p class="gate-lead">
+          Instant access to the full Australian workbench: <strong>88-sec yard photo drafts</strong>, <strong>1-click Capricorn/Pentana PDF audit</strong> (with pre-loaded Geely #300468A sample), <strong>6 AU insurer write-off rules</strong>, and <strong>Xero / MYOB AU CSV</strong>.
+        </p>
+
+        <form class="gate-form" onsubmit={handleStartFreeTrial}>
+          <div class="gate-grid">
+            <label class="gate-field">
+              <span class="gate-field__label">Your Name *</span>
+              <input
+                class="gate-field__input"
+                type="text"
+                bind:value={trialFullName}
+                placeholder="e.g. Mark Thompson"
+                required
+              />
+            </label>
+            <label class="gate-field">
+              <span class="gate-field__label">Workshop / Assessing Business</span>
+              <input
+                class="gate-field__input"
+                type="text"
+                bind:value={trialCompany}
+                placeholder="e.g. Dandenong Smash Repairs"
+              />
+            </label>
+          </div>
+
+          <div class="gate-grid">
+            <label class="gate-field">
+              <span class="gate-field__label">Work Email *</span>
+              <input
+                class="gate-field__input"
+                type="email"
+                bind:value={trialEmail}
+                placeholder="estimator@workshop.com.au"
+                required
+              />
+            </label>
+            <label class="gate-field">
+              <span class="gate-field__label">AU Mobile / Phone (for support)</span>
+              <input
+                class="gate-field__input"
+                type="tel"
+                bind:value={trialPhone}
+                placeholder="04XX XXX XXX"
+              />
+            </label>
+          </div>
+
+          <div class="gate-grid">
+            <label class="gate-field">
+              <span class="gate-field__label">Create Password (8+ chars) *</span>
+              <input
+                class="gate-field__input"
+                type="password"
+                bind:value={trialPassword}
+                placeholder="Min. 8 characters"
+                minlength="8"
+                required
+              />
+            </label>
+            <label class="gate-field">
+              <span class="gate-field__label">Partner / Referral Code (optional)</span>
+              <input
+                class="gate-field__input"
+                type="text"
+                bind:value={trialResellerCode}
+                placeholder="e.g. JUSTIN or MELBOURNE"
+              />
+            </label>
+          </div>
+
+          {#if errorMsg}
+            <div class="gate-error" role="alert">{errorMsg}</div>
+          {/if}
+
+          <button class="gate-submit" type="submit" disabled={submitting}>
+            {submitting ? 'Setting up your workshop session...' : 'Start Instant Free 2-Hour Trial →'}
+          </button>
+        </form>
+      {:else if activeTab === 'key'}
         <h2 class="gate-heading">Unlock AutoQuote AU with Your License Key</h2>
         <p class="gate-lead">
           Your <strong>AQAU-...</strong> license key is your account and direct link to DigitalWorld AU. Enter it once — this computer is remembered automatically and bound securely to your license.

@@ -96,13 +96,17 @@ test('Rust/Wasm smash_quote_engine matches Estimate #107 to the exact cent and v
   }
 });
 
-test('Astro production build outputs clean dist/ with Zero-Trust pre-auth shell and Wasm binary', () => {
+test('Astro production build outputs clean dist/ with instant SSR Landing SEO & Wasm binary', () => {
   const indexHtmlPath = path.join(distDir, 'index.html');
   assert.ok(fs.existsSync(indexHtmlPath), 'dist/index.html must exist after npm run build');
   const html = fs.readFileSync(indexHtmlPath, 'utf8');
 
   assert.match(html, /AutoQuote AU/);
-  assert.match(html, /Verifying cryptographic license/);
+  assert.match(html, /Stop Quoting at 9 PM/);
+  assert.match(html, /Capricorn/);
+  assert.match(html, /GTM-KHPCXK3R/);
+  assert.match(html, /SoftwareApplication/);
+  assert.doesNotMatch(html, /Verifying cryptographic license/, 'SSR landing must render full marketing HTML instead of a blocking license spinner');
   assert.doesNotMatch(html, /LYLE B JONES/, 'Pre-auth SSR HTML must not leak estimate owner PII');
   assert.doesNotMatch(html, /\b(TODO|FIXME)\b|lorem ipsum/i);
 

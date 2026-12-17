@@ -39,6 +39,39 @@ const {
     <meta name="apple-mobile-web-app-title" content="AutoQuote AU" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        name: 'AutoQuote AU',
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'Web, Windows',
+        url: 'https://autoquote.digitalworldau.com/',
+        description,
+        areaServed: { '@type': 'Country', name: 'Australia' },
+        offers: [
+          { '@type': 'Offer', name: '2-Hour Preview Trial', price: '0', priceCurrency: 'AUD' },
+          { '@type': 'Offer', name: 'Solo Assessor (Starter)', price: '299', priceCurrency: 'AUD' },
+          { '@type': 'Offer', name: 'High-Volume Assessor (Pro)', price: '449', priceCurrency: 'AUD' },
+          { '@type': 'Offer', name: 'Workshop & Assessing Team', price: '799', priceCurrency: 'AUD' },
+        ],
+      })}
+    />
+    <!-- Digital World AU Unified GTM & Google Ads Tag (GTM-KHPCXK3R + AW-18599905732) -->
+    <script is:inline>
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+      window.gtag('js', new Date());
+      window.gtag('config', 'AW-18599905732');
+      window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
+      (function () {
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-KHPCXK3R';
+        document.head.appendChild(s);
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

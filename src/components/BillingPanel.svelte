@@ -8,6 +8,7 @@
     stackTopUpKeyWithServer,
   } from '../lib/apiClient';
   import type { LicenseSession, SaasPlan, UserAccount, UserRole } from '../lib/apiClient';
+  import { trackAutoQuoteEvent } from '../lib/analytics';
   import { formatAud } from '../lib/wasmEngine';
 
   interface Props {
@@ -61,13 +62,18 @@
     checkoutTier = tier;
     errorMsg = '';
     try {
+      const cleanRef = partnerCode.trim().toUpperCase() || undefined;
       const res = await createStripeCheckout({
         tier,
         email: billingEmail.trim() || undefined,
         clientName: billingClient.trim() || undefined,
-        resellerCode: partnerCode.trim().toUpperCase() || undefined,
+        resellerCode: cleanRef,
         existingLicenseId:
           licenseSession.id && licenseSession.tier !== 'ADMIN' ? licenseSession.id : undefined,
+      });
+      trackAutoQuoteEvent('autoquote_checkout_started', {
+        tier,
+        partnerCode: cleanRef || '',
       });
       window.location.href = res.checkoutUrl;
     } catch (err) {

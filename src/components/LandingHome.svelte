@@ -1,7 +1,8 @@
 <script lang="ts">
   import LegalComplianceModal from './LegalComplianceModal.svelte';
+  import { trackAutoQuoteEvent } from '../lib/analytics';
 
-  type AuthTab = 'key' | 'buy' | 'login';
+  type AuthTab = 'trial' | 'key' | 'buy' | 'login';
 
   interface Props {
     resellerCode?: string;
@@ -332,8 +333,8 @@
         <button type="button" class="lp-btn lp-btn--subtle lp-btn--sm lp-hide-sm" onclick={() => onOpenAuth('login')}>
           Manager / Partner Login
         </button>
-        <button type="button" class="lp-btn lp-btn--primary lp-btn--sm" onclick={() => onOpenAuth('buy')}>
-          Get License →
+        <button type="button" class="lp-btn lp-btn--primary lp-btn--sm" onclick={() => onOpenAuth('trial')}>
+          Free 2-Hr Trial →
         </button>
       </div>
     </div>
@@ -345,9 +346,9 @@
       <div class="lp-container">
         {#if resellerCode}
           <div class="lp-ref-banner" role="status">
-            <span>Partner Referral Active: <strong>{resellerCode}</strong> — applied automatically at checkout</span>
-            <button type="button" class="lp-ref-cta" onclick={() => onOpenAuth('buy')}>
-              Open Checkout →
+            <span>Partner Referral Active: <strong>{resellerCode}</strong> — applied automatically to your Free Trial &amp; Checkout</span>
+            <button type="button" class="lp-ref-cta" onclick={() => onOpenAuth('trial')}>
+              Start Free 2-Hr Trial →
             </button>
           </div>
         {/if}
@@ -368,11 +369,11 @@
             </p>
 
             <div class="lp-cta-row">
-              <button type="button" class="lp-btn lp-btn--primary" onclick={() => onOpenAuth('key')}>
-                Sign In / Unlock Portal →
+              <button type="button" class="lp-btn lp-btn--primary" onclick={() => onOpenAuth('trial')}>
+                Start Free 2-Hour Trial (No Card) →
               </button>
               <button type="button" class="lp-btn lp-btn--teal" onclick={() => onOpenAuth('buy')}>
-                Activate License (Stripe AUD)
+                Activate Plan (Stripe AUD)
               </button>
               <a
                 href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
@@ -385,9 +386,13 @@
             </div>
 
             <div class="lp-hero__meta">
-              <span>Already have an email login?</span>
+              <span>Already have a key or login?</span>
+              <button type="button" class="lp-text-link" onclick={() => onOpenAuth('key')}>
+                Enter License Key →
+              </button>
+              <span class="lp-meta-sep" aria-hidden="true">·</span>
               <button type="button" class="lp-text-link" onclick={() => onOpenAuth('login')}>
-                Open Manager / Partner Sign In →
+                Sign In →
               </button>
               <span class="lp-meta-sep" aria-hidden="true">·</span>
               <a href="tel:+61423269586" class="lp-text-link">Melbourne Desk: +61 423 269 586</a>
@@ -694,15 +699,12 @@
               </ul>
               {#if plan.tier === 'TRIAL'}
                 <div class="lp-plan-actions">
-                  <button type="button" class="lp-btn lp-btn--ghost lp-btn--full" onclick={() => onOpenAuth('key')}>
-                    Enter Issued Trial Key →
+                  <button type="button" class="lp-btn lp-btn--primary lp-btn--full" onclick={() => onOpenAuth('trial')}>
+                    Start Instant 2-Hour Trial (No Card) →
                   </button>
-                  <a
-                    href="mailto:hello@digitalworldau.com?subject=AutoQuote%20AU%202-Hour%20Trial%20Key"
-                    class="lp-trial-req"
-                  >
-                    Request a 2h Trial Key via Email
-                  </a>
+                  <button type="button" class="lp-trial-req lp-trial-req--btn" onclick={() => onOpenAuth('key')}>
+                    Already issued an AQAU-... key? Unlock here
+                  </button>
                 </div>
               {:else}
                 <button
@@ -747,11 +749,14 @@
           </p>
         </div>
         <div class="lp-cta-row">
-          <button type="button" class="lp-btn lp-btn--primary" onclick={() => onOpenAuth('key')}>
-            Enter License Key →
+          <button type="button" class="lp-btn lp-btn--primary" onclick={() => onOpenAuth('trial')}>
+            Start Free 2-Hour Trial (No Card) →
+          </button>
+          <button type="button" class="lp-btn lp-btn--ghost" onclick={() => onOpenAuth('key')}>
+            Enter License Key
           </button>
           <button type="button" class="lp-btn lp-btn--ghost" onclick={() => onOpenAuth('login')}>
-            Manager / Partner Sign In
+            Sign In
           </button>
         </div>
       </div>
@@ -780,6 +785,34 @@
       </div>
     </div>
   </footer>
+
+  <!-- Floating Melbourne WhatsApp Desk Pill (Desktop) & Mobile Sticky Conversion Bar -->
+  <a
+    href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27m%20checking%20out%20AutoQuote%20AU%20and%20have%20a%20quick%20question."
+    target="_blank"
+    rel="noopener"
+    class="lp-wa-float"
+    onclick={() => trackAutoQuoteEvent('autoquote_whatsapp_click')}
+  >
+    <span class="lp-wa-dot" aria-hidden="true"></span>
+    <span>WhatsApp Melbourne Desk ↗</span>
+  </a>
+
+  <nav class="lp-mobile-bar" aria-label="Quick mobile actions">
+    <a href="tel:+61423269586" class="lp-mbar-btn lp-mbar-btn--call">Call AU</a>
+    <a
+      href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27d%20like%20to%20test%20AutoQuote%20AU%20(Free%202-Hour%20Trial)."
+      target="_blank"
+      rel="noopener"
+      class="lp-mbar-btn lp-mbar-btn--wa"
+      onclick={() => trackAutoQuoteEvent('autoquote_whatsapp_click')}
+    >
+      WhatsApp
+    </a>
+    <button type="button" class="lp-mbar-btn lp-mbar-btn--trial" onclick={() => onOpenAuth('trial')}>
+      Free 2-Hr Trial →
+    </button>
+  </nav>
 </div>
 
 <LegalComplianceModal
@@ -2024,6 +2057,98 @@
     &:hover {
       color: #fff;
       text-decoration: underline;
+    }
+  }
+
+  .lp-trial-req--btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+    padding: 0.25rem 0;
+  }
+
+  .lp-wa-float {
+    display: none;
+
+    @media (min-width: 768px) {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 95;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.72rem 1.15rem;
+      border-radius: 999px;
+      background: #0b1528;
+      border: 1.5px solid #10b981;
+      color: #f8fafc;
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-decoration: none;
+      box-shadow: 0 14px 32px rgba(2, 6, 23, 0.45);
+      transition: transform 0.16s ease, background 0.16s ease;
+
+      &:hover {
+        transform: translateY(-2px);
+        background: #064e3b;
+      }
+    }
+  }
+
+  .lp-wa-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.24);
+  }
+
+  .lp-mobile-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 96;
+    display: grid;
+    grid-template-columns: 0.9fr 1fr 1.35fr;
+    gap: 0.45rem;
+    padding: 0.55rem 0.65rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+    background: rgba(11, 21, 40, 0.96);
+    border-top: 1px solid rgba(245, 158, 11, 0.35);
+    backdrop-filter: blur(10px);
+
+    @media (min-width: 768px) {
+      display: none;
+    }
+  }
+
+  .lp-mbar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 800;
+    text-decoration: none;
+    border: none;
+    cursor: pointer;
+
+    &--call {
+      background: #1e293b;
+      color: #f8fafc;
+    }
+
+    &--wa {
+      background: #059669;
+      color: #ffffff;
+    }
+
+    &--trial {
+      background: #f59e0b;
+      color: #0b1528;
     }
   }
 </style>

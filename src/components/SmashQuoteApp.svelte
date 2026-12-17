@@ -64,6 +64,7 @@
     buildXeroInvoiceCsv,
     triggerCsvDownload,
   } from '../lib/accountingExport';
+  import { trackAutoQuoteEvent } from '../lib/analytics';
 
   type TabId =
     | 'editor'
@@ -76,9 +77,9 @@
     | 'billing'
     | 'admin';
 
-  let authChecking = $state(true);
+  let authChecking = $state(false);
   let showAuthGate = $state(false);
-  let authGateTab = $state<'key' | 'buy' | 'login'>('key');
+  let authGateTab = $state<'trial' | 'key' | 'buy' | 'login'>('trial');
   let landingRefCode = $state('');
   let licenseSession = $state<LicenseSession | null>(null);
   let currentUser = $state<UserAccount | null>(null);
@@ -373,7 +374,7 @@
     }
   }
 
-  function openAuthGate(tab: 'key' | 'buy' | 'login') {
+  function openAuthGate(tab: 'trial' | 'key' | 'buy' | 'login') {
     authGateTab = tab;
     licenseError = '';
     showAuthGate = true;
@@ -530,11 +531,16 @@
       const stripeSessionId = params.get('session_id');
 
       if (checkoutStatus === 'success' && stripeSessionId) {
+        authChecking = true;
         window.history.replaceState({}, '', window.location.pathname);
         try {
           const fulfillment = await verifyStripeCheckoutSession(stripeSessionId);
           if (fulfillment.paid && fulfillment.licenseKey) {
             setStoredLicenseKey(fulfillment.licenseKey);
+            trackAutoQuoteEvent('autoquote_paid_purchase', {
+              tier: fulfillment.tier || 'STARTER',
+              licenseId: fulfillment.licenseId || '',
+            });
             const me = await fetchAuthMe();
             const check = await verifyLicenseWithServer(fulfillment.licenseKey);
             if (check.valid) {
@@ -567,6 +573,7 @@
     const existingKey = getStoredLicenseKey();
 
     if (existingSession || existingKey) {
+      authChecking = true;
       const me = await fetchAuthMe();
       if (me.license?.valid) {
         startLicenseSession(me.license, me.user, me.role);
@@ -634,6 +641,9 @@
       if (urlKey.startsWith('AQAU-')) {
         showAuthGate = true;
         authGateTab = 'key';
+      } else if (urlMode === 'trial') {
+        showAuthGate = true;
+        authGateTab = 'trial';
       } else if (urlMode === 'login' || pathname === '/login' || pathname === '/login/') {
         showAuthGate = true;
         authGateTab = 'login';
@@ -697,7 +707,7 @@
   <div style="min-height:100vh;display:grid;place-items:center;background:#0b111c;color:#cbd5e1;font-family:Inter,sans-serif;">
     <div style="text-align:center;">
       <div style="font-weight:800;font-size:1.15rem;color:#fff;margin-bottom:0.4rem;">AutoQuote AU</div>
-      <div style="font-size:0.84rem;color:#94a3b8;">Verifying cryptographic license &amp; account session...</div>
+      <div style="font-size:0.84rem;color:#94a3b8;">Securing workshop session...</div>
     </div>
   </div>
 {:else if !licenseSession}
