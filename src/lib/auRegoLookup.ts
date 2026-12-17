@@ -106,6 +106,8 @@ const WMI_PREFIX_MAP: Array<[string, string, string]> = [
   ['LSJ', 'MG Motor', 'China'],
   ['LGW', 'GWM / Haval', 'China'],
   ['LGX', 'BYD', 'China'],
+  ['L6T', 'Geely', 'China'],
+  ['LVV', 'Chery', 'China'],
   ['LRW', 'Tesla', 'China'],
   ['5YJ', 'Tesla', 'USA'],
   ['LSF', 'LDV', 'China'],

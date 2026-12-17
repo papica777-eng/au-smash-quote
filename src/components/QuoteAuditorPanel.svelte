@@ -98,7 +98,7 @@
         phone: '',
         mobile: '',
         ownerEmail: '',
-        vehicle: p.header.vehicle || '',
+        vehicle: p.header.vehicle || (vinDec.make ? `${vinDec.modelYear ? `${vinDec.modelYear} ` : ''}${vinDec.make}` : ''),
         make: vinDec.make || '',
         model: '',
         year: vinDec.modelYear ? String(vinDec.modelYear) : '',

@@ -30,7 +30,7 @@ export function parseAustralianQuoteLines(rawLinesInput, totalPages = 1) {
     .filter(Boolean);
 
   const header = {
-    shopName: rawLines[0] || '',
+    shopName: rawLines[0] && !/^(?:VehID#|VIN\b|EX\s)/i.test(rawLines[0]) ? rawLines[0] : '',
     shopAbn: '',
     estimateNo: '',
     quoteDate: '',
@@ -69,15 +69,32 @@ export function parseAustralianQuoteLines(rawLinesInput, totalPages = 1) {
       }
     }
 
+    // Standalone Customer / Capricorn Member block (e.g. "Pakenham Mechanical & Smash Repairs" above "Capricorn Member")
+    if (/^Capricorn\s+Member$/i.test(line) && idx > 0 && !header.owner) {
+      const prevCust = rawLines[idx - 1];
+      if (prevCust && !/^(?:Customer|Note|Please sign)/i.test(prevCust)) {
+        header.owner = prevCust;
+      }
+      const nextAddr = [rawLines[idx + 1], rawLines[idx + 2]]
+        .filter((s) => s && !/^(?:\*{2,}|Customer|Deliver|Specials|Page\s+\d)/i.test(s) && /\d/.test(s))
+        .join(', ');
+      if (nextAddr && !header.ownerAddress) header.ownerAddress = nextAddr;
+    }
+
     // Header key-value detection (supports both workshop and Pentana/Capricorn dealer formats)
     const abnM = line.match(/\bABN:?\s*(\d{2}\s*\d{3}\s*\d{3}\s*\d{3})\b/i) || line.match(/^ABN:\s*(.+)$/i);
     if (abnM && !header.shopAbn) header.shopAbn = abnM[1].trim();
 
     const estM = line.match(/^(?:Estimate|Quote|Inv(?:oice)?)\s*(?:No\.?|Number|#):?\s*([A-Z0-9-]{2,20})/i);
     if (estM && !header.estimateNo) header.estimateNo = estM[1].trim();
+    if (!header.estimateNo && /^\*\*QUOTE\*\*$/i.test(line)) {
+      const nextInv = (rawLines[idx + 1] || '').trim();
+      if (/^[0-9]{4,8}[A-Z]{0,2}$/.test(nextInv)) header.estimateNo = nextInv;
+    }
 
     const dateM =
       line.match(/^(?:Quote\s*)?Date:?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i) ||
+      line.match(/(?:^|\b|\d{2}:\d{2})(\d{2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+\d{4})\b/i) ||
       line.match(/\b(\d{1,2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+\d{4})\b/i);
     if (dateM && !header.quoteDate) header.quoteDate = dateM[1].trim();
 
@@ -168,12 +185,13 @@ export function parseAustralianQuoteLines(rawLinesInput, totalPages = 1) {
     }
 
     // Attach availability/ETA notes (e.g. STOCK, EX CHINA NO ETA, EX GEELY AUST SPECIAL ORDER PART)
+    // Preserve lastDealerPart across multi-page Pentana footer/header chrome until totals appear.
     if (lastDealerPart && DEALER_AVAILABILITY_RE.test(line)) {
       lastDealerPart.availabilityNote = lastDealerPart.availabilityNote
         ? `${lastDealerPart.availabilityNote} · ${line}`
         : line;
       continue;
-    } else if (lastDealerPart && !/^(?:Customer|Note|Deliver|Continued|Page\s+\d)/i.test(line)) {
+    } else if (lastDealerPart && /^(?:Sub-?Total|Total\b|Grand\s*Total|\$?[\d,]+\.\d{2}\s+\$?[\d,]+\.\d{2})/i.test(line)) {
       lastDealerPart = null;
     }
 
@@ -312,6 +330,16 @@ export function parseAustralianQuoteLines(rawLinesInput, totalPages = 1) {
           supplyType: 'OEM',
         });
       }
+    }
+  }
+
+  if (!header.shopName) {
+    if (header.supplierType) {
+      header.shopName = header.vin.startsWith('L6T')
+        ? 'Geely Authorized Parts Supplier (Capricorn Preferred)'
+        : header.supplierType;
+    } else if (rawLines[0]) {
+      header.shopName = rawLines[0];
     }
   }
 

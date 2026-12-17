@@ -687,4 +687,39 @@ test('Capricorn / Pentana DMS Dealer Quote Parser & Geely Berwick OEM Catalog (#
   assert.equal(seeded, 10);
   const found = searchLocalCatalog({ make: 'Geely', q: 'HEADLAMP', limit: 5 });
   assert.ok(found.some((it) => it.partNo === 'GE-6608130371' && Math.round(it.priceAudExGst * 100) === 117064));
+
+  // Real unpdf binary extraction layout regression: VehID# first, repeating page chrome, concatenated time+date, page-break EX SYDNEY 3-5 DAYS
+  const unpdfOrderedLines = [
+    'VehID# - L6TE21SB1VY018358',
+    '7 NONSTK GE-6608021645 BRACKET ASSY-FRT BUMPER MOUNTI 1 1 0 14.09 12.68 1 12.68',
+    'Customer',
+    'Pakenham Mechanical & Smash Repairs',
+    'Capricorn Member',
+    '1/17 Sette Circuit',
+    'PAKENHAM VIC 3810',
+    'We are a Capricorn Preferred Supplier for all brands',
+    '**QUOTE**',
+    '300468A',
+    '16:2803 DEC 2026',
+    'Page 1 of 2',
+    'Continued',
+    'EX SYDNEY 3-5 DAYS',
+    '8 NONSTK GE-8894778050B01 SENSOR-ULTRASONIC BLACK TEXTUR 1 1 0 60.18 54.16 1 54.16',
+    'EX MELB 3-5 DAYS',
+    '3150.44 315.04 3465.48',
+    'Sub-Total GST AMT TOTAL',
+  ];
+  const parsedRealOrder = parseAustralianQuoteLines(unpdfOrderedLines, 2);
+  assert.equal(parsedRealOrder.header.estimateNo, '300468A');
+  assert.equal(parsedRealOrder.header.quoteDate, '03 DEC 2026');
+  assert.equal(parsedRealOrder.header.owner, 'Pakenham Mechanical & Smash Repairs');
+  assert.equal(parsedRealOrder.header.ownerAddress, '1/17 Sette Circuit, PAKENHAM VIC 3810');
+  assert.match(parsedRealOrder.header.shopName, /Geely Authorized Parts Supplier/i);
+  assert.equal(parsedRealOrder.parts[0].availabilityNote, 'EX SYDNEY 3-5 DAYS');
+  assert.equal(parsedRealOrder.parts[1].availabilityNote, 'EX MELB 3-5 DAYS');
+
+  const { decodeVinDetails } = await import('../src/lib/auRegoLookup.ts');
+  const geelyVin = decodeVinDetails('L6TE21SB1VY018358');
+  assert.equal(geelyVin.make, 'Geely');
+  assert.equal(geelyVin.modelYear, 2027);
 });
