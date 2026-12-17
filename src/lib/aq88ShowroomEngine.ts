@@ -1,15 +1,12 @@
 /**
- * AQ-88 Need for Speed Underground Concrete Garage & Surface-Conformant Laser Diagnostic Engine
+ * AQ-88 Need for Speed Underground Concrete Garage & 100%-Interactive Surface-Conformant Laser Engine
  *
  * Features:
- *  - Full 3D Brutalist Poured-Concrete Garage Bay (curved concrete walls, columns, steel I-beam cross-brace)
- *  - 4 Overhead Glowing Emissive Linear LED Ceiling Tube Fixtures + volumetric halo glow
- *  - Wet polished dark concrete garage floor + atmospheric exponential depth fog
- *  - Physical 34cm-tall AQ-88 cylindrical turntable drum with stenciled "AQ-88 (AUSTRALIAN COLLISION BENCHMARK)"
- *  - Automotive MeshPhysicalMaterial clearcoat paint + glowing OEM Next-Gen LED DRL headlights
- *  - Clean metallic gunmetal default state + fiery single-zone surface-conformant topographic laser scan
- *  - Symmetric L/H + R/H raycasting across 5 zones (Bumper, Front Guard, Front Door, ADAS Grille, Chassis Sill)
- *  - Idle automatic diagnostic showcase sweep (f_0 -> f_9 -> f_19 -> f_29) yielding instantly to user cursor
+ *  - 100% Zero-Dead-Zone Vehicle Raycasting across 11 automotive zones (every exterior polygon + 4 CAD wheels!)
+ *  - Exact sub-mesh hover highlighting (never flips sides or misses hood, headlamps, rear doors, cabin, tub, or wheels)
+ *  - Hardware MSAA + Selective HDR UnrealBloomPass + Wet Concrete Floor Planar Reflector on real GPUs
+ *  - Physical 36cm AQ-88 cylindrical concrete turntable drum + 4 glowing overhead linear LED ceiling tubes
+ *  - Selective matte-rubber / glossy-clearcoat PBR roughnessMap + 3D CAD 6-twin-spoke alloy rims & amber brake calipers
  */
 
 import * as THREE from 'three';
@@ -17,25 +14,33 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
-export type DiagnosticZoneId = 'bumper' | 'guard' | 'door' | 'adas' | 'rail';
+export type DiagnosticZoneId =
+  | 'bumper'
+  | 'guard'
+  | 'adas'
+  | 'headlamp'
+  | 'bonnet'
+  | 'door'
+  | 'reardoor'
+  | 'rail'
+  | 'tub'
+  | 'cabin'
+  | 'wheel';
 
 export interface DiagnosticZoneSpec {
   id: DiagnosticZoneId;
   meshNames: readonly string[];
-  chipLabel: string;
   title: string;
-  metric: string;
   metaLine: string;
   warnLine: string;
-  shortLabel: string;
   colorHex: string;
   hotCoreHex: string;
-  oemPrice: string;
-  marketPrice: string;
-  statusTag: string;
-  savingsNote: string;
-  /** Camera offset when inspecting (X sign flips automatically to match whichever side faces viewer) */
   inspectPos: [number, number, number];
   inspectTarget: [number, number, number];
 }
@@ -43,97 +48,126 @@ export interface DiagnosticZoneSpec {
 export const DIAGNOSTIC_ZONES: readonly DiagnosticZoneSpec[] = [
   {
     id: 'bumper',
-    meshNames: ['Panel_FrontBumper'],
-    chipLabel: 'FR-Bumper',
+    meshNames: ['Panel_FrontBumper', 'Plate_Front_AQ88'],
     title: 'FR-BUMPER • MPN EB3B-17757 • 86% REPLACE',
-    metric: '86% REPLACE',
-    metaLine: 'OEM A$2,850 → AU WRECKER A$1,420',
+    metaLine: 'OEM A$2,850 → NSW WRECKER A$1,420',
     warnLine: 'SAVED A$1,430 • CAPRICORN VERIFIED',
-    shortLabel: 'FR-BUMPER • 86% REPLACE',
     colorHex: '#FF4422',
     hotCoreHex: '#FFB088',
-    oemPrice: 'A$2,850',
-    marketPrice: 'A$1,420',
-    statusTag: '[MATCHED]',
-    savingsNote: 'Save A$1,430 vs OEM · NSW Wrecker Live Match',
-    inspectPos: [2.85, 0.88, 3.85],
+    inspectPos: [3.25, 0.92, 4.15],
     inspectTarget: [0.0, 0.56, 2.05],
   },
   {
     id: 'guard',
     meshNames: ['Panel_LH_FrontGuard', 'Panel_RH_FrontGuard'],
-    chipLabel: 'Front Guard',
     title: 'R/H FRONT GUARD • 54% REPAIR',
-    metric: '54% REPAIR',
     metaLine: 'NTAR 3.8H • VIC SALVAGE A$680',
     warnLine: 'ADAS RADAR CHECK REQUIRED',
-    shortLabel: 'FRONT GUARD • 54% REPAIR',
     colorHex: '#FF8A00',
     hotCoreHex: '#FFE099',
-    oemPrice: 'A$1,240',
-    marketPrice: 'A$680',
-    statusTag: '[VIC STOCK]',
-    savingsNote: 'Save A$560 vs OEM · VIC Salvage Live Match',
-    inspectPos: [3.95, 1.04, 2.55],
+    inspectPos: [4.25, 1.08, 2.75],
     inspectTarget: [0.45, 0.88, 1.42],
+  },
+  {
+    id: 'adas',
+    meshNames: ['Sensor_ADAS_Grille', 'Grille_CAD_Bars', 'Badge_Stealth_AQ'],
+    title: 'ADAS RADAR BRACKET • CALIBRATION',
+    metaLine: 'EX CHINA BACKORDER → LOCAL VIC A$580',
+    warnLine: '45-DAY HIRE DEMURRAGE AVOIDED',
+    colorHex: '#F59E0B',
+    hotCoreHex: '#FEF08A',
+    inspectPos: [1.85, 1.12, 4.35],
+    inspectTarget: [0.0, 0.94, 2.25],
+  },
+  {
+    id: 'headlamp',
+    meshNames: ['Panel_LH_Headlamp', 'Panel_RH_Headlamp', 'Lights_DRL_Front'],
+    title: 'BI-LED HEADLAMP ASSY • OPTICS CHECK',
+    metaLine: 'OEM A$1,690 → AU RECYCLED A$790',
+    warnLine: 'LUG & BEAM AIM CHECK • SAVED A$900',
+    colorHex: '#F59E0B',
+    hotCoreHex: '#FEF08A',
+    inspectPos: [3.15, 1.12, 3.95],
+    inspectTarget: [0.48, 0.96, 2.18],
+  },
+  {
+    id: 'bonnet',
+    meshNames: ['Panel_Bonnet'],
+    title: 'CLAMSHELL BONNET • GAP & HINGE CHECK',
+    metaLine: 'NTAR 1.8H ALIGNMENT & FEATHER BLEND',
+    warnLine: '0.0 MM LATCH DEVIATION • PASS',
+    colorHex: '#F59E0B',
+    hotCoreHex: '#FDE68A',
+    inspectPos: [3.65, 1.52, 3.85],
+    inspectTarget: [0.0, 1.08, 1.65],
   },
   {
     id: 'door',
     meshNames: ['Panel_LH_FrontDoor', 'Panel_RH_FrontDoor'],
-    chipLabel: 'Door Blend',
-    title: 'FRONT DOOR SKIN • 32% BLEND',
-    metric: '32% BLEND',
+    title: 'FRONT CAB DOOR • 32% COLOUR BLEND',
     metaLine: 'NTAR 2.6H • 2K CLEARCOAT BLEND A$410',
-    warnLine: 'SPECTRO COLOUR MATCH • 0.0% GLARE',
-    shortLabel: 'DOOR SKIN • 32% BLEND',
+    warnLine: 'ADJACENT METALLIC MATCH VERIFIED',
     colorHex: '#F59E0B',
     hotCoreHex: '#FDE68A',
-    oemPrice: 'A$690',
-    marketPrice: 'A$410',
-    statusTag: '[APPROVED]',
-    savingsNote: 'Adjacent metallic blend · Booth & 2K allowance verified',
-    inspectPos: [4.35, 1.05, 0.75],
-    inspectTarget: [0.45, 0.86, 0.35],
+    inspectPos: [4.65, 1.10, 0.95],
+    inspectTarget: [0.45, 0.88, 0.35],
   },
   {
-    id: 'adas',
-    meshNames: ['Sensor_ADAS_Grille'],
-    chipLabel: 'ADAS Radar',
-    title: 'ADAS FRONT RADAR • CALIBRATION',
-    metric: 'CALIB REQ',
-    metaLine: 'PRE/POST SCAN • OEM CALIB A$580',
-    warnLine: 'EX CHINA BACKORDER AVOIDED',
-    shortLabel: 'ADAS RADAR • CALIB REQ',
-    colorHex: '#F59E0B',
-    hotCoreHex: '#FEF08A',
-    oemPrice: 'A$580',
-    marketPrice: 'A$580',
-    statusTag: '[COMPLIANT]',
-    savingsNote: 'OEM Dynamic + Static Radar Calibration Certificate',
-    inspectPos: [1.55, 1.08, 4.15],
-    inspectTarget: [0.0, 0.94, 2.25],
+    id: 'reardoor',
+    meshNames: ['Panel_LH_RearDoor', 'Panel_RH_RearDoor'],
+    title: 'REAR DUAL-CAB DOOR • LASER STRAIGHT',
+    metaLine: '0.0 MM SEAL & HINGE TOLERANCE',
+    warnLine: 'NO PANEL LABOUR REQUIRED • PASS',
+    colorHex: '#10B981',
+    hotCoreHex: '#A7F3D0',
+    inspectPos: [4.75, 1.12, -0.35],
+    inspectTarget: [0.45, 0.88, -0.42],
   },
   {
     id: 'rail',
     meshNames: ['Chassis_Sill_LH', 'Chassis_Sill_RH'],
-    chipLabel: 'Chassis Rail',
-    title: 'CHASSIS RAIL • 0.0% DEV • WOVR PASS',
-    metric: '0.0% DEV',
-    metaLine: 'IAG / NRMA 65% PAV THRESHOLD: PASS',
-    warnLine: 'SHA-256 STRUCTURAL SEAL READY',
-    shortLabel: 'CHASSIS RAIL • WOVR PASS',
+    title: 'CHASSIS SILL & WOVR • 0.0% DEV',
+    metaLine: '31.4% PAV RATIO • IAG 65% PASS',
+    warnLine: 'BELOW STATUTORY WRITE-OFF THRESHOLD',
     colorHex: '#10B981',
     hotCoreHex: '#A7F3D0',
-    oemPrice: 'LASER',
-    marketPrice: '0.0 mm',
-    statusTag: '[WOVR PASS]',
-    savingsNote: 'Structural Sill Within ±0.3 mm OEM Laser Tolerance',
-    inspectPos: [4.45, 0.82, 0.45],
+    inspectPos: [4.65, 0.84, 0.55],
     inspectTarget: [0.52, 0.44, -0.05],
   },
+  {
+    id: 'tub',
+    meshNames: ['Panel_RearTub', 'Plate_Rear_AQ88', 'Lights_Tail_Rear'],
+    title: 'REAR UTE TUB & TAILGATE • INTACT',
+    metaLine: 'REAR QUARTER & TOWBAR ALIGNED',
+    warnLine: 'PRE-EXISTING WEAR EXCLUDED • PASS',
+    colorHex: '#10B981',
+    hotCoreHex: '#A7F3D0',
+    inspectPos: [4.95, 1.18, -3.15],
+    inspectTarget: [0.0, 0.86, -1.75],
+  },
+  {
+    id: 'cabin',
+    meshNames: ['Panel_RoofCabin'],
+    title: 'CABIN PILLARS & WINDSCREEN ADAS',
+    metaLine: 'FORWARD CAMERA MOUNT & A-PILLAR',
+    warnLine: 'CABIN STRUCTURAL CELL • PASS',
+    colorHex: '#38BDF8',
+    hotCoreHex: '#BAE6FD',
+    inspectPos: [4.55, 1.62, 2.25],
+    inspectTarget: [0.0, 1.32, 0.25],
+  },
+  {
+    id: 'wheel',
+    meshNames: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR', 'Chassis_WheelLiners'],
+    title: '18" ALLOY & SUSPENSION • ALIGN SCAN',
+    metaLine: '4-WHEEL CAMBER & STEERING RACK CHECK',
+    warnLine: '0.0° THRUST DEVIATION • PASS',
+    colorHex: '#38BDF8',
+    hotCoreHex: '#BAE6FD',
+    inspectPos: [3.95, 0.78, 2.45],
+    inspectTarget: [0.65, 0.44, 1.55],
+  },
 ] as const;
-
-export type ScanPhase = 'loading' | 'scanning' | 'locked' | 'error';
 
 export interface ProjectedAnchor {
   x: number;
@@ -153,7 +187,7 @@ export interface ShowroomEngineHandle {
   focusZone: (zoneId: DiagnosticZoneId | null) => void;
   setExternalHover: (zoneId: DiagnosticZoneId | null) => void;
   triggerTour: () => void;
-  setXrayMode: (enabled: boolean) => void;
+  setSurfaceMeshMode: (enabled: boolean) => void;
   setAutoRotate: (enabled: boolean) => void;
   setInteractive: (enabled: boolean) => void;
   resetCamera: () => void;
@@ -162,7 +196,6 @@ export interface ShowroomEngineHandle {
   dispose: () => void;
 }
 
-// Wide heroic Need for Speed garage stance: shows ceiling LED tubes overhead, full truck center, and AQ-88 drum stencil foreground
 const DEFAULT_CAMERA_POS = new THREE.Vector3(5.65, 1.18, 5.25);
 const DEFAULT_CAMERA_TARGET = new THREE.Vector3(-0.06, 0.76, -0.08);
 const PLINTH_HEIGHT = 0.36;
@@ -172,7 +205,6 @@ const MODEL_URL = '/models/aq88_ute_rhd_pbr.glb';
 const TOUR_SEQUENCE: ReadonlyArray<DiagnosticZoneId | null> = [
   'guard',
   'bumper',
-  'door',
   'adas',
   'rail',
   null,
@@ -210,7 +242,7 @@ const LASER_FRAG = /* glsl */ `
     float p = coord * freq;
     float fw = max(fwidth(p), 0.0004);
     float d = abs(fract(p - 0.5) - 0.5) / fw;
-    return 1.0 - smoothstep(widthPx * 0.5, widthPx * 0.5 + 1.1, d);
+    return 1.0 - smoothstep(widthPx * 0.5, widthPx * 0.5 + 1.15, d);
   }
 
   void main() {
@@ -219,36 +251,39 @@ const LASER_FRAG = /* glsl */ `
     vec3 n = normalize(vNormalW);
     vec3 v = normalize(vViewPos);
     float ndotv = abs(dot(n, v));
-    float fresnel = pow(1.0 - ndotv, 2.15);
+    float fresnel = pow(1.0 - ndotv, 2.1);
 
-    // Dense curved topographic contour lines (Need for Speed / CAD laser scan mesh)
-    float gx = crispGrid(vWorldPos.x, 28.0, 0.88);
-    float gy = crispGrid(vWorldPos.y - uTime * 0.018, 28.0, 0.88);
-    float gz = crispGrid(vWorldPos.z, 28.0, 0.88);
+    // Dense curved topographic contour lines hugging panel curvature
+    float gx = crispGrid(vWorldPos.x, 28.0, 0.85);
+    float gy = crispGrid(vWorldPos.y - uTime * 0.02, 28.0, 0.85);
+    float gz = crispGrid(vWorldPos.z, 28.0, 0.85);
     vec3 w = pow(abs(n), vec3(3.0));
     w /= max(w.x + w.y + w.z, 0.0001);
     float fineMesh = w.x * max(gy, gz) + w.y * max(gx, gz) + w.z * max(gx, gy);
 
-    // Major contour ribs
+    // Major CAD contour ribs
     float mx = crispGrid(vWorldPos.x, 8.5, 1.15);
     float my = crispGrid(vWorldPos.y, 8.5, 1.15);
     float mz = crispGrid(vWorldPos.z, 8.5, 1.15);
     float majorMesh = w.x * max(my, mz) + w.y * max(mx, mz) + w.z * max(mx, my);
 
-    // Soft glowing perimeter seam along panel cut edges (no blown-out white box)
-    vec3 span = max(uBboxMax - uBboxMin, vec3(0.05));
+    // Soft feathered boundary glow so polygon borders blend smoothly into glossy paint
+    vec3 span = max(uBboxMax - uBboxMin, vec3(0.06));
     vec3 normBox = clamp((vLocalPos - uBboxMin) / span, 0.0, 1.0);
     vec3 edgeDist = min(normBox, 1.0 - normBox) * span;
     float minEdge = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-    float seamGlow = exp(-minEdge * 22.0) * 0.72;
-    float seamLine = (1.0 - smoothstep(0.003, 0.016, minEdge)) * 0.85;
+    float edgeFeather = smoothstep(0.0, 0.022, minEdge);
+    float seamGlow = exp(-minEdge * 22.0) * 0.62;
 
-    float sweep = 0.88 + 0.12 * sin(vWorldPos.z * 5.0 - uTime * 3.8);
-    float meshVal = clamp(fineMesh * 0.48 + majorMesh * 0.56, 0.0, 1.0);
-    float edgeEnergy = clamp(fresnel * 0.68 + seamGlow + seamLine, 0.0, 1.0);
+    // Travelling laser scan wave
+    float wave = 0.78 + 0.22 * sin(vWorldPos.z * 5.2 + vWorldPos.y * 3.0 - uTime * 4.4);
 
-    float alpha = clamp((meshVal * 0.52 + edgeEnergy * 0.66 + 0.06) * uIntensity * sweep, 0.0, 0.86);
-    vec3 col = mix(uColor, uHotCore, clamp(seamLine * 0.65 + majorMesh * 0.25 + fresnel * 0.25, 0.0, 0.78));
+    float meshVal = clamp(fineMesh * 0.46 + majorMesh * 0.58, 0.0, 1.0) * (0.45 + 0.55 * edgeFeather);
+    float rimEnergy = clamp(fresnel * 0.72 + seamGlow, 0.0, 1.0);
+
+    float alpha = clamp((meshVal * 0.56 + rimEnergy * 0.62 + 0.05) * uIntensity * wave, 0.0, 0.88);
+    // Slight >1.0 HDR boost on major contour crests triggers subtle UnrealBloomPass glow on real GPUs
+    vec3 col = mix(uColor, uHotCore, clamp(majorMesh * 0.42 + fresnel * 0.32, 0.0, 0.85)) * (1.08 + majorMesh * 0.28);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -261,16 +296,14 @@ function createConcreteWallTexture(): THREE.CanvasTexture {
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Base dark poured concrete gradient (visible industrial concrete slabs in background)
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0.0, '#10141b');
-  bg.addColorStop(0.24, '#232933');
-  bg.addColorStop(0.76, '#1c2129');
+  bg.addColorStop(0.24, '#242a35');
+  bg.addColorStop(0.76, '#1c212a');
   bg.addColorStop(1.0, '#0c0f14');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Deterministic concrete grain speckle
   let seed = 8801;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -286,7 +319,6 @@ function createConcreteWallTexture(): THREE.CanvasTexture {
     ctx.fillRect(x, y, sz, sz);
   }
 
-  // Architectural formwork slab seams & tie-rod holes
   const cols = 8;
   const rows = 3;
   ctx.strokeStyle = 'rgba(5, 7, 10, 0.65)';
@@ -363,7 +395,6 @@ function createWetFloorTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Subtle garage expansion joints
   ctx.strokeStyle = 'rgba(0,0,0,0.45)';
   ctx.lineWidth = 1.5;
   for (let i = 1; i < 4; i++) {
@@ -393,16 +424,14 @@ function createTurntableTopTexture(): THREE.CanvasTexture {
   const cx = size / 2;
   const cy = size / 2;
 
-  // Brushed dark concrete/graphite turntable deck
   const bg = ctx.createRadialGradient(cx, cy, 30, cx, cy, size * 0.5);
-  bg.addColorStop(0.0, '#1b2028');
+  bg.addColorStop(0.0, '#1c212a');
   bg.addColorStop(0.62, '#14181f');
   bg.addColorStop(0.92, '#0e1117');
   bg.addColorStop(1.0, '#090c10');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle concrete grain
   let seed = 1988;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -416,7 +445,6 @@ function createTurntableTopTexture(): THREE.CanvasTexture {
     ctx.fillRect(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 2, 2);
   }
 
-  // Recessed steel turntable outer track seam (exact match to AQ-88 concrete plinth photo)
   ctx.save();
   ctx.translate(cx, cy);
   for (const ring of [
@@ -447,13 +475,13 @@ function createAq88DecalTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
 
-  ctx.fillStyle = 'rgba(203, 213, 225, 0.52)';
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.54)';
   ctx.font = '600 108px "Inter", system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillText('AQ-88', 36, 118);
 
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.44)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
   ctx.font = '600 23px "JetBrains Mono", monospace';
   ctx.fillText('(AUSTRALIAN', 385, 88);
   ctx.fillText('COLLISION', 385, 118);
@@ -465,10 +493,6 @@ function createAq88DecalTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Generates a selective PBR roughnessMap from the vehicle's albedo texture so black rubber tyres &
- * grille remain satin-matte (roughness ~0.82) while painted gunmetal body panels gleam with glossy clearcoat!
- */
 function buildSelectiveRoughnessMap(albedoMap: THREE.Texture | null): THREE.CanvasTexture | null {
   const srcImg = albedoMap?.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined;
   if (!srcImg || !('width' in srcImg) || !srcImg.width) return null;
@@ -483,10 +507,8 @@ function buildSelectiveRoughnessMap(albedoMap: THREE.Texture | null): THREE.Canv
   const d = imgData.data;
   for (let i = 0; i < d.length; i += 4) {
     const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
-    // Dark rubber tyres & honeycomb grille (lum < 0.19) -> high roughness (215/255 = 0.84)
-    // Metallic gunmetal body & glass (lum >= 0.24) -> glossy studio sheen (68/255 = 0.27)
     const t = Math.max(0, Math.min(1, (lum - 0.16) / 0.12));
-    const roughByte = Math.round(218 * (1 - t) + 66 * t);
+    const roughByte = Math.round(218 * (1 - t) + 58 * t);
     d[i] = roughByte;
     d[i + 1] = roughByte;
     d[i + 2] = roughByte;
@@ -555,16 +577,15 @@ function createGarageEnvScene(): THREE.Scene {
   room.position.y = 3.5;
   envScene.add(room);
 
-  // 4 bright linear ceiling LED tubes reflected directly in the car's clearcoat paint
   const tubeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(2.8, 3.0, 3.25),
+    color: new THREE.Color(2.9, 3.1, 3.35),
     side: THREE.DoubleSide,
   });
   for (const [lx, ly, lz, w, d] of [
-    [-2.1, 4.3, 1.5, 0.32, 3.6],
-    [2.1, 4.3, 1.5, 0.32, 3.6],
-    [-2.1, 4.3, -1.9, 0.32, 3.6],
-    [2.1, 4.3, -1.9, 0.32, 3.6],
+    [-2.1, 4.2, 1.5, 0.34, 3.8],
+    [2.1, 4.2, 1.5, 0.34, 3.8],
+    [-2.1, 4.2, -1.9, 0.34, 3.8],
+    [2.1, 4.2, -1.9, 0.34, 3.8],
     [0.0, 3.2, 5.6, 5.4, 0.28],
   ]) {
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, d), tubeMat);
@@ -573,13 +594,12 @@ function createGarageEnvScene(): THREE.Scene {
     envScene.add(strip);
   }
 
-  // Side horizon bounce cards so metallic doors & wheel arches gleam cleanly
   const sideCardMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0.85, 0.94, 1.08),
+    color: new THREE.Color(0.95, 1.05, 1.2),
     side: THREE.DoubleSide,
   });
   for (const sx of [-6.4, 6.4]) {
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 1.5), sideCardMat);
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 1.6), sideCardMat);
     card.position.set(sx, 1.35, 0);
     card.lookAt(0, 0.9, 0);
     envScene.add(card);
@@ -590,16 +610,18 @@ function createGarageEnvScene(): THREE.Scene {
 
 interface MeshEntry {
   mesh: THREE.Mesh;
-  laserMat: THREE.ShaderMaterial;
-  wireMat: THREE.MeshBasicMaterial;
+  zoneId: DiagnosticZoneId;
+  isAccessoryProp: boolean;
+  laserMat: THREE.ShaderMaterial | null;
+  wireMat: THREE.MeshBasicMaterial | null;
   anchorLocal: THREE.Vector3;
-  sideSign: number; // +1 for LH (+X), -1 for RH (-X), 0 for center
+  sideSign: number;
+  intensity: number;
 }
 
 interface ZoneRuntime {
   spec: DiagnosticZoneSpec;
   entries: MeshEntry[];
-  intensity: number;
 }
 
 export async function createAq88ShowroomEngine(
@@ -640,21 +662,20 @@ export async function createAq88ShowroomEngine(
     (window.innerWidth <= 820 ||
       ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
 
+  const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  renderer.setPixelRatio(
-    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2)
-  );
+  renderer.toneMappingExposure = 1.14;
+  renderer.setPixelRatio(dpr);
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.setClearColor(0x06080c, 1);
+  renderer.setClearColor(0x07090d, 1);
 
   const canvas = renderer.domElement;
   canvas.className = 'aq88-webgl-canvas';
   canvas.setAttribute(
     'aria-label',
-    'Interactive 3D AQ-88 collision showroom — drag 360 degrees or hover panels to inspect'
+    'Interactive 3D AQ-88 collision showroom — hover any vehicle panel or wheel to inspect'
   );
   container.appendChild(canvas);
 
@@ -668,7 +689,7 @@ export async function createAq88ShowroomEngine(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#07090d');
-  scene.fog = new THREE.FogExp2('#07090d', 0.022);
+  scene.fog = new THREE.FogExp2('#07090d', 0.021);
 
   const camera = new THREE.PerspectiveCamera(
     computeAdaptiveFov(initialW, initialH),
@@ -677,6 +698,28 @@ export async function createAq88ShowroomEngine(
     55
   );
   camera.position.copy(DEFAULT_CAMERA_POS);
+
+  // Selective HDR UnrealBloomPass Post-Processing on Hardware GPUs
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  if (!isSoftwareGl) {
+    const rt = new THREE.WebGLRenderTarget(initialW * dpr, initialH * dpr, {
+      type: THREE.HalfFloatType,
+      samples: isMobile ? 2 : 4,
+    });
+    composer = new EffectComposer(renderer, rt);
+    composer.setPixelRatio(dpr);
+    composer.setSize(initialW, initialH);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(initialW, initialH),
+      0.34, // strength — crisp optical halo on HDR LEDs & laser contours without blurring car
+      0.36, // radius
+      0.88  // high threshold so only >0.88 HDR light tubes, DRLs & laser crests bloom
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  }
 
   // Garage PMREM reflections
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -692,7 +735,7 @@ export async function createAq88ShowroomEngine(
   });
   pmrem.dispose();
 
-  // ── 3D NEED FOR SPEED UNDERGROUND CONCRETE GARAGE ARCHITECTURE ──
+  // ── 3D UNDERGROUND CONCRETE GARAGE ARCHITECTURE ──
   const garageGroup = new THREE.Group();
   scene.add(garageGroup);
 
@@ -710,7 +753,6 @@ export async function createAq88ShowroomEngine(
   bayWalls.position.y = 3.0 - PLINTH_HEIGHT;
   garageGroup.add(bayWalls);
 
-  // Dark steel ceiling deck + structural rafters (at y = 3.22m so linear LED ceiling tubes frame top of viewport!)
   const ceilingMat = new THREE.MeshStandardMaterial({
     color: '#080b10',
     roughness: 0.85,
@@ -732,7 +774,6 @@ export async function createAq88ShowroomEngine(
     garageGroup.add(beam);
   }
 
-  // Structural concrete wall pilasters + diagonal steel I-beam cross-brace on left bay wall
   const pilasterMat = new THREE.MeshStandardMaterial({
     color: '#1b2029',
     roughness: 0.80,
@@ -746,25 +787,27 @@ export async function createAq88ShowroomEngine(
     garageGroup.add(col);
   }
 
-  // Left-background diagonal industrial steel wind-brace (visible behind front bumper on left concrete wall!)
   const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 6.2, 0.14), beamMat);
   brace.position.set(-7.6, 1.6, 2.2);
   brace.rotation.x = 0.55;
   brace.rotation.z = -0.25;
   garageGroup.add(brace);
 
-  // 4 Overhead Glowing Emissive Linear LED Tube Fixtures (clearly visible across upper concrete garage ceiling!)
+  // 4 Overhead Glowing HDR Emissive Linear LED Tube Fixtures
   const glowTex = createSoftGlowTexture();
   const fixtureHousingMat = new THREE.MeshStandardMaterial({
     color: '#0e1218',
     roughness: 0.5,
     metalness: 0.6,
   });
-  const ledTubeMat = new THREE.MeshBasicMaterial({ color: '#f4f9ff', fog: false });
+  const ledTubeMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(1.65, 1.75, 1.92),
+    fog: false,
+  });
   const haloMat = new THREE.MeshBasicMaterial({
     map: glowTex,
     transparent: true,
-    opacity: 0.36,
+    opacity: isSoftwareGl ? 0.38 : 0.22,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -796,12 +839,27 @@ export async function createAq88ShowroomEngine(
     garageGroup.add(fixGroup);
   }
 
-  // Wet Polished Garage Concrete Floor (sits at y = -PLINTH_HEIGHT so the AQ-88 drum rises 34cm above it!)
+  // Real-time Wet Garage Floor Planar Reflector on Hardware GPUs + Mottled Wet Concrete Overlay
+  let floorReflector: Reflector | null = null;
+  if (!isSoftwareGl && !isMobile) {
+    floorReflector = new Reflector(new THREE.CircleGeometry(12.0, 48), {
+      clipBias: 0.003,
+      textureWidth: Math.round(initialW * 0.5),
+      textureHeight: Math.round(initialH * 0.5),
+      color: 0x1e2530,
+    });
+    floorReflector.rotation.x = -Math.PI / 2;
+    floorReflector.position.y = -PLINTH_HEIGHT - 0.003;
+    garageGroup.add(floorReflector);
+  }
+
   const wetFloorTex = createWetFloorTexture();
   const wetFloorMat = new THREE.MeshStandardMaterial({
     map: wetFloorTex,
-    roughness: 0.36,
+    roughness: 0.34,
     metalness: 0.24,
+    transparent: Boolean(floorReflector),
+    opacity: floorReflector ? 0.82 : 1.0,
   });
   const garageFloor = new THREE.Mesh(new THREE.CircleGeometry(12.2, 64), wetFloorMat);
   garageFloor.rotation.x = -Math.PI / 2;
@@ -810,10 +868,10 @@ export async function createAq88ShowroomEngine(
   garageGroup.add(garageFloor);
 
   // ── LIGHTING RIG ──
-  const hemi = new THREE.HemisphereLight('#c5d4e6', '#07090d', 0.56);
+  const hemi = new THREE.HemisphereLight('#c8d7ea', '#07090d', 0.62);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight('#f4f8ff', 1.85);
+  const keyLight = new THREE.DirectionalLight('#f4f8ff', 1.92);
   keyLight.position.set(4.8, 5.4, 4.8);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
@@ -829,23 +887,23 @@ export async function createAq88ShowroomEngine(
   }
   scene.add(keyLight);
 
-  const backRimLight = new THREE.DirectionalLight('#dbeafe', 1.18);
+  const backRimLight = new THREE.DirectionalLight('#dbeafe', 1.24);
   backRimLight.position.set(-5.4, 3.6, -4.4);
   scene.add(backRimLight);
 
-  const sideFillLight = new THREE.DirectionalLight('#94a3b8', 0.62);
-  sideFillLight.position.set(5.2, 1.5, -2.5);
+  const sideFillLight = new THREE.DirectionalLight('#a8b8cc', 0.72);
+  sideFillLight.position.set(5.2, 1.4, 2.2);
   scene.add(sideFillLight);
 
   if (!isSoftwareGl) {
     RectAreaLightUniformsLib.init();
-    const softbox = new THREE.RectAreaLight('#eef5ff', 2.25, 5.4, 1.5);
+    const softbox = new THREE.RectAreaLight('#eef5ff', 2.35, 5.4, 1.5);
     softbox.position.set(0.4, 3.85, 0.3);
     softbox.lookAt(0, 0.8, 0);
     scene.add(softbox);
   }
 
-  // ── PHYSICAL 34cm AQ-88 CONCRETE TURNTABLE DRUM ──
+  // ── PHYSICAL 36cm AQ-88 CONCRETE TURNTABLE DRUM ──
   const turntableGroup = new THREE.Group();
   scene.add(turntableGroup);
 
@@ -872,7 +930,6 @@ export async function createAq88ShowroomEngine(
   plinthDrum.receiveShadow = !isSoftwareGl;
   turntableGroup.add(plinthDrum);
 
-  // Curved "AQ-88 (AUSTRALIAN COLLISION BENCHMARK)" architectural stencil decals mounted flush on drum wall
   const decalMat = new THREE.MeshBasicMaterial({
     map: podiumDecalTex,
     transparent: true,
@@ -897,7 +954,6 @@ export async function createAq88ShowroomEngine(
     turntableGroup.add(decalArc);
   }
 
-  // Subtle upper chamfer rim ring on the drum edge
   const drumRim = new THREE.Mesh(
     new THREE.TorusGeometry(PLINTH_RADIUS - 0.01, 0.012, 12, 96),
     new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.72 })
@@ -906,7 +962,6 @@ export async function createAq88ShowroomEngine(
   drumRim.position.y = -0.004;
   turntableGroup.add(drumRim);
 
-  // Dark AO shadow around base of drum on garage floor
   const contactShadowTex = createContactShadowTexture();
   const drumBaseShadow = new THREE.Mesh(
     new THREE.CircleGeometry(PLINTH_RADIUS + 0.52, 64),
@@ -921,7 +976,6 @@ export async function createAq88ShowroomEngine(
   drumBaseShadow.position.y = -PLINTH_HEIGHT + 0.003;
   garageGroup.add(drumBaseShadow);
 
-  // Grounded AO contact shadow directly beneath vehicle chassis & 4 tyres
   const vehicleContactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(2.85, 5.75),
     new THREE.MeshBasicMaterial({
@@ -944,7 +998,6 @@ export async function createAq88ShowroomEngine(
   shadowFloor.receiveShadow = !isSoftwareGl;
   turntableGroup.add(shadowFloor);
 
-  // OrbitControls — vertical scroll never hijacked; smooth damped 360° garage orbit
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(DEFAULT_CAMERA_TARGET);
   controls.enablePan = false;
@@ -964,11 +1017,12 @@ export async function createAq88ShowroomEngine(
   let disposed = false;
   let paused = false;
   let rafId = 0;
-  let xrayMode = false;
+  let surfaceMeshMode = false;
   let autoSpinEnabled = false;
-  let hoveredZone: DiagnosticZoneId | null = null;
+  let hoveredEntry: MeshEntry | null = null;
   let externalHoverZone: DiagnosticZoneId | null = null;
   let selectedZone: DiagnosticZoneId | null = null;
+  let selectedEntry: MeshEntry | null = null;
   let tourIndex = 0;
   let tourLastSwitchMs = performance.now();
   let lastReportedZone: DiagnosticZoneId | null | undefined = undefined;
@@ -983,22 +1037,29 @@ export async function createAq88ShowroomEngine(
 
   const zones = new Map<DiagnosticZoneId, ZoneRuntime>();
   for (const spec of DIAGNOSTIC_ZONES) {
-    zones.set(spec.id, { spec, entries: [], intensity: 0 });
+    zones.set(spec.id, { spec, entries: [] });
   }
+  const entryByMesh = new Map<THREE.Object3D, MeshEntry>();
+  const allEntries: MeshEntry[] = [];
   const raycastTargets: THREE.Mesh[] = [];
-  const mainBodyMeshes: Array<{
-    mesh: THREE.Mesh;
-    origMat: THREE.Material | THREE.Material[];
-    xrayMat: THREE.MeshPhysicalMaterial;
-    xrayWire: THREE.Mesh;
-  }> = [];
 
   function resolveCameraSideSign(): number {
     return camera.position.x >= 0 ? 1 : -1;
   }
 
-  function focusZone(zoneId: DiagnosticZoneId | null) {
+  function pickZoneEntryForCamera(zoneId: DiagnosticZoneId): MeshEntry | null {
+    const z = zones.get(zoneId);
+    if (!z || z.entries.length === 0) return null;
+    const primary = z.entries.filter((e) => !e.isAccessoryProp);
+    const pool = primary.length ? primary : z.entries;
+    if (pool.length === 1) return pool[0];
+    const camSign = resolveCameraSideSign();
+    return pool.find((e) => e.sideSign === camSign) ?? pool[0];
+  }
+
+  function focusZone(zoneId: DiagnosticZoneId | null, specificEntry?: MeshEntry | null) {
     selectedZone = zoneId;
+    selectedEntry = specificEntry ?? (zoneId ? pickZoneEntryForCamera(zoneId) : null);
     if (zoneId === null) {
       resetCamera();
       return;
@@ -1006,7 +1067,10 @@ export async function createAq88ShowroomEngine(
     const spec = DIAGNOSTIC_ZONES.find((z) => z.id === zoneId);
     if (!spec) return;
     controls.autoRotate = false;
-    const sign = resolveCameraSideSign();
+    const sign =
+      selectedEntry && selectedEntry.sideSign !== 0
+        ? selectedEntry.sideSign
+        : resolveCameraSideSign();
     desiredCamPos.set(spec.inspectPos[0] * sign, spec.inspectPos[1], spec.inspectPos[2]);
     desiredTarget.set(spec.inspectTarget[0] * sign, spec.inspectTarget[1], spec.inspectTarget[2]);
     camLerpActive = true;
@@ -1014,6 +1078,7 @@ export async function createAq88ShowroomEngine(
 
   function resetCamera() {
     selectedZone = null;
+    selectedEntry = null;
     desiredCamPos.copy(DEFAULT_CAMERA_POS);
     desiredTarget.copy(DEFAULT_CAMERA_TARGET);
     camLerpActive = true;
@@ -1022,7 +1087,8 @@ export async function createAq88ShowroomEngine(
 
   function triggerTour() {
     selectedZone = null;
-    hoveredZone = null;
+    selectedEntry = null;
+    hoveredEntry = null;
     externalHoverZone = null;
     tourIndex = 0;
     tourLastSwitchMs = performance.now();
@@ -1033,14 +1099,10 @@ export async function createAq88ShowroomEngine(
     externalHoverZone = zoneId;
   }
 
-  function setXrayMode(enabled: boolean) {
-    xrayMode = enabled;
-    for (const item of mainBodyMeshes) {
-      item.mesh.material = enabled ? item.xrayMat : item.origMat;
-      item.xrayWire.visible = enabled;
-    }
-    for (const z of zones.values()) {
-      for (const e of z.entries) {
+  function setSurfaceMeshMode(enabled: boolean) {
+    surfaceMeshMode = enabled;
+    for (const e of allEntries) {
+      if (e.wireMat) {
         e.wireMat.visible = enabled;
       }
     }
@@ -1053,10 +1115,10 @@ export async function createAq88ShowroomEngine(
 
   function setInteractive(enabled: boolean) {
     controls.enabled = enabled;
-    canvas.style.cursor = enabled ? (hoveredZone ? 'pointer' : 'grab') : 'default';
+    canvas.style.cursor = enabled ? (hoveredEntry ? 'pointer' : 'grab') : 'default';
   }
 
-  // Raycasting pointer interactions
+  // 100% Zero-Dead-Zone Raycasting
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   let pointerDownX = 0;
@@ -1068,19 +1130,32 @@ export async function createAq88ShowroomEngine(
     pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
   }
 
-  function pickZone(ev: PointerEvent): DiagnosticZoneId | null {
+  function pickEntry(ev: PointerEvent): MeshEntry | null {
     if (raycastTargets.length === 0) return null;
     updatePointerNdc(ev);
     raycaster.setFromCamera(pointerNdc, camera);
     const hits = raycaster.intersectObjects(raycastTargets, false);
     if (!hits.length) return null;
-    return (hits[0].object.userData.zoneId as DiagnosticZoneId) ?? null;
+    const hitObj = hits[0].object;
+    const hitEntry = entryByMesh.get(hitObj) ?? null;
+    if (!hitEntry) return null;
+    // If cursor hits a small prop (e.g. license plate, DRL tube, grille bar, inner wheel liner), promote cleanly to its main panel entry
+    if (hitEntry.isAccessoryProp) {
+      const z = zones.get(hitEntry.zoneId);
+      if (z) {
+        const mainMatch =
+          z.entries.find((e) => !e.isAccessoryProp && e.sideSign === hitEntry.sideSign) ??
+          z.entries.find((e) => !e.isAccessoryProp);
+        if (mainMatch) return mainMatch;
+      }
+    }
+    return hitEntry;
   }
 
   const onPointerMove = (ev: PointerEvent) => {
-    const next = pickZone(ev);
-    if (next !== hoveredZone) {
-      hoveredZone = next;
+    const next = pickEntry(ev);
+    if (next !== hoveredEntry) {
+      hoveredEntry = next;
       if (controls.enabled) {
         canvas.style.cursor = next ? 'pointer' : 'grab';
       }
@@ -1088,8 +1163,8 @@ export async function createAq88ShowroomEngine(
   };
 
   const onPointerLeave = () => {
-    if (hoveredZone !== null) {
-      hoveredZone = null;
+    if (hoveredEntry !== null) {
+      hoveredEntry = null;
       if (controls.enabled) canvas.style.cursor = 'grab';
     }
   };
@@ -1103,12 +1178,13 @@ export async function createAq88ShowroomEngine(
   const onPointerUp = (ev: PointerEvent) => {
     const dist = Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY);
     if (controls.enabled) {
-      canvas.style.cursor = hoveredZone ? 'pointer' : 'grab';
+      canvas.style.cursor = hoveredEntry ? 'pointer' : 'grab';
     }
     if (dist < 6) {
-      const hitZone = pickZone(ev);
-      if (hitZone) {
-        focusZone(hitZone === selectedZone ? null : hitZone);
+      const hit = pickEntry(ev);
+      if (hit) {
+        const isSame = selectedZone === hit.zoneId && selectedEntry === hit;
+        focusZone(isSame ? null : hit.zoneId, isSame ? null : hit);
       }
     }
   };
@@ -1133,12 +1209,25 @@ export async function createAq88ShowroomEngine(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    if (composer && bloomPass) {
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
+    }
   });
   resizeObserver.observe(container);
 
-  // Load segmented + Meshopt-compressed GLB
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+
+  const ACCESSORY_NAMES = new Set([
+    'Plate_Front_AQ88',
+    'Plate_Rear_AQ88',
+    'Badge_Stealth_AQ',
+    'Grille_CAD_Bars',
+    'Lights_DRL_Front',
+    'Lights_Tail_Rear',
+    'Chassis_WheelLiners',
+  ]);
 
   loader.load(
     MODEL_URL,
@@ -1167,7 +1256,6 @@ export async function createAq88ShowroomEngine(
         }
       }
 
-      // Build shared automotive clearcoat physical material with selective matte-rubber / glossy-paint roughnessMap!
       let selectiveRoughTex: THREE.CanvasTexture | null = null;
       const upgradedMats = new Map<THREE.Material, THREE.Material>();
       const upgradeCarMaterial = (m: THREE.Material): THREE.Material => {
@@ -1175,13 +1263,19 @@ export async function createAq88ShowroomEngine(
         if (m instanceof THREE.MeshStandardMaterial) {
           if (m.name.includes('LED_DRL')) {
             const drl = new THREE.MeshBasicMaterial({
-              color: '#dceeff',
-              transparent: true,
-              opacity: 0.88,
+              color: new THREE.Color(1.65, 1.82, 2.05),
               fog: false,
             });
             upgradedMats.set(m, drl);
             return drl;
+          }
+          if (m.name.includes('LED_Taillight')) {
+            const tl = new THREE.MeshBasicMaterial({
+              color: new THREE.Color(1.75, 0.14, 0.18),
+              fog: false,
+            });
+            upgradedMats.set(m, tl);
+            return tl;
           }
           if (m.name === 'Material_0') {
             if (!selectiveRoughTex) {
@@ -1190,26 +1284,36 @@ export async function createAq88ShowroomEngine(
             const phys = new THREE.MeshPhysicalMaterial({
               map: m.map,
               roughnessMap: selectiveRoughTex,
-              color: new THREE.Color('#c4ccd6'),
-              metalness: 0.42,
-              roughness: 0.92,
-              clearcoat: 0.58,
-              clearcoatRoughness: 0.14,
+              color: new THREE.Color('#c6ced8'),
+              metalness: 0.46,
+              roughness: 0.88,
+              clearcoat: 0.68,
+              clearcoatRoughness: 0.12,
               clearcoatRoughnessMap: selectiveRoughTex,
-              envMapIntensity: 1.42,
+              envMapIntensity: 1.48,
             });
             upgradedMats.set(m, phys);
             return phys;
           }
-          m.envMapIntensity = 1.25;
+          m.envMapIntensity = 1.35;
         }
         upgradedMats.set(m, m);
         return m;
       };
 
+      const sourceMeshes: THREE.Mesh[] = [];
       root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
-        const isDrl = obj.name.includes('Lights_DRL') || obj.parent?.name.includes('Lights_DRL');
+        if (obj instanceof THREE.Mesh) sourceMeshes.push(obj);
+      });
+
+      for (const obj of sourceMeshes) {
+        const rawName =
+          specByMeshName.has(obj.name) || ACCESSORY_NAMES.has(obj.name)
+            ? obj.name
+            : obj.parent?.name ?? obj.name;
+        const isDrl = rawName === 'Lights_DRL_Front';
+        const isAccessory = ACCESSORY_NAMES.has(rawName);
+
         obj.castShadow = !isSoftwareGl && !isDrl;
         obj.receiveShadow = !isSoftwareGl && !isDrl;
 
@@ -1219,7 +1323,6 @@ export async function createAq88ShowroomEngine(
           obj.material = upgradeCarMaterial(obj.material);
         }
 
-        // Attach subtle volumetric headlight bloom flares onto Lights_DRL_Front
         if (isDrl) {
           const drlBox = new THREE.Box3().setFromObject(obj);
           for (const sideSign of [-1, 1]) {
@@ -1228,7 +1331,7 @@ export async function createAq88ShowroomEngine(
                 map: glowTex,
                 color: '#dff0ff',
                 transparent: true,
-                opacity: 0.55,
+                opacity: isSoftwareGl ? 0.48 : 0.32,
                 blending: THREE.AdditiveBlending,
                 depthWrite: false,
               })
@@ -1238,25 +1341,32 @@ export async function createAq88ShowroomEngine(
               (drlBox.min.y + drlBox.max.y) * 0.52,
               drlBox.max.z + 0.04
             );
-            flare.scale.set(0.55, 0.36, 1);
+            flare.scale.set(0.48, 0.32, 1);
             vehicleRoot.add(flare);
           }
-          return;
         }
 
-        let matchedSpec = specByMeshName.get(obj.name);
-        if (!matchedSpec && obj.parent) {
-          matchedSpec = specByMeshName.get(obj.parent.name);
-        }
+        // Every single mesh on the vehicle maps to a valid zone (fallback to 'cabin' if unnamed)
+        const matchedSpec = specByMeshName.get(rawName) ?? DIAGNOSTIC_ZONES.find((z) => z.id === 'cabin')!;
+        raycastTargets.push(obj);
 
-        if (matchedSpec) {
-          obj.userData.zoneId = matchedSpec.id;
-          raycastTargets.push(obj);
+        const wBox = new THREE.Box3().setFromObject(obj);
+        const worldCenter = wBox.getCenter(new THREE.Vector3());
+        const sideSign =
+          rawName.includes('_LH') || rawName.endsWith('_FL') || rawName.endsWith('_RL')
+            ? 1
+            : rawName.includes('_RH') || rawName.endsWith('_FR') || rawName.endsWith('_RR')
+              ? -1
+              : 0;
 
+        let laserMat: THREE.ShaderMaterial | null = null;
+        let wireMat: THREE.MeshBasicMaterial | null = null;
+
+        if (!isAccessory) {
           obj.geometry.computeBoundingBox();
           const gBox = obj.geometry.boundingBox ?? new THREE.Box3();
 
-          const laserMat = new THREE.ShaderMaterial({
+          laserMat = new THREE.ShaderMaterial({
             vertexShader: LASER_VERT,
             fragmentShader: LASER_FRAG,
             uniforms: {
@@ -1276,85 +1386,59 @@ export async function createAq88ShowroomEngine(
           });
           const laserMesh = new THREE.Mesh(obj.geometry, laserMat);
           laserMesh.renderOrder = 4;
-          laserMesh.scale.setScalar(1.0025);
+          laserMesh.scale.setScalar(1.002);
           obj.add(laserMesh);
 
-          const wireMat = new THREE.MeshBasicMaterial({
+          wireMat = new THREE.MeshBasicMaterial({
             color: new THREE.Color(matchedSpec.colorHex),
             wireframe: true,
             transparent: true,
-            opacity: 0.34,
+            opacity: 0.24,
             depthWrite: false,
-            blending: THREE.AdditiveBlending,
           });
           wireMat.visible = false;
           const wireMesh = new THREE.Mesh(obj.geometry, wireMat);
           wireMesh.renderOrder = 5;
-          wireMesh.scale.setScalar(1.004);
+          wireMesh.scale.setScalar(1.0035);
           obj.add(wireMesh);
-
-          const wBox = new THREE.Box3().setFromObject(obj);
-          const worldCenter = wBox.getCenter(new THREE.Vector3());
-          const sideSign =
-            obj.name.includes('_LH_') || obj.parent?.name.includes('_LH_')
-              ? 1
-              : obj.name.includes('_RH_') || obj.parent?.name.includes('_RH_')
-                ? -1
-                : 0;
-
-          if (matchedSpec.id === 'bumper') {
-            worldCenter.z += 0.14;
-            worldCenter.x += 0.34; // Bias anchor slightly toward camera-facing corner
-          } else if (matchedSpec.id === 'guard') {
-            worldCenter.x += sideSign * 0.14;
-            worldCenter.y += 0.05;
-          } else if (matchedSpec.id === 'door') {
-            worldCenter.x += sideSign * 0.14;
-            worldCenter.y += 0.04;
-          } else if (matchedSpec.id === 'adas') {
-            worldCenter.z += 0.12;
-          } else if (matchedSpec.id === 'rail') {
-            worldCenter.x += sideSign * 0.12;
-          }
-
-          const anchorLocal = obj.worldToLocal(worldCenter.clone());
-          zones.get(matchedSpec.id)!.entries.push({
-            mesh: obj,
-            laserMat,
-            wireMat,
-            anchorLocal,
-            sideSign,
-          });
-        } else if (
-          obj.name.startsWith('Chassis_MainBody') ||
-          obj.parent?.name.startsWith('Chassis_MainBody')
-        ) {
-          const xrayMat = new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color('#0c2236'),
-            roughness: 0.25,
-            metalness: 0.65,
-            transparent: true,
-            opacity: 0.22,
-            depthWrite: false,
-          });
-          const xrayWire = new THREE.Mesh(
-            obj.geometry,
-            new THREE.MeshBasicMaterial({
-              color: new THREE.Color('#38BDF8'),
-              wireframe: true,
-              transparent: true,
-              opacity: 0.12,
-              depthWrite: false,
-            })
-          );
-          xrayWire.visible = false;
-          obj.add(xrayWire);
-          mainBodyMeshes.push({ mesh: obj, origMat: obj.material, xrayMat, xrayWire });
         }
-      });
+
+        if (matchedSpec.id === 'bumper') {
+          worldCenter.z += 0.14;
+          worldCenter.x += 0.32;
+        } else if (matchedSpec.id === 'guard' || matchedSpec.id === 'door' || matchedSpec.id === 'reardoor') {
+          worldCenter.x += sideSign * 0.14;
+          worldCenter.y += 0.04;
+        } else if (matchedSpec.id === 'adas') {
+          worldCenter.z += 0.12;
+        } else if (matchedSpec.id === 'headlamp') {
+          worldCenter.z += 0.08;
+          worldCenter.x += sideSign * 0.06;
+        } else if (matchedSpec.id === 'bonnet') {
+          worldCenter.y += 0.08;
+          worldCenter.z += 0.12;
+        } else if (matchedSpec.id === 'rail' || matchedSpec.id === 'wheel') {
+          worldCenter.x += sideSign * 0.12;
+        }
+
+        const entry: MeshEntry = {
+          mesh: obj,
+          zoneId: matchedSpec.id,
+          isAccessoryProp: isAccessory,
+          laserMat,
+          wireMat,
+          anchorLocal: obj.worldToLocal(worldCenter.clone()),
+          sideSign,
+          intensity: 0,
+        };
+        entryByMesh.set(obj, entry);
+        allEntries.push(entry);
+        zones.get(matchedSpec.id)!.entries.push(entry);
+      }
 
       tourLastSwitchMs = performance.now();
-      renderer.render(scene, camera);
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
       callbacks.onReady();
     },
     undefined,
@@ -1367,31 +1451,16 @@ export async function createAq88ShowroomEngine(
   const tmpWorld = new THREE.Vector3();
   const tmpProj = new THREE.Vector3();
 
-  function pickCameraFacingEntry(z: ZoneRuntime): MeshEntry | null {
-    if (z.entries.length === 0) return null;
-    if (z.entries.length === 1) return z.entries[0];
-    const camSign = resolveCameraSideSign();
-    return z.entries.find((e) => e.sideSign === camSign) ?? z.entries[0];
-  }
-
-  function projectActiveAnchor(activeId: DiagnosticZoneId | null) {
-    if (!activeId) {
+  function projectEntryAnchor(activeZone: DiagnosticZoneId | null, targetEntry: MeshEntry | null) {
+    if (!activeZone || !targetEntry) {
       callbacks.onAnchorProjected(null, null);
       return;
     }
-    const z = zones.get(activeId);
-    const entry = z ? pickCameraFacingEntry(z) : null;
-    if (!entry) {
-      callbacks.onAnchorProjected(activeId, null);
-      return;
-    }
-
     const w = container.clientWidth || 1;
     const h = container.clientHeight || 1;
-    tmpWorld.copy(entry.anchorLocal);
-    entry.mesh.localToWorld(tmpWorld);
-    if (activeId === 'bumper') {
-      // Nudge bumper anchor toward whichever front corner faces the viewer
+    tmpWorld.copy(targetEntry.anchorLocal);
+    targetEntry.mesh.localToWorld(tmpWorld);
+    if (activeZone === 'bumper') {
       tmpWorld.x = Math.abs(tmpWorld.x) * resolveCameraSideSign();
     }
     tmpProj.copy(tmpWorld).project(camera);
@@ -1404,7 +1473,7 @@ export async function createAq88ShowroomEngine(
       tmpProj.y >= -1.02 &&
       tmpProj.y <= 1.02;
 
-    callbacks.onAnchorProjected(activeId, {
+    callbacks.onAnchorProjected(activeZone, {
       x: (tmpProj.x * 0.5 + 0.5) * w,
       y: (-tmpProj.y * 0.5 + 0.5) * h,
       visible,
@@ -1418,7 +1487,7 @@ export async function createAq88ShowroomEngine(
     const timeSec = nowMs * 0.001;
 
     if (camLerpActive) {
-      const alpha = isSoftwareGl ? 1 : 0.08;
+      const alpha = isSoftwareGl ? 1 : 0.085;
       camera.position.lerp(desiredCamPos, alpha);
       controls.target.lerp(desiredTarget, alpha);
       if (
@@ -1430,17 +1499,25 @@ export async function createAq88ShowroomEngine(
     }
     controls.update();
 
-    // Determine active single diagnostic zone: Selected > Hovered > Automatic Idle Showcase Tour
+    // Priority: Direct 3D Cursor Hover > Locked Selection > External Row Hover > Automatic Idle Tour
     let activeZone: DiagnosticZoneId | null = null;
+    let activeEntry: MeshEntry | null = null;
     let source: 'auto' | 'hover' | 'select' = 'auto';
 
-    if (selectedZone !== null) {
-      activeZone = selectedZone;
-      source = 'select';
-    } else if (externalHoverZone !== null || hoveredZone !== null) {
-      activeZone = externalHoverZone ?? hoveredZone;
+    if (hoveredEntry !== null) {
+      activeZone = hoveredEntry.zoneId;
+      activeEntry = hoveredEntry;
       source = 'hover';
       tourLastSwitchMs = nowMs;
+    } else if (externalHoverZone !== null) {
+      activeZone = externalHoverZone;
+      activeEntry = pickZoneEntryForCamera(externalHoverZone);
+      source = 'hover';
+      tourLastSwitchMs = nowMs;
+    } else if (selectedZone !== null) {
+      activeZone = selectedZone;
+      activeEntry = selectedEntry ?? pickZoneEntryForCamera(selectedZone);
+      source = 'select';
     } else if (!prefersReducedMotion) {
       const currentSlot = TOUR_SEQUENCE[tourIndex] ?? null;
       const holdMs = currentSlot === null ? 1500 : 2600;
@@ -1449,9 +1526,11 @@ export async function createAq88ShowroomEngine(
         tourLastSwitchMs = nowMs;
       }
       activeZone = TOUR_SEQUENCE[tourIndex] ?? null;
+      activeEntry = activeZone ? pickZoneEntryForCamera(activeZone) : null;
       source = 'auto';
     } else {
       activeZone = 'guard';
+      activeEntry = pickZoneEntryForCamera('guard');
       source = 'auto';
     }
 
@@ -1461,35 +1540,34 @@ export async function createAq88ShowroomEngine(
       callbacks.onActiveZoneChange(activeZone, source);
     }
 
-    const camSign = resolveCameraSideSign();
-
-    // Update fiery Need-for-Speed laser topographic shader (ONLY active camera-facing panel glows!)
-    for (const z of zones.values()) {
-      const isZoneActive = activeZone === z.spec.id;
-      const target = isZoneActive ? 1.0 : xrayMode ? 0.32 : 0.0;
-      const lerpRate = isSoftwareGl ? 0.85 : target === 0 ? 0.28 : 0.18;
-      z.intensity = THREE.MathUtils.lerp(z.intensity, target, lerpRate);
-      if (z.intensity < 0.01 && target === 0) z.intensity = 0;
-
-      for (const e of z.entries) {
-        const sideMatch = e.sideSign === 0 || e.sideSign === camSign || xrayMode;
-        const entryIntensity = sideMatch ? z.intensity : 0.0;
-        e.laserMat.uniforms.uIntensity.value = entryIntensity;
-        e.laserMat.uniforms.uTime.value = timeSec;
-      }
+    for (const e of allEntries) {
+      if (!e.laserMat) continue;
+      const isTarget =
+        e === activeEntry ||
+        (surfaceMeshMode && ['bumper', 'guard', 'adas', 'rail'].includes(e.zoneId));
+      const goal = e === activeEntry ? 1.0 : isTarget ? 0.36 : 0.0;
+      const rate = isSoftwareGl ? 0.85 : goal === 0 ? 0.30 : 0.20;
+      e.intensity = THREE.MathUtils.lerp(e.intensity, goal, rate);
+      if (e.intensity < 0.01 && goal === 0) e.intensity = 0;
+      e.laserMat.uniforms.uIntensity.value = e.intensity;
+      e.laserMat.uniforms.uTime.value = timeSec;
     }
 
-    renderer.render(scene, camera);
-    projectActiveAnchor(activeZone);
+    if (composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+    projectEntryAnchor(activeZone, activeEntry);
   }
 
   rafId = requestAnimationFrame(tick);
 
   return {
-    focusZone,
+    focusZone: (z) => focusZone(z),
     setExternalHover,
     triggerTour,
-    setXrayMode,
+    setSurfaceMeshMode,
     setAutoRotate,
     setInteractive,
     resetCamera,
@@ -1514,6 +1592,8 @@ export async function createAq88ShowroomEngine(
       canvas.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('start', onControlStart);
       controls.dispose();
+      floorReflector?.dispose();
+      composer?.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {

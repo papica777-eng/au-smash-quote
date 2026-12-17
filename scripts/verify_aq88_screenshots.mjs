@@ -176,7 +176,7 @@ try {
     const canvasShot = await cdp.send('Runtime.evaluate', {
       expression: `(() => {
         // Capture the raw WebGL frame via Page screenshot crop of .nfs-bay without HUD overlays
-        const overlays = document.querySelectorAll('.hover-hud, .draft-card--desktop, .hud-svg, .turntable-hint, .ob-header');
+        const overlays = document.querySelectorAll('.hover-hud, .draft-card, .hud-svg, .turntable-hint, .ob-header');
         overlays.forEach(el => el.style.visibility = 'hidden');
         const r = document.querySelector('.nfs-bay').getBoundingClientRect();
         return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -187,22 +187,84 @@ try {
     const clip = canvasShot.result.value;
     const rawWebp = await cdp.send('Page.captureScreenshot', {
       format: 'webp',
-      quality: 84,
+      quality: 86,
       clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height, scale: 1 },
     });
     const posterDest = path.join(ROOT, 'public', 'media', 'aq88-nfs-garage-poster.webp');
     fs.writeFileSync(posterDest, Buffer.from(rawWebp.data, 'base64'));
     console.log('[BAKED_POSTER]', posterDest, fs.statSync(posterDest).size);
     await cdp.send('Runtime.evaluate', {
-      expression: `document.querySelectorAll('.hover-hud, .draft-card--desktop, .hud-svg, .turntable-hint, .ob-header').forEach(el => el.style.visibility = '');`,
+      expression: `document.querySelectorAll('.hover-hud, .draft-card, .hud-svg, .turntable-hint, .ob-header').forEach(el => el.style.visibility = '');`,
     });
     await Bun.sleep(150);
   }
 
+  // Verify 7-point DOM & Conversion Polish + 3D Mouse Raycast across vehicle exterior & CAD wheels
+  const domAudit = await cdp.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const h1Text = (document.querySelector('#ob-hero-title')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const draftCards = document.querySelectorAll('.draft-card').length;
+      const bodyHtml = document.body.innerHTML;
+      const liveDraftMatches = (bodyHtml.match(/LIVE AUTO-DRAFT/g) || []).length;
+      const rhGuardMatches = (bodyHtml.match(/R\\/H FRONT GUARD • 54% REPAIR/g) || []).length;
+      const hasXrayText = /360°\\s*X-Ray|>X-Ray</i.test(bodyHtml);
+      const hasSurfaceMeshBtn = [...document.querySelectorAll('.draft-card .mini-tool')]
+        .some(b => b.textContent.trim() === '3-Zone Surface Mesh');
+      const editorialPrimaryCta = document.querySelector('.editorial-band .hero-primary-cta')?.textContent?.trim() || '';
+      const a4Hash = document.querySelector('.a4-hash')?.textContent?.trim() || '';
+      const partnerUrl = document.querySelector('.ref-live-url output')?.textContent?.trim() || '';
+      const hasAbn = /ABN 45 652 310 793/.test(document.querySelector('.ob-footer')?.textContent || '');
+      const draftRows = [...document.querySelectorAll('.draft-card .draft-row')]
+        .map(r => r.textContent.replace(/\\s+/g, ' ').trim());
+
+      // Sweep pointermove across the 3D truck canvas to confirm raycast catches all panels & wheels
+      const canvas = document.querySelector('.aq88-webgl-canvas');
+      const seenHudTitles = new Set();
+      let pointerHits = 0;
+      if (canvas) {
+        const rect = canvas.getBoundingClientRect();
+        for (let ny = 0.34; ny <= 0.72; ny += 0.06) {
+          for (let nx = 0.24; nx <= 0.76; nx += 0.04) {
+            const clientX = rect.left + rect.width * nx;
+            const clientY = rect.top + rect.height * ny;
+            canvas.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY, bubbles: true }));
+            await new Promise(r => requestAnimationFrame(r));
+            if (canvas.style.cursor === 'pointer') {
+              pointerHits++;
+              const t = document.querySelector('.hover-hud__title')?.textContent?.trim();
+              if (t) seenHudTitles.add(t.split('•')[0].trim());
+            }
+          }
+        }
+        canvas.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
+      }
+
+      return {
+        h1Text,
+        hasRepairWithSpace: h1Text.includes('Repair with') && !h1Text.includes('Repairwith'),
+        draftCards,
+        liveDraftMatches,
+        rhGuardMatches,
+        hasXrayText,
+        hasSurfaceMeshBtn,
+        editorialPrimaryCta,
+        a4Hash,
+        partnerUrl,
+        hasAbn,
+        draftRows,
+        pointerHits,
+        hoveredZones: [...seenHudTitles],
+      };
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  console.log('[DOM_AND_RAYCAST_AUDIT]', JSON.stringify(domAudit.result.value));
+
   // Hover Front Guard row cleanly so screenshot 1 shows R/H FRONT GUARD laser scan + leader line + right card
   await cdp.send('Runtime.evaluate', {
     expression: `(() => {
-      const rows = document.querySelectorAll('.draft-card--desktop .draft-row');
+      const rows = document.querySelectorAll('.draft-card .draft-row');
       if (rows[1]) rows[1].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
       return rows.length;
     })()`,
@@ -218,7 +280,7 @@ try {
   // Click Front Bumper row -> inspect zoom + crimson laser scan
   await cdp.send('Runtime.evaluate', {
     expression: `(() => {
-      const rows = document.querySelectorAll('.draft-card--desktop .draft-row');
+      const rows = document.querySelectorAll('.draft-card .draft-row');
       if (rows[1]) rows[1].dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
       if (rows[0]) rows[0].click();
       return true;
@@ -231,14 +293,14 @@ try {
   fs.writeFileSync(p2, Buffer.from(shot2.data, 'base64'));
   console.log('[SAVED]', p2);
 
-  // Reset & toggle X-Ray mode
+  // Reset & toggle 3-Zone Surface Mesh mode
   await cdp.send('Runtime.evaluate', {
     expression: `(() => {
-      const tools = [...document.querySelectorAll('.draft-card--desktop .mini-tool')];
+      const tools = [...document.querySelectorAll('.draft-card .mini-tool')];
       const rst = tools.find(b => b.textContent.trim() === '↺');
       if (rst) rst.click();
-      const xr = tools.find(b => b.textContent.trim() === 'X-Ray');
-      if (xr) xr.click();
+      const sm = tools.find(b => b.textContent.trim() === '3-Zone Surface Mesh');
+      if (sm) sm.click();
       return true;
     })()`,
     returnByValue: true,
@@ -248,6 +310,29 @@ try {
   const p3 = path.join(OUT_DIR, 'nfs_aq88_xray.png');
   fs.writeFileSync(p3, Buffer.from(shot3.data, 'base64'));
   console.log('[SAVED]', p3);
+
+  // Verify Frictionless 3-Field Trial Modal
+  const modalAudit = await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      document.querySelector('.hero-primary-cta')?.click();
+      const dlg = document.querySelector('dialog.gate-dialog');
+      const visibleInputs = [...dlg.querySelectorAll('.gate-form input')]
+        .filter(i => i.offsetParent !== null)
+        .map(i => i.id);
+      const optToggle = dlg.querySelector('.gate-opt-toggle')?.textContent?.trim() || '';
+      return { open: !!dlg?.open, visibleInputs, count: visibleInputs.length, optToggle };
+    })()`,
+    returnByValue: true,
+  });
+  console.log('[TRIAL_MODAL_AUDIT]', JSON.stringify(modalAudit.result.value));
+  await Bun.sleep(350);
+  const shotModal = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const pModal = path.join(OUT_DIR, 'nfs_aq88_trial_modal.png');
+  fs.writeFileSync(pModal, Buffer.from(shotModal.data, 'base64'));
+  console.log('[SAVED]', pModal);
+  await cdp.send('Runtime.evaluate', {
+    expression: `document.querySelector('.gate-close-btn')?.click();`,
+  });
 
   // Mobile 390x844 DPR 2 touch-safe check
   await cdp.send('Emulation.setDeviceMetricsOverride', {

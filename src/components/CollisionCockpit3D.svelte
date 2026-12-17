@@ -16,7 +16,7 @@
   const ZONE_HUD_META: Record<DiagnosticZoneId, ZoneHudMeta> = {
     bumper: {
       title: 'FR-BUMPER • MPN EB3B-17757 • 86% REPLACE',
-      metaLine: 'OEM A$2,850 → AU WRECKER A$1,420',
+      metaLine: 'OEM A$2,850 → NSW WRECKER A$1,420',
       warnLine: 'SAVED A$1,430 • CAPRICORN VERIFIED',
       colorHex: '#FF4422',
     },
@@ -26,23 +26,59 @@
       warnLine: 'ADAS RADAR CHECK REQUIRED',
       colorHex: '#FF8A00',
     },
-    door: {
-      title: 'FRONT DOOR SKIN • 32% BLEND',
-      metaLine: 'NTAR 2.6H • 2K CLEARCOAT BLEND A$410',
-      warnLine: 'SPECTRO COLOUR MATCH • 0.0% GLARE',
+    adas: {
+      title: 'ADAS RADAR BRACKET • CALIBRATION',
+      metaLine: 'EX CHINA BACKORDER → LOCAL VIC A$580',
+      warnLine: '45-DAY HIRE DEMURRAGE AVOIDED',
       colorHex: '#F59E0B',
     },
-    adas: {
-      title: 'ADAS FRONT RADAR • CALIBRATION',
-      metaLine: 'PRE/POST SCAN • OEM CALIB A$580',
-      warnLine: 'EX CHINA BACKORDER AVOIDED',
+    headlamp: {
+      title: 'BI-LED HEADLAMP ASSY • OPTICS CHECK',
+      metaLine: 'OEM A$1,690 → AU RECYCLED A$790',
+      warnLine: 'LUG & BEAM AIM CHECK • SAVED A$900',
       colorHex: '#F59E0B',
+    },
+    bonnet: {
+      title: 'CLAMSHELL BONNET • GAP & HINGE CHECK',
+      metaLine: 'NTAR 1.8H ALIGNMENT & FEATHER BLEND',
+      warnLine: '0.0 MM LATCH DEVIATION • PASS',
+      colorHex: '#F59E0B',
+    },
+    door: {
+      title: 'FRONT CAB DOOR • 32% COLOUR BLEND',
+      metaLine: 'NTAR 2.6H • 2K CLEARCOAT BLEND A$410',
+      warnLine: 'ADJACENT METALLIC MATCH VERIFIED',
+      colorHex: '#F59E0B',
+    },
+    reardoor: {
+      title: 'REAR DUAL-CAB DOOR • LASER STRAIGHT',
+      metaLine: '0.0 MM SEAL & HINGE TOLERANCE',
+      warnLine: 'NO PANEL LABOUR REQUIRED • PASS',
+      colorHex: '#10B981',
     },
     rail: {
-      title: 'CHASSIS RAIL • 0.0% DEV • WOVR PASS',
-      metaLine: 'IAG / NRMA 65% PAV THRESHOLD: PASS',
-      warnLine: 'SHA-256 STRUCTURAL SEAL READY',
+      title: 'CHASSIS SILL & WOVR • 0.0% DEV',
+      metaLine: '31.4% PAV RATIO • IAG 65% PASS',
+      warnLine: 'BELOW STATUTORY WRITE-OFF THRESHOLD',
       colorHex: '#10B981',
+    },
+    tub: {
+      title: 'REAR UTE TUB & TAILGATE • INTACT',
+      metaLine: 'REAR QUARTER & TOWBAR ALIGNED',
+      warnLine: 'PRE-EXISTING WEAR EXCLUDED • PASS',
+      colorHex: '#10B981',
+    },
+    cabin: {
+      title: 'CABIN PILLARS & WINDSCREEN ADAS',
+      metaLine: 'FORWARD CAMERA MOUNT & A-PILLAR',
+      warnLine: 'CABIN STRUCTURAL CELL • PASS',
+      colorHex: '#38BDF8',
+    },
+    wheel: {
+      title: '18" ALLOY & SUSPENSION • ALIGN SCAN',
+      metaLine: '4-WHEEL CAMBER & STEERING RACK CHECK',
+      warnLine: '0.0° THRUST DEVIATION • PASS',
+      colorHex: '#38BDF8',
     },
   };
 
@@ -58,8 +94,8 @@
   interface DraftRow {
     id: DiagnosticZoneId;
     label: string;
-    oldPrice: string;
-    newPrice: string;
+    strikeText?: string;
+    mainText: string;
     tag: string;
     accent: string;
   }
@@ -68,33 +104,32 @@
     {
       id: 'bumper',
       label: 'Front Bumper Assy:',
-      oldPrice: 'A$2,850',
-      newPrice: 'A$1,420',
-      tag: '[MATCHED]',
+      strikeText: 'A$2,850',
+      mainText: 'A$1,420',
+      tag: '[NSW WRECKER]',
       accent: '#FF4422',
     },
     {
       id: 'guard',
       label: 'R/H Front Guard:',
-      oldPrice: 'A$1,240',
-      newPrice: 'A$680',
-      tag: '[VIC STOCK]',
+      strikeText: 'A$1,240',
+      mainText: 'A$680',
+      tag: '[VIC SALVAGE]',
       accent: '#FF8A00',
     },
     {
-      id: 'door',
-      label: 'Front Door & Blend:',
-      oldPrice: 'A$690',
-      newPrice: 'A$410',
-      tag: '[APPROVED]',
+      id: 'adas',
+      label: 'ADAS Radar Bracket:',
+      strikeText: 'EX CHINA',
+      mainText: 'A$580',
+      tag: '[LOCAL VIC]',
       accent: '#F59E0B',
     },
     {
       id: 'rail',
-      label: 'Chassis Sill & ADAS:',
-      oldPrice: 'A$580',
-      newPrice: '0.0% DEV',
-      tag: '[WOVR PASS]',
+      label: 'Chassis Sill & WOVR:',
+      mainText: '0.0% DEV • 31.4% PAV',
+      tag: '[IAG 65% PASS]',
       accent: '#10B981',
     },
   ];
@@ -104,8 +139,7 @@
   let hoverCardEl: HTMLDivElement | undefined = $state();
 
   let is3dReady = $state(false);
-  let webglFailed = $state(false);
-  let xrayActive = $state(false);
+  let surfaceMeshActive = $state(false);
   let autoSpinActive = $state(false);
   let isCoarsePointer = $state(false);
   let touchRotateUnlocked = $state(false);
@@ -115,6 +149,7 @@
   let activeSource = $state<'auto' | 'hover' | 'select'>('auto');
   let selectedZone = $state<DiagnosticZoneId | null>(null);
   let activeAnchor = $state<ProjectedAnchor | null>(null);
+  let liveAnnouncement = $state('');
 
   let stageWidth = $state(1280);
   let stageHeight = $state(620);
@@ -139,12 +174,6 @@
       ty: ty.toFixed(1),
     };
   });
-
-  const politeAnnouncement = $derived(
-    activeSpec
-      ? `${activeSpec.title}. ${activeSpec.metaLine}. ${activeSpec.warnLine}.`
-      : 'AQ-88 3D Collision Showroom ready.'
-  );
 
   function measureHoverCardAnchor() {
     if (!hoverCardEl || hoverCardEl.offsetWidth === 0) return;
@@ -180,10 +209,10 @@
     engineHandle.setAutoRotate(autoSpinActive);
   }
 
-  function handleToggleXray() {
+  function handleToggleSurfaceMesh() {
     if (!engineHandle) return;
-    xrayActive = !xrayActive;
-    engineHandle.setXrayMode(xrayActive);
+    surfaceMeshActive = !surfaceMeshActive;
+    engineHandle.setSurfaceMeshMode(surfaceMeshActive);
   }
 
   function handleToggleTouchRotate() {
@@ -273,8 +302,7 @@
             requestAnimationFrame(() => measureHoverCardAnchor());
           },
           onError() {
-            if (disposed) return;
-            webglFailed = true;
+            // Static poster fallback remains visible cleanly
           },
           onActiveZoneChange(zoneId, source) {
             if (disposed) return;
@@ -284,6 +312,10 @@
               selectedZone = zoneId;
             } else if (selectedZone !== null && source !== 'select') {
               selectedZone = null;
+            }
+            if (source !== 'auto' && zoneId && ZONE_HUD_META[zoneId]) {
+              const m = ZONE_HUD_META[zoneId];
+              liveAnnouncement = `${m.title}. ${m.metaLine}.`;
             }
             requestAnimationFrame(() => measureHoverCardAnchor());
           },
@@ -306,9 +338,7 @@
           handle.setInteractive(false);
         }
       } catch {
-        if (!disposed) {
-          webglFailed = true;
-        }
+        // Non-fatal: SSR poster stays intact
       }
     })();
 
@@ -328,15 +358,14 @@
 </script>
 
 <div class="nfs-hero" id="telemetry-stage">
-  <span class="sr-only" aria-live="polite">{politeAnnouncement}</span>
+  <span class="sr-only" aria-live="polite">{liveAnnouncement}</span>
 
-  <!-- FULL-BLEED 3D UNDERGROUND CONCRETE GARAGE & AQ-88 TURNTABLE -->
+  <!-- 1. FULL-BLEED 3D UNDERGROUND CONCRETE GARAGE & AQ-88 TURNTABLE -->
   <div
     class="nfs-bay"
     class:is-3d-ready={is3dReady}
     bind:this={stageEl}
   >
-    <!-- Instant 0ms SSR garage poster (crossfades cleanly into live 3D garage) -->
     <img
       src="/media/aq88-nfs-garage-poster.webp"
       alt="AQ-88 RHD 4x4 dual-cab ute inside underground concrete collision showroom"
@@ -347,7 +376,6 @@
       class="nfs-poster"
     />
 
-    <!-- Live Three.js WebGL Mount -->
     <div
       class="webgl-mount"
       class:is-scroll-safe={isCoarsePointer && !touchRotateUnlocked}
@@ -361,7 +389,7 @@
       </div>
     {/if}
 
-    <!-- Dynamic 1px White Angled SVG Leader Line (links 3D panel surface to floating HUD card) -->
+    <!-- Dynamic 1px White Angled SVG Leader Line -->
     <svg
       class="hud-svg"
       viewBox={`0 0 ${stageWidth} ${stageHeight}`}
@@ -387,7 +415,7 @@
       {/if}
     </svg>
 
-    <!-- Upper-Left Floating Translucent Glass Diagnostic HUD Callout -->
+    <!-- SINGLE Upper-Left Floating Translucent Glass Diagnostic HUD Callout -->
     <div
       class="hover-hud"
       class:is-visible={Boolean(activeSpec)}
@@ -400,94 +428,6 @@
         <div class="hover-hud__warn">{activeSpec.warnLine}</div>
       {/if}
     </div>
-
-    <!-- Desktop Right-Side Floating Translucent Glass LIVE AUTO-DRAFT • 88s Card -->
-    <aside class="draft-card draft-card--desktop" aria-label="Live 88-second collision auto-draft">
-      <div class="draft-card__head">
-        <span class="draft-card__status">
-          <i class="live-dot" aria-hidden="true"></i>LIVE AUTO-DRAFT • 88s
-        </span>
-        <div class="draft-card__tools">
-          <button
-            type="button"
-            class="mini-tool"
-            class:is-on={autoSpinActive}
-            onclick={handleToggleSpin}
-            title={autoSpinActive ? 'Pause 360° turntable' : 'Spin 360° turntable'}
-          >
-            {autoSpinActive ? 'Pause' : '360°'}
-          </button>
-          <button
-            type="button"
-            class="mini-tool"
-            class:is-on={xrayActive}
-            aria-pressed={xrayActive}
-            onclick={handleToggleXray}
-            title="Toggle CAD X-Ray wireframe"
-          >
-            X-Ray
-          </button>
-          {#if selectedZone !== null || hasInteracted}
-            <button
-              type="button"
-              class="mini-tool"
-              onclick={handleResetView}
-              title="Reset garage camera"
-            >
-              ↺
-            </button>
-          {/if}
-        </div>
-      </div>
-
-      <div class="draft-card__rows">
-        {#each DRAFT_ROWS as row (row.id)}
-          {@const isActive = activeZoneId === row.id}
-          <button
-            type="button"
-            class="draft-row"
-            class:is-active={isActive}
-            style={`--row-accent: ${row.accent}`}
-            onmouseenter={() => handleRowEnter(row.id)}
-            onmouseleave={handleRowLeave}
-            onclick={() => handleRowClick(row.id)}
-          >
-            <span class="draft-row__label">{row.label}</span>
-            <span class="draft-row__val">
-              <s>{row.oldPrice}</s> → <strong>{row.newPrice}</strong> <em>{row.tag}</em>
-            </span>
-          </button>
-        {/each}
-      </div>
-
-      <div class="draft-card__total">
-        <span>ATO TAX INVOICE:</span>
-        <div>
-          <strong>A$8,789.68</strong> <small>INC-GST</small>
-        </div>
-      </div>
-
-      <button type="button" class="draft-card__cta" onclick={() => onOpenTrial?.()}>
-        Launch 2-Hr Trial
-      </button>
-
-      <div class="draft-card__sublinks">
-        <a
-          href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
-          target="_blank"
-          rel="noopener"
-          onclick={(e) => {
-            if (onJumpToProof) {
-              e.preventDefault();
-              onJumpToProof();
-            }
-          }}
-        >
-          ↓ Sample A4 PDF
-        </a>
-        <span>Capricorn &amp; Xero Ready</span>
-      </div>
-    </aside>
 
     <!-- Mobile Touch Controls Pill Overlay -->
     {#if is3dReady}
@@ -503,11 +443,11 @@
         <button
           type="button"
           class="mini-tool"
-          class:is-on={xrayActive}
-          aria-pressed={xrayActive}
-          onclick={handleToggleXray}
+          class:is-on={surfaceMeshActive}
+          aria-pressed={surfaceMeshActive}
+          onclick={handleToggleSurfaceMesh}
         >
-          X-Ray
+          3-Zone Surface Mesh
         </button>
         {#if selectedZone !== null}
           <button type="button" class="mini-tool" onclick={handleResetView}>Reset</button>
@@ -515,23 +455,22 @@
       </div>
     {/if}
 
-    <!-- Subtle Turntable Caption -->
     <div class="turntable-hint" aria-hidden="true">
       {#if activeSource === 'select'}
         PANEL LOCKED • CLICK AGAIN OR PRESS ESC TO EXIT
       {:else}
-        360° DRAG TO ROTATE • HOVER PANEL TO LOCALISE
+        360° DRAG TO ROTATE • HOVER ANY PANEL OR WHEEL TO LOCALISE
       {/if}
     </div>
   </div>
 
-  <!-- BOTTOM #030406 ARCHITECTURAL EDITORIAL BAND -->
+  <!-- 2. BOTTOM #030406 ARCHITECTURAL EDITORIAL BAND (with explicit space before <br /> + Primary Amber CTA!) -->
   <div class="editorial-band">
     <div class="editorial-band__inner">
       <div class="editorial-band__copy">
-        <span class="editorial-eyebrow">AUTOQUOTE AUSTRALIA • 163 MAKES LIVE • 91.7% RECALL</span>
+        <span class="editorial-eyebrow">AUTOQUOTE AUSTRALIA • 163 AU MAKES • MELBOURNE &amp; SYDNEY</span>
         <h1 id="ob-hero-title">
-          Transforming Australian Collision Repair<br />with 88-Second Intelligence.
+          Transforming Australian Collision Repair{' '}<br />with 88-Second Intelligence.
         </h1>
         <p class="editorial-sub">
           AI visual triage, live AU wrecker feeds, and 1-click Capricorn PDF auditing.
@@ -539,6 +478,9 @@
       </div>
 
       <div class="editorial-band__right">
+        <button type="button" class="hero-primary-cta" onclick={() => onOpenTrial?.()}>
+          Launch 2-Hr Free Trial (No Card) →
+        </button>
         <a
           href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
           target="_blank"
@@ -559,14 +501,45 @@
     </div>
   </div>
 
-  <!-- Mobile Stacked Auto-Draft Card (clean thumb-friendly telemetry below 3D garage on phones) -->
-  <div class="draft-card draft-card--mobile">
+  <!-- 3. SINGLE SEMANTIC DOM INSTANCE OF LIVE AUTO-DRAFT • 88s (floats top-right >=960px, stacks cleanly <960px!) -->
+  <aside class="draft-card" aria-label="Live 88-second collision auto-draft">
     <div class="draft-card__head">
       <span class="draft-card__status">
         <i class="live-dot" aria-hidden="true"></i>LIVE AUTO-DRAFT • 88s
       </span>
-      <span class="mobile-sync-tag">XERO &amp; CAPRICORN</span>
+      <div class="draft-card__tools">
+        <button
+          type="button"
+          class="mini-tool"
+          class:is-on={autoSpinActive}
+          onclick={handleToggleSpin}
+          title={autoSpinActive ? 'Pause 360° turntable' : 'Spin 360° turntable'}
+        >
+          {autoSpinActive ? 'Pause' : '360°'}
+        </button>
+        <button
+          type="button"
+          class="mini-tool"
+          class:is-on={surfaceMeshActive}
+          aria-pressed={surfaceMeshActive}
+          onclick={handleToggleSurfaceMesh}
+          title="Toggle 3-Zone Surface Mesh"
+        >
+          3-Zone Surface Mesh
+        </button>
+        {#if selectedZone !== null || hasInteracted}
+          <button
+            type="button"
+            class="mini-tool"
+            onclick={handleResetView}
+            title="Reset garage camera"
+          >
+            ↺
+          </button>
+        {/if}
+      </div>
     </div>
+
     <div class="draft-card__rows">
       {#each DRAFT_ROWS as row (row.id)}
         {@const isActive = activeZoneId === row.id}
@@ -575,25 +548,51 @@
           class="draft-row"
           class:is-active={isActive}
           style={`--row-accent: ${row.accent}`}
+          onmouseenter={() => handleRowEnter(row.id)}
+          onmouseleave={handleRowLeave}
           onclick={() => handleRowClick(row.id)}
         >
           <span class="draft-row__label">{row.label}</span>
           <span class="draft-row__val">
-            <s>{row.oldPrice}</s> → <strong>{row.newPrice}</strong> <em>{row.tag}</em>
+            {#if row.strikeText}
+              <s>{row.strikeText}</s> → <strong>{row.mainText}</strong>
+            {:else}
+              <strong>{row.mainText}</strong>
+            {/if}
+            <em>{row.tag}</em>
           </span>
         </button>
       {/each}
     </div>
+
     <div class="draft-card__total">
       <span>ATO TAX INVOICE:</span>
       <div>
         <strong>A$8,789.68</strong> <small>INC-GST</small>
       </div>
     </div>
+
     <button type="button" class="draft-card__cta" onclick={() => onOpenTrial?.()}>
-      Launch 2-Hr Free Trial (No Card) →
+      Launch 2-Hr Trial →
     </button>
-  </div>
+
+    <div class="draft-card__sublinks">
+      <a
+        href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
+        target="_blank"
+        rel="noopener"
+        onclick={(e) => {
+          if (onJumpToProof) {
+            e.preventDefault();
+            onJumpToProof();
+          }
+        }}
+      >
+        ↓ Sample A4 PDF
+      </a>
+      <span>Capricorn &amp; Xero Ready</span>
+    </div>
+  </aside>
 </div>
 
 <style lang="scss">
@@ -613,9 +612,9 @@
     display: flex;
     flex-direction: column;
 
-    @media (min-width: 920px) {
+    @media (min-width: 960px) {
       height: 100dvh;
-      min-height: 700px;
+      min-height: 720px;
       max-height: 1040px;
     }
   }
@@ -635,10 +634,10 @@
       height: 480px;
     }
 
-    @media (min-width: 920px) {
+    @media (min-width: 960px) {
       flex: 1 1 auto;
       height: auto;
-      min-height: 500px;
+      min-height: 510px;
     }
   }
 
@@ -726,12 +725,11 @@
     pointer-events: none;
     z-index: 4;
 
-    @media (max-width: 919px) {
+    @media (max-width: 959px) {
       display: none;
     }
   }
 
-  /* Upper-Left Floating Translucent Glass Diagnostic HUD Callout */
   .hover-hud {
     position: absolute;
     top: 66px;
@@ -755,13 +753,13 @@
     transform: translateY(4px);
     transition: opacity 180ms ease, transform 180ms ease;
 
-    @media (min-width: 920px) {
+    @media (min-width: 960px) {
       top: 94px;
       left: clamp(28px, 6.2vw, 96px);
       padding: 12px 16px;
       font-size: 11px;
       line-height: 1.58;
-      max-width: 320px;
+      max-width: 330px;
     }
 
     &.is-visible {
@@ -784,9 +782,13 @@
     }
   }
 
-  /* Floating Right-Side Translucent Glass LIVE AUTO-DRAFT • 88s Card */
+  /* SINGLE Responsive LIVE AUTO-DRAFT • 88s Card */
   .draft-card {
-    background: rgba(11, 14, 20, 0.82);
+    display: flex;
+    flex-direction: column;
+    margin: 14px 16px 24px;
+    padding: 15px 16px;
+    background: rgba(11, 14, 20, 0.84);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -795,37 +797,21 @@
     font-variant-numeric: tabular-nums;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
 
-    &--desktop {
-      display: none;
-
-      @media (min-width: 920px) {
-        display: flex;
-        flex-direction: column;
-        position: absolute;
-        top: 88px;
-        right: clamp(24px, 4vw, 60px);
-        z-index: 6;
-        width: 294px;
-        padding: 15px 16px;
-      }
-    }
-
-    &--mobile {
-      display: flex;
-      flex-direction: column;
-      margin: 0 16px 22px;
-      padding: 15px 16px;
-
-      @media (min-width: 920px) {
-        display: none;
-      }
+    @media (min-width: 960px) {
+      position: absolute;
+      top: 86px;
+      right: clamp(24px, 4vw, 60px);
+      z-index: 6;
+      width: 372px;
+      margin: 0;
     }
 
     &__head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      flex-wrap: nowrap;
+      gap: 6px;
       padding-bottom: 10px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       margin-bottom: 6px;
@@ -842,9 +828,13 @@
     }
 
     &__tools {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+      display: none;
+
+      @media (min-width: 960px) {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
     }
 
     &__rows {
@@ -905,9 +895,8 @@
         outline-offset: 2px;
       }
 
-      @media (pointer: coarse) {
-        min-height: 46px;
-        font-size: 14px;
+      @media (max-width: 959px) {
+        display: none;
       }
     }
 
@@ -940,12 +929,6 @@
     flex-shrink: 0;
   }
 
-  .mobile-sync-tag {
-    font-size: 9.5px;
-    color: #10b981;
-    font-weight: 600;
-  }
-
   .draft-row {
     width: 100%;
     background: transparent;
@@ -976,8 +959,11 @@
     }
 
     &__val {
-      display: block;
-      font-size: 11px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px;
+      font-size: 10.5px;
       color: #cbd5e1;
 
       s {
@@ -992,7 +978,8 @@
       em {
         font-style: normal;
         color: #10b981;
-        font-size: 10px;
+        font-size: 9.5px;
+        margin-left: auto;
       }
     }
 
@@ -1002,15 +989,16 @@
   }
 
   .mini-tool {
-    padding: 3px 7px;
+    padding: 3px 6px;
     border-radius: 4px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(15, 20, 28, 0.78);
     color: #cbd5e1;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 9.5px;
+    font-size: 9px;
     font-weight: 500;
     cursor: pointer;
+    white-space: nowrap;
     transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
 
     &:hover {
@@ -1044,26 +1032,26 @@
     display: flex;
     gap: 6px;
 
-    @media (min-width: 920px) {
+    @media (min-width: 960px) {
       display: none;
     }
   }
 
   .turntable-hint {
     position: absolute;
-    bottom: 16px;
-    left: 50%;
+    bottom: 8px;
+    left: 54%;
     transform: translateX(-50%);
     z-index: 4;
     font-family: 'JetBrains Mono', monospace;
     font-size: 10px;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.13em;
     color: rgba(226, 232, 240, 0.56);
     pointer-events: none;
     white-space: nowrap;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
 
-    @media (max-width: 919px) {
+    @media (max-width: 959px) {
       display: none;
     }
   }
@@ -1077,7 +1065,7 @@
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     padding: 20px 18px 22px;
 
-    @media (min-width: 920px) {
+    @media (min-width: 960px) {
       padding: 22px clamp(28px, 4.5vw, 64px) 24px;
     }
 
@@ -1092,12 +1080,12 @@
     }
 
     &__copy {
-      max-width: 760px;
+      max-width: 720px;
 
       h1 {
         margin: 0 0 6px;
         font-family: 'Inter', system-ui, sans-serif;
-        font-size: clamp(1.45rem, 2.55vw, 2.35rem);
+        font-size: clamp(1.45rem, 2.5vw, 2.3rem);
         font-weight: 500;
         line-height: 1.16;
         letter-spacing: -0.025em;
@@ -1108,8 +1096,15 @@
 
     &__right {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 14px;
+      gap: 10px;
+      width: 100%;
+
+      @media (min-width: 960px) {
+        width: auto;
+        justify-content: flex-end;
+      }
     }
   }
 
@@ -1125,37 +1120,77 @@
 
   .editorial-sub {
     margin: 0;
+    font-size: 13.5px;
+    color: #94a3b8;
+  }
+
+  .hero-primary-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 7px;
+    background: #f59e0b;
+    color: #050608;
+    font-family: 'Inter', system-ui, sans-serif;
     font-size: 13px;
-    color: #8b95a5;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 140ms ease, scale 140ms ease;
+
+    &:hover {
+      background: #fbbf24;
+    }
+
+    &:active {
+      scale: 0.98;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 639px) {
+      width: 100%;
+      height: 46px;
+      font-size: 14px;
+    }
   }
 
   .sample-pill {
-    display: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #cbd5e1;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 140ms ease, color 140ms ease;
 
-    @media (min-width: 640px) {
-      display: inline-flex;
-      align-items: center;
-      height: 36px;
-      padding: 0 14px;
-      border-radius: 7px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #cbd5e1;
-      font-size: 12px;
-      font-weight: 500;
-      text-decoration: none;
-      transition: border-color 140ms ease, color 140ms ease;
+    &:hover {
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+    }
 
-      &:hover {
-        border-color: rgba(255, 255, 255, 0.28);
-        color: #ffffff;
-      }
+    @media (max-width: 639px) {
+      flex: 1 1 auto;
+      height: 44px;
     }
   }
 
   .scroll-down-btn {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.03);
@@ -1165,6 +1200,7 @@
     display: inline-grid;
     place-items: center;
     cursor: pointer;
+    flex-shrink: 0;
     transition: border-color 140ms ease, transform 140ms ease;
 
     &:hover {

@@ -60,6 +60,8 @@
   let trialEmail = $state('');
   let trialPassword = $state('');
   let trialResellerCode = $state('');
+  let showTrialPassword = $state(false);
+  let showOptionalTrialFields = $state(false);
 
   // Tab 1: Direct License Key
   let licenseInput = $state('');
@@ -154,10 +156,6 @@
 
   async function handleStartFreeTrial(e: Event) {
     e.preventDefault();
-    if (trialFullName.trim().length < 2) {
-      errorMsg = 'Enter your name (or estimator name) to start your free 2-Hour Trial.';
-      return;
-    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trialEmail.trim())) {
       errorMsg = 'Enter a valid work email address.';
       return;
@@ -166,13 +164,27 @@
       errorMsg = 'Choose a password of at least 8 characters.';
       return;
     }
+    const rawName = trialFullName.trim();
+    if (rawName.length < 2) {
+      errorMsg = 'Enter your name or workshop to start your free 2-Hour Trial.';
+      return;
+    }
+    let parsedName = rawName;
+    let parsedCompany = trialCompany.trim();
+    if (!parsedCompany) {
+      const sepMatch = rawName.split(/\s+(?:—|–|-|\/)\s+/);
+      if (sepMatch.length >= 2 && sepMatch[0].trim().length >= 2) {
+        parsedName = sepMatch[0].trim();
+        parsedCompany = sepMatch.slice(1).join(' — ').trim();
+      }
+    }
     submitting = true;
     errorMsg = '';
     try {
       const cleanRef = trialResellerCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
       const res = await registerAccountWithServer({
-        fullName: trialFullName.trim(),
-        companyName: trialCompany.trim() || undefined,
+        fullName: parsedName,
+        companyName: parsedCompany || undefined,
         phone: trialPhone.trim() || undefined,
         email: trialEmail.trim(),
         password: trialPassword,
@@ -381,10 +393,10 @@
   <section class="gate-card">
     <header class="gate-card__top">
       <div class="gate-brand" id="gate-dialog-title">
-        <AqBrandMark size={30} subtitle="AUTOQUOTESERVICE.COM.AU · AU-SYD EDGE" />
+        <AqBrandMark size={30} subtitle="AUTOQUOTESERVICE.COM.AU · AU-MEL / SYD EDGE" />
       </div>
       <div class="gate-top-actions">
-        <span class="gate-status"><span class="gate-status__dot"></span>TLS 1.3</span>
+        <span class="gate-status"><span class="gate-status__dot"></span>AU-MEL / SYD</span>
         <button
           type="button"
           class="gate-close-btn"
@@ -438,78 +450,113 @@
           Instant access to the full Australian collision engine: <strong>88-sec yard photo drafts</strong>, <strong>1-click Capricorn/Pentana PDF audit</strong> (pre-loaded Geely #300468A sample), <strong>6 AU insurer write-off rules</strong>, and <strong>Xero / MYOB AU CSV</strong>.
         </p>
 
-        <form class="gate-form" onsubmit={handleStartFreeTrial}>
-          <div class="gate-grid">
-            <label class="gate-field">
-              <span class="gate-field__label">Your Name *</span>
-              <input
-                class="gate-field__input"
-                type="text"
-                bind:value={trialFullName}
-                placeholder="e.g. Mark Thompson"
-                autocomplete="name"
-                required
-              />
-            </label>
-            <label class="gate-field">
-              <span class="gate-field__label">Workshop / Assessing Business</span>
-              <input
-                class="gate-field__input"
-                type="text"
-                bind:value={trialCompany}
-                placeholder="e.g. Dandenong Smash Repairs"
-                autocomplete="organization"
-              />
-            </label>
+        <form class="gate-form" onsubmit={handleStartFreeTrial} aria-label="Free 2-Hour Trial Registration">
+          <div class="gate-field">
+            <label class="gate-field__label" for="trial-work-email">Work Email *</label>
+            <input
+              id="trial-work-email"
+              name="email"
+              class="gate-field__input"
+              type="email"
+              bind:value={trialEmail}
+              oninput={() => { if (errorMsg) errorMsg = ''; }}
+              placeholder="estimator@workshop.com.au"
+              autocomplete="username"
+              spellcheck="false"
+              enterkeyhint="next"
+              required
+            />
           </div>
 
-          <div class="gate-grid">
-            <label class="gate-field">
-              <span class="gate-field__label">Work Email *</span>
-              <input
-                class="gate-field__input"
-                type="email"
-                bind:value={trialEmail}
-                placeholder="estimator@workshop.com.au"
-                autocomplete="email"
-                required
-              />
-            </label>
-            <label class="gate-field">
-              <span class="gate-field__label">AU Mobile / Phone (Support)</span>
-              <input
-                class="gate-field__input"
-                type="tel"
-                bind:value={trialPhone}
-                placeholder="04XX XXX XXX"
-                autocomplete="tel"
-              />
-            </label>
+          <div class="gate-field">
+            <div class="gate-field__row">
+              <label class="gate-field__label" for="trial-new-password">Create Password (8+ chars) *</label>
+              <button
+                type="button"
+                class="gate-pass-toggle"
+                aria-pressed={showTrialPassword}
+                aria-label={showTrialPassword ? 'Hide password' : 'Show password'}
+                onclick={() => (showTrialPassword = !showTrialPassword)}
+              >
+                {showTrialPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            <input
+              id="trial-new-password"
+              name="new-password"
+              class="gate-field__input"
+              type={showTrialPassword ? 'text' : 'password'}
+              bind:value={trialPassword}
+              oninput={() => { if (errorMsg) errorMsg = ''; }}
+              placeholder="Min. 8 characters"
+              autocomplete="new-password"
+              enterkeyhint="next"
+              minlength="8"
+              required
+            />
           </div>
 
-          <div class="gate-grid">
-            <label class="gate-field">
-              <span class="gate-field__label">Create Password (8+ chars) *</span>
-              <input
-                class="gate-field__input"
-                type="password"
-                bind:value={trialPassword}
-                placeholder="Min. 8 characters"
-                autocomplete="new-password"
-                minlength="8"
-                required
-              />
-            </label>
-            <label class="gate-field">
-              <span class="gate-field__label">Partner / Referral Code</span>
-              <input
-                class="gate-field__input gate-field__input--mono"
-                type="text"
-                bind:value={trialResellerCode}
-                placeholder="e.g. JUSTIN"
-              />
-            </label>
+          <div class="gate-field">
+            <label class="gate-field__label" for="trial-name-workshop">Your Name / Workshop *</label>
+            <input
+              id="trial-name-workshop"
+              name="name"
+              class="gate-field__input"
+              type="text"
+              bind:value={trialFullName}
+              oninput={() => { if (errorMsg) errorMsg = ''; }}
+              placeholder="e.g. Mark Thompson — Dandenong Smash"
+              autocomplete="name"
+              enterkeyhint="done"
+              required
+            />
           </div>
+
+          <div class="gate-opt-bar">
+            <button
+              type="button"
+              class="gate-opt-toggle"
+              aria-expanded={showOptionalTrialFields}
+              aria-controls="gate-trial-optional"
+              onclick={() => (showOptionalTrialFields = !showOptionalTrialFields)}
+            >
+              {showOptionalTrialFields ? '− Hide optional phone or partner code' : '+ Add optional phone or partner code'}
+            </button>
+            {#if trialResellerCode.trim() && !showOptionalTrialFields}
+              <span class="gate-ref-applied">✓ Partner code: {trialResellerCode.trim().toUpperCase()}</span>
+            {/if}
+          </div>
+
+          {#if showOptionalTrialFields}
+            <div class="gate-grid" id="gate-trial-optional">
+              <div class="gate-field">
+                <label class="gate-field__label" for="trial-au-phone">AU Mobile (Optional)</label>
+                <input
+                  id="trial-au-phone"
+                  name="phone"
+                  class="gate-field__input"
+                  type="tel"
+                  bind:value={trialPhone}
+                  placeholder="04XX XXX XXX"
+                  autocomplete="tel"
+                />
+              </div>
+              <div class="gate-field">
+                <label class="gate-field__label" for="trial-partner-code">Partner / Referral Code</label>
+                <input
+                  id="trial-partner-code"
+                  name="partner_code"
+                  class="gate-field__input gate-field__input--mono"
+                  type="text"
+                  bind:value={trialResellerCode}
+                  placeholder="e.g. MELBOURNE"
+                  autocorrect="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                />
+              </div>
+            </div>
+          {/if}
 
           {#if errorMsg}
             <div class="gate-error" role="alert">{errorMsg}</div>
@@ -598,7 +645,7 @@
                 onclick={() => handleBuyWithStripe(plan.tier)}
               >
                 <div>
-                  <strong>{plan.tier} · A${(plan.priceAudCents / 100).toFixed(0)} AUD / 30 days</strong>
+                  <strong>{plan.tier} · A${(plan.priceAudCents / 100).toFixed(0)} AUD Inc-GST / 30 days</strong>
                   <div class="buy-tier-sub">
                     {plan.weeklyLimit} lookups/wk · {plan.maxSeats} PC{plan.maxSeats === 1 ? '' : 's'}{plan.tier === 'PRO' ? ' · Unlimited Capricorn PDF Auditor' : ''}
                   </div>
@@ -651,7 +698,7 @@
     </div>
 
     <footer class="gate-card__footer">
-      <span>Auto Quote Service · Melbourne VIC · +61 423 269 586</span>
+      <span>Auto Quote Service · DigitalWorld AU (ABN 45 652 310 793) · Melbourne VIC · +61 423 269 586</span>
       <div class="gate-footer-links">
         <button
           type="button"
@@ -955,6 +1002,13 @@
     flex-direction: column;
     gap: 0.32rem;
 
+    &__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
     &__label {
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.67rem;
@@ -966,12 +1020,13 @@
 
     &__input {
       width: 100%;
+      min-height: 44px;
       padding: 0.64rem 0.78rem;
       border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.11);
       background: #06080c;
       color: #f8fafc;
-      font-size: 0.84rem;
+      font-size: 1rem;
       resize: vertical;
       transition: border-color 130ms ease, box-shadow 130ms ease;
 
@@ -987,9 +1042,54 @@
 
       &--mono {
         font-family: 'JetBrains Mono', monospace;
-        font-size: 0.8rem;
+        font-size: 0.9rem;
       }
     }
+  }
+
+  .gate-pass-toggle {
+    background: none;
+    border: none;
+    padding: 0 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: #94a3b8;
+    cursor: pointer;
+
+    &:hover {
+      color: #f8fafc;
+    }
+  }
+
+  .gate-opt-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .gate-opt-toggle {
+    background: none;
+    border: none;
+    padding: 2px 0;
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: #94a3b8;
+    cursor: pointer;
+    text-align: left;
+
+    &:hover {
+      color: #f5a623;
+    }
+  }
+
+  .gate-ref-applied {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #10b981;
   }
 
   .gate-error {

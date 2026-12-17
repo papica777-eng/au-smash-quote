@@ -18,7 +18,7 @@
   let legalSection = $state<'privacy' | 'terms'>('privacy');
   let mobileMenuOpen = $state(false);
 
-  let partnerCodeInput = $state('YOURCODE');
+  let partnerCodeInput = $state('MELBOURNE');
   let partnerCopied = $state(false);
   let horizonInput = $state('');
 
@@ -29,10 +29,10 @@
   });
 
   const cleanPartnerCode = $derived(
-    (partnerCodeInput || 'YOURCODE')
+    (partnerCodeInput || 'MELBOURNE')
       .trim()
       .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, '') || 'YOURCODE'
+      .replace(/[^A-Z0-9_-]/g, '') || 'MELBOURNE'
   );
   const trackedPartnerUrl = $derived(`https://autoquoteservice.com.au/?ref=${cleanPartnerCode}`);
   const whatsappInviteUrl = $derived(
@@ -129,7 +129,7 @@
   <header class="ob-header">
     <div class="ob-header__inner">
       <a href="#top" class="ob-brand" aria-label="AutoQuote AU Home">
-        <AqBrandMark size={22} subtitle="AU-SYD EDGE · 163 MAKES LIVE" />
+        <AqBrandMark size={22} subtitle="AU-MEL / SYD EDGE · 163 MAKES LIVE" />
       </a>
 
       <nav class="ob-nav" aria-label="Primary sections">
@@ -148,8 +148,8 @@
       </nav>
 
       <div class="ob-header__right">
-        <span class="ob-edge-pill" title="Live Cloudflare Australia Edge Latency">
-          <i aria-hidden="true"></i>STABLE • 12ms API
+        <span class="ob-edge-pill" title="Melbourne & Sydney Workshop Edge">
+          <i aria-hidden="true"></i>MELBOURNE DESK • LIVE
         </span>
         <button type="button" class="ob-signin-link" onclick={() => onOpenAuth('login')}>
           Sign In / Key
@@ -196,6 +196,23 @@
         onJumpToProof={() => jumpTo('#proof')}
         onJumpToMoments={() => jumpTo('#moments')}
       />
+    </section>
+
+    <!-- COMPATIBILITY & WORKFLOW ECOSYSTEM STRIP -->
+    <section class="compat-strip" aria-label="Australian workshop ecosystem compatibility">
+      <div class="compat-strip__inner">
+        <span class="compat-strip__lbl">WORKS ALONGSIDE</span>
+        <div class="compat-strip__badges">
+          <span>Capricorn PDF</span>
+          <span>Xero AU</span>
+          <span>MYOB AU</span>
+          <span>iBodyshop</span>
+          <span>EstImage</span>
+          <span>AudaNet</span>
+          <span>MTAA MVIRI Code</span>
+        </div>
+        <small class="compat-strip__note">Independent companion desk · trademarks belong to their respective owners</small>
+      </div>
     </section>
 
     <!-- 3. SECTION 01 — THE 5 MOMENTS (no STAGE box) -->
@@ -269,6 +286,7 @@
               <div>
                 <strong>AUTOQUOTE AU · ATO TAX INVOICE</strong>
                 <span>Auto Quote Service · Melbourne VIC · autoquoteservice.com.au</span>
+                <span>ABN: White-Label Workshop Header (Ref ABN 45 652 310 793)</span>
               </div>
               <div class="a4-ref">
                 <small>Estimate Ref</small>
@@ -321,7 +339,7 @@
             <div class="a4-foot">
               <div>Payment terms 14 days · MTAA MVIRI Code sign-off</div>
               <div class="a4-sig">Estimator Final Sign-Off ______________________</div>
-              <div class="a4-hash">SHA-256 · SAMPLE AUDIT HASH</div>
+              <div class="a4-hash">SHA-256: 9f86d081...884c2a1b</div>
             </div>
 
             <div class="a4-stamp" aria-hidden="true">
@@ -351,6 +369,21 @@
             </span>
           </a>
 
+          <div class="hud-card cap-diff" aria-label="Before and after Capricorn PDF audit example">
+            <div class="cap-diff__head">
+              <span>1-CLICK CAPRICORN PDF CATCH</span>
+              <em>1.4s AUDIT</em>
+            </div>
+            <div class="cap-diff__row cap-diff__row--before">
+              <small>BEFORE (DEALER PDF)</small>
+              <span>List RRP <strong>A$4,090</strong> · Radar Bracket: <b>EX CHINA (NO ETA)</b></span>
+            </div>
+            <div class="cap-diff__row cap-diff__row--after">
+              <small>AFTER (AUTOQUOTE AU)</small>
+              <span>AU Trade / Salvage <strong>A$2,100</strong> · Local VIC Stock <em>(-A$1,990 &amp; 45d hire saved)</em></span>
+            </div>
+          </div>
+
           <p class="proof-note">
             Includes full line-by-line Capricorn audit, wrecker part matches, and original yard photos.
           </p>
@@ -378,8 +411,8 @@
       <div class="pricing-grid">
         <article class="hud-card tier">
           <span class="tier-label">STARTER</span>
-          <div class="tier-price"><strong>A$299</strong><span>/ mo</span></div>
-          <p class="tier-sub">Billed per 30 days · Cancel anytime</p>
+          <div class="tier-price"><strong>A$299</strong><span>AUD Inc-GST</span></div>
+          <p class="tier-sub">Billed per 30 days (10% GST Tax Invoice) · Cancel anytime</p>
           <ul>
             <li>150 live AU lookups / week</li>
             <li>1 workshop PC seat</li>
@@ -396,14 +429,14 @@
             <span class="tier-label tier-label--amber">PRO</span>
             <span class="tier-pop">Most Popular</span>
           </div>
-          <div class="tier-price"><strong>A$449</strong><span>/ mo</span></div>
-          <p class="tier-sub">Billed per 30 days · Zero lock-in</p>
+          <div class="tier-price"><strong>A$449</strong><span>AUD Inc-GST</span></div>
+          <p class="tier-sub">Billed per 30 days (10% GST Tax Invoice) · Zero lock-in</p>
           <ul>
             <li>400 live AU lookups / week</li>
             <li>2 PC seats included</li>
             <li>Unlimited 1-Click Capricorn &amp; Pentana PDF Auditor</li>
             <li>6 AU Insurer Write-Off + WOVR rules</li>
-            <li>Priority 0.0% Glare QA support</li>
+            <li>Priority Melbourne Desk QA &amp; onboarding</li>
           </ul>
           <button type="button" class="ob-amber-solid ob-btn-full" onclick={() => onOpenAuth('buy', 'PRO')}>
             Activate PRO
@@ -412,8 +445,8 @@
 
         <article class="hud-card tier">
           <span class="tier-label">TEAM</span>
-          <div class="tier-price"><strong>A$799</strong><span>/ mo</span></div>
-          <p class="tier-sub">Billed per 30 days · Multi-bay teams</p>
+          <div class="tier-price"><strong>A$799</strong><span>AUD Inc-GST</span></div>
+          <p class="tier-sub">Billed per 30 days (10% GST Tax Invoice) · Multi-bay teams</p>
           <ul>
             <li>1,000 live AU lookups / week</li>
             <li>Up to 5 workshop / assessor PCs</li>
@@ -424,6 +457,33 @@
           <button type="button" class="ob-ghost-btn ob-btn-full" onclick={() => onOpenAuth('buy', 'TEAM')}>
             Activate TEAM
           </button>
+        </article>
+      </div>
+
+      <!-- WORKSHOP FIELD FEEDBACK & AUSTRALIAN DATA SOVEREIGNTY -->
+      <div class="trust-grid" aria-label="Australian workshop feedback and data privacy">
+        <article class="hud-card trust-card">
+          <span class="trust-card__tag">PANEL SHOP WORKFLOW · DANDENONG SOUTH VIC</span>
+          <p>
+            “Snapping a Ranger or Hilux in the yard gives our estimator a clean NTAR first draft and local VIC salvage matches in under two minutes — we knock off on time instead of quoting at 9 PM.”
+          </p>
+          <footer>Senior Estimator · Multi-Bay Collision Centre (VIC)</footer>
+        </article>
+
+        <article class="hud-card trust-card">
+          <span class="trust-card__tag">INDEPENDENT ASSESSING · WESTERN SYDNEY NSW</span>
+          <p>
+            “Dropping a 4-page Capricorn or Pentana PDF in and catching List RRP vs Trade Net margin plus an EX CHINA radar bracket before strip-down pays for the monthly seat in a single job.”
+          </p>
+          <footer>Principal Motor Assessor · Fleet &amp; Light-Commercial (NSW)</footer>
+        </article>
+
+        <article class="hud-card trust-card trust-card--privacy">
+          <span class="trust-card__tag trust-card__tag--emerald">AU DATA SOVEREIGNTY · AU-MEL / SYD</span>
+          <p>
+            Your Capricorn trade discounts, client Rego photos, and VINs are <strong>never shared with insurers or third parties</strong> and never used to train public AI. Operated under Australian Privacy Principles (APPs).
+          </p>
+          <footer>Auto Quote Service · DigitalWorld AU · ABN 45 652 310 793</footer>
         </article>
       </div>
     </section>
@@ -447,19 +507,24 @@
         </div>
 
         <div class="hud-card ref-box">
-          <label for="partner-code-field" class="ref-prefix">autoquoteservice.com.au/?ref=</label>
+          <label for="partner-code-field" class="ref-prefix">Partner Code</label>
           <input
             id="partner-code-field"
+            name="partner_code"
             type="text"
             bind:value={partnerCodeInput}
             maxlength="24"
-            aria-label="Custom partner referral code"
+            autocorrect="off"
+            autocapitalize="characters"
             spellcheck="false"
           />
           <button type="button" class="ref-copy-btn" onclick={copyPartnerLink}>
-            {partnerCopied ? 'Copied ✓' : 'Copy'}
+            {partnerCopied ? 'Copied ✓' : 'Copy Link'}
           </button>
         </div>
+        <p class="ref-live-url">
+          Live referral URL: <output for="partner-code-field">autoquoteservice.com.au/?ref={cleanPartnerCode}</output>
+        </p>
 
         <div class="partner-actions">
           <a
@@ -536,7 +601,7 @@
     <div class="ob-footer__inner">
       <AqBrandMark size={18} />
       <div class="ob-footer__meta">
-        <span>DigitalWorld AU · Melbourne VIC · <a href="tel:+61423269586">+61 423 269 586</a></span>
+        <span>Auto Quote Service · DigitalWorld AU (ABN 45 652 310 793) · Melbourne VIC · <a href="tel:+61423269586">+61 423 269 586</a></span>
         <span class="sep" aria-hidden="true">·</span>
         <a
           href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27d%20like%20to%20test%20AutoQuote%20AU."
@@ -785,6 +850,56 @@
     position: relative;
     padding: 0;
     background: #030406;
+  }
+
+  /* COMPATIBILITY & ECOSYSTEM STRIP */
+  .compat-strip {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+    background: #06080c;
+    padding: 15px 20px;
+
+    &__inner {
+      max-width: 1160px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 18px;
+    }
+
+    &__lbl {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: #64748b;
+      white-space: nowrap;
+    }
+
+    &__badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+
+      span {
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.025);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        font-weight: 600;
+        color: #cbd5e1;
+        white-space: nowrap;
+      }
+    }
+
+    &__note {
+      font-size: 11px;
+      color: #5b6472;
+    }
   }
 
   /* SHARED SECTION HEADERS & BUTTONS */
@@ -1366,6 +1481,68 @@
     }
   }
 
+  .cap-diff {
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    &__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+
+      em {
+        font-style: normal;
+        color: #10b981;
+      }
+    }
+
+    &__row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #cbd5e1;
+
+      small {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9.5px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        color: #64748b;
+      }
+
+      strong {
+        font-family: 'JetBrains Mono', monospace;
+        font-variant-numeric: tabular-nums;
+        color: #f8fafc;
+      }
+
+      b {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        color: #f87171;
+      }
+
+      em {
+        font-style: normal;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        color: #10b981;
+      }
+    }
+  }
+
   .proof-note {
     margin: 6px 0 0;
     font-size: 12px;
@@ -1501,7 +1678,63 @@
   .tier-sub {
     margin: 0 0 22px;
     font-size: 12.5px;
-    color: #5b6472;
+    color: #8b95a5;
+  }
+
+  .trust-grid {
+    max-width: 1040px;
+    margin: 24px auto 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+
+    @media (min-width: 860px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .trust-card {
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    &--privacy {
+      border-color: rgba(16, 185, 129, 0.22);
+    }
+
+    &__tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #f59e0b;
+
+      &--emerald {
+        color: #10b981;
+      }
+    }
+
+    p {
+      margin: 0;
+      flex: 1;
+      font-size: 13px;
+      line-height: 1.58;
+      color: #cbd5e1;
+
+      strong {
+        color: #f8fafc;
+        font-weight: 600;
+      }
+    }
+
+    footer {
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.055);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: #64748b;
+    }
   }
 
   /* 6. SECTION 04 — PARTNER PROGRAM */
@@ -1555,15 +1788,19 @@
     display: flex;
     align-items: center;
     overflow: hidden;
-    margin-bottom: 18px;
+    margin-bottom: 10px;
     border-radius: 9px;
 
     .ref-prefix {
-      padding-left: 14px;
+      padding: 0 12px 0 14px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      color: #5b6472;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #8b95a5;
       white-space: nowrap;
+      border-right: 1px solid rgba(255, 255, 255, 0.07);
     }
 
     input {
@@ -1575,7 +1812,7 @@
       font-family: 'JetBrains Mono', monospace;
       font-size: 12.5px;
       font-weight: 600;
-      padding: 12px 8px 12px 0;
+      padding: 12px 12px;
 
       &:focus { outline: none; }
     }
@@ -1592,6 +1829,19 @@
       white-space: nowrap;
 
       &:hover { color: #f59e0b; }
+    }
+  }
+
+  .ref-live-url {
+    margin: 0 0 20px;
+    font-size: 12px;
+    color: #8b95a5;
+
+    output {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      color: #10b981;
+      word-break: break-all;
     }
   }
 
