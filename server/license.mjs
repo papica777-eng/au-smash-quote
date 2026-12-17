@@ -593,12 +593,12 @@ const FEATURE_META = {
     upgradeHint: 'Upgrade to PRO (A$449/mo) or TEAM (A$799/mo) for unlimited 1-click bulk market audits.',
   },
   insurerRules: {
-    label: '.soul Insurer Write-Off & Compliance Engine',
+    label: 'Australian Insurer Write-Off, Salvage & WOVR Engine',
     requiredTier: 'PRO',
     upgradeHint: 'Upgrade to PRO (A$449/mo) or TEAM (A$799/mo) for unlimited insurer policy audits.',
   },
   xeroTaxInvoice: {
-    label: 'ATO Tax Invoice PDF & Xero CSV Export',
+    label: 'ATO Tax Invoice PDF, Xero AU, MYOB AU & DMS CSV Export',
     requiredTier: 'STARTER',
     upgradeHint: 'Upgrade to STARTER (A$299/mo) or PRO (A$449/mo) for unlimited ATO Tax Invoices & Xero exports.',
   },

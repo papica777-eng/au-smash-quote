@@ -27,9 +27,9 @@ export const SAAS_PLANS = {
     features: [
       '2-hour active preview of core estimating from first login',
       '25 part lookups (7-day rolling cap · max 12 results/query)',
-      '1 FREE taste of PDF Quote Auditor & .soul Insurer Write-Off',
-      '1 FREE taste of Bulk eBay AU Audit & ATO Tax Invoice / Xero CSV',
-      'Full Quote Builder, Rego/VIN Check & 42 AU Labour Times',
+      '1 FREE taste of Capricorn PDF Auditor & 6-Insurer Write-Off Pre-Audit',
+      '1 FREE taste of Bulk eBay AU Audit & ATO / Xero & MYOB AU CSV',
+      'Full Quote Builder, Rego/VIN Check & 50 NTAR/LTAR & EV Labour Times',
     ],
   },
   STARTER: {
@@ -51,9 +51,9 @@ export const SAAS_PLANS = {
     features: [
       '150 part lookups per week (rolling 7 days · 1 bound PC)',
       'Full 163 AU makes · 2,047 models · 7,348+ crash parts',
-      'Live eBay Australia API + Market Benchmarks + 42 AU Labour Times',
-      'Unlimited White-Label A4 Estimate / ATO Tax Invoice + Xero CSV',
-      'Dealer CSV / JSON Pricebook Importer + 1 FREE PDF Auditor taste',
+      'Live eBay Australia API + Market Benchmarks + 50 NTAR/LTAR & EV Labour Times',
+      'Unlimited White-Label A4 Estimate, ATO Tax Invoice, Xero AU & MYOB AU CSV',
+      'Dealer / PartsCheck CSV Importer + 1 FREE Capricorn PDF Auditor taste',
     ],
   },
   PRO: {
@@ -74,9 +74,9 @@ export const SAAS_PLANS = {
     },
     features: [
       '400 part lookups per week (rolling 7 days · 2 bound PCs)',
-      'UNLIMITED 1-Click PDF Quote Auditor (flags overquotes + AUD savings)',
-      'UNLIMITED .soul Insurer Write-Off Engine (IAG/NRMA, Suncorp, Allianz)',
-      'UNLIMITED 1-Click Bulk eBay AU Parts Audit & Xero CSV',
+      'UNLIMITED 1-Click Capricorn & Pentana PDF Auditor (List-vs-Net + NO ETA flags)',
+      'UNLIMITED 6-Insurer Write-Off, Salvage Break-Even & Austroads WOVR Engine',
+      'UNLIMITED 1-Click Bulk eBay AU Audit + Xero AU, MYOB AU & DMS CSV',
       'Custom B2B Supplier REST API & Dealer CSV Pricebook Connectors',
     ],
   },
@@ -98,8 +98,8 @@ export const SAAS_PLANS = {
     },
     features: [
       '1,000 part lookups per week (rolling 7 days · up to 5 bound PCs)',
-      'UNLIMITED PDF Quote Auditor, .soul Insurer Engine & Bulk AU Audit',
-      'UNLIMITED White-Label ATO Tax Invoices & Xero Australia CSV',
+      'UNLIMITED Capricorn PDF Auditor, 6-Insurer WOVR Engine & Bulk AU Audit',
+      'UNLIMITED White-Label ATO Tax Invoices + Xero AU, MYOB AU & DMS CSV',
       'UNLIMITED Custom B2B Supplier REST API & CSV Slots',
       'Priority Melbourne Support & Partner Onboarding',
     ],

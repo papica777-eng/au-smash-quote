@@ -515,7 +515,7 @@
     <span class="vision-badge vision-badge--zig">Zig 0.15 Specular-Free 3D-CV (Normals + HBAO)</span>
     <span class="vision-badge vision-badge--rust">Rust/Wasm Alpha-Masked Scharr</span>
     <span class="vision-badge vision-badge--mojo">Mojo Vehicle-Box Bayesian Tensor</span>
-    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT + .soul Guard</span>
+    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT + Optical Guard</span>
     {#if desktopClipReady}
       <span class="vision-badge vision-badge--clip">Desktop Native Offline ONNX</span>
     {/if}
@@ -574,7 +574,7 @@
         </label>
 
         <label class="field">
-          <span class="field__label">Insurer (.soul Policy)</span>
+          <span class="field__label">Insurer Write-Off Policy</span>
           <select class="field__select" bind:value={selectedInsurerId}>
             {#each AU_INSURER_PROFILES as prof (prof.id)}
               <option value={prof.id}>{prof.label}</option>
@@ -702,7 +702,7 @@
             <span class="kpi-box__val">{formatAud(aiQuotePreview.estimatedGrandTotalCents)}</span>
           </div>
           <div class="kpi-box">
-            <span class="kpi-box__label">.soul Write-Off ({(insurerProfile.writeoffThresholdBps / 100).toFixed(0)}%)</span>
+            <span class="kpi-box__label">Write-Off ({(insurerProfile.writeoffThresholdBps / 100).toFixed(0)}%)</span>
             <span
               class="kpi-box__val"
               style={writeoffStatus === 2
@@ -1037,8 +1037,8 @@
                   <span class="pill--aftermarket">Outlier Damped</span>
                 {/if}
                 {#if pa.soulGuardActive}
-                  <span class="pill--emerald" title=".soul optical anti-hallucination guard active">
-                    .soul Guard: {pa.wheelsExcludedCount ?? 0} wheel{(pa.wheelsExcludedCount ?? 0) === 1 ? '' : 's'} · {pa.glareMaskedPct ?? 0}% glare
+                  <span class="pill--emerald" title="Optical wheel & specular glare isolation guard active">
+                    Optical Guard: {pa.wheelsExcludedCount ?? 0} wheel{(pa.wheelsExcludedCount ?? 0) === 1 ? '' : 's'} · {pa.glareMaskedPct ?? 0}% glare
                   </span>
                 {/if}
                 <span class="vision-photo-card__mono">

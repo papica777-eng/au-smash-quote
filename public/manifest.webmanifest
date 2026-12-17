@@ -1,0 +1,21 @@
+{
+  "name": "AutoQuote AU — Workshop & Assessor Desk",
+  "short_name": "AutoQuote AU",
+  "description": "88-second smash repair quoting, Capricorn/Pentana PDF auditor, 6-insurer write-off & WOVR engine, Xero & MYOB AU CSV.",
+  "start_url": "/?source=desktop_app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1528",
+  "theme_color": "#0b1528",
+  "lang": "en-AU",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

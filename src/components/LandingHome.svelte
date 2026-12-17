@@ -186,9 +186,9 @@
       features: [
         'Timer starts ONLY on your first sign-in (zero wasted time)',
         '25 part lookups + full Rego / VIN estimating workbench',
-        '1 free taste of PDF Quote Auditor & Write-Off Pre-Audit',
-        '1 free taste of Bulk eBay AU Audit & ATO / Xero AU CSV',
-        '42 NTAR/LTAR-aligned AU panel & paint labour times',
+        '1 free taste of Capricorn PDF Auditor & 6-Insurer Write-Off Pre-Audit',
+        '1 free taste of Bulk eBay AU Audit + ATO, Xero & MYOB AU CSV',
+        '50 NTAR/LTAR & AS 5732:2022 EV AU labour operations',
       ],
     },
     {
@@ -201,8 +201,8 @@
       features: [
         '150 part lookups/week (rolling 7 days · 1 bound PC)',
         '163 AU makes · 2,047 models + local AU crash-parts seed',
-        'Live AU Wrecker & eBay AU Feed + 42 NTAR/LTAR labour times',
-        'Unlimited White-Label A4 Estimate, ATO Tax Invoice & Xero AU CSV',
+        'Live AU Wrecker & eBay AU Feed + 50 NTAR/LTAR & EV labour times',
+        'Unlimited White-Label A4 Estimate, ATO Tax Invoice, Xero AU & MYOB AU CSV',
         'Dealer / PartsCheck-format CSV Importer + 1 free PDF Auditor taste',
       ],
     },
@@ -215,9 +215,9 @@
       featured: true,
       features: [
         '400 part lookups/week (rolling 7 days · 2 bound PCs)',
-        'UNLIMITED 1-Click PDF Quote Auditor (flags overquotes + AUD savings)',
-        'UNLIMITED Write-Off Pre-Audit (IAG/NRMA, Suncorp, Allianz)',
-        'UNLIMITED Bulk eBay AU Parts Audit & Xero Australia Invoice CSV',
+        'UNLIMITED 1-Click Capricorn & Pentana PDF Auditor (List-vs-Net + NO ETA flags)',
+        'UNLIMITED 6-Insurer Write-Off, Salvage Break-Even & Austroads WOVR Pre-Audit',
+        'UNLIMITED Bulk eBay AU Audit + Xero AU, MYOB AU & Universal DMS CSV',
         'Custom B2B / Dealer / PartsCheck-compatible CSV & REST Connectors',
       ],
     },
@@ -230,8 +230,8 @@
       featured: false,
       features: [
         '1,000 part lookups/week (rolling 7 days · up to 5 bound PCs)',
-        'UNLIMITED PDF Quote Auditor, Write-Off Pre-Audit & Bulk AU Audit',
-        'UNLIMITED White-Label ATO Tax Invoices & Xero Australia Invoice CSV',
+        'UNLIMITED Capricorn PDF Auditor, 6-Insurer WOVR Pre-Audit & Bulk AU Audit',
+        'UNLIMITED White-Label ATO Tax Invoices + Xero AU, MYOB AU & DMS CSV',
         'UNLIMITED Custom B2B / Dealer / PartsCheck-compatible CSV & REST Slots',
         'Priority Melbourne Desk Support & Team Onboarding',
       ],

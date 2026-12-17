@@ -10,11 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseAustralianQuotePdf } from './pdf-parser.mjs';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
 
 function formatAud(cents) {
   return `A$${(Math.round(cents) / 100).toLocaleString('en-AU', {

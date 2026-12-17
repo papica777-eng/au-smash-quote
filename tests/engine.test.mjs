@@ -758,3 +758,26 @@ test('Capricorn / Pentana DMS Dealer Quote Parser & Geely Berwick OEM Catalog (#
   assert.match(dmsCsv, /EstimateNo,VIN,Rego,Vehicle,Section,PartNoOrCode/);
   assert.match(dmsCsv, /GRAND_TOTAL/);
 });
+
+test('Market-Readiness Guard: Clean AU terminology, Desktop PWA manifest & JUSTIN 25% Partner seed', async () => {
+  const { SAAS_PLANS } = await import('../server/plans.mjs');
+  const plansDump = JSON.stringify(SAAS_PLANS);
+  assert.ok(!/\.soul/i.test(plansDump), 'SAAS_PLANS must not expose internal .soul jargon');
+  assert.match(plansDump, /50 NTAR\/LTAR/);
+  assert.match(plansDump, /MYOB AU/);
+
+  const manifestRaw = fs.readFileSync(path.join(root, 'public', 'manifest.webmanifest'), 'utf8');
+  const manifest = JSON.parse(manifestRaw);
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.short_name, 'AutoQuote AU');
+  assert.ok(fs.existsSync(path.join(root, 'public', 'sw.js')));
+
+  const { ensureSeedMelbournePartners } = await import('../server/auth.mjs');
+  const { getMasterDb } = await import('../server/db.mjs');
+  ensureSeedMelbournePartners();
+  const db = getMasterDb();
+  const justin = db.prepare(`SELECT role, own_reseller_code, status FROM users WHERE own_reseller_code = 'JUSTIN'`).get();
+  assert.ok(justin, 'JUSTIN partner record must exist');
+  assert.equal(justin.role, 'RESELLER');
+  assert.equal(justin.status, 'active');
+});

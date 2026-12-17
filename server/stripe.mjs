@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { getMasterDb } from './db.mjs';
 import { assignLicenseToUser } from './auth.mjs';
 import { issueLicenseKey, stackDaysOntoLicense } from './license.mjs';
+import { notifyPaidStripeActivation } from './notify.mjs';
 import { getPlanSpec, RESELLER_COMMISSION_RATE } from './plans.mjs';
 
 const STRIPE_API = 'https://api.stripe.com/v1';
@@ -177,6 +178,9 @@ export function fulfillPaidCheckoutRecord(stripeSession) {
   }
 
   const now = new Date().toISOString();
+  const paidAmountCents = Number(stripeSession.amount_total || plan.priceAudCents);
+  const resolvedPaymentId = existing?.id || `PAY-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+
   if (existing) {
     db.prepare(`
       UPDATE payments
@@ -190,11 +194,11 @@ export function fulfillPaidCheckoutRecord(stripeSession) {
         stripe_session_id, issued_license_id, issued_license_key, reseller_code, created_at, paid_at
       ) VALUES (?, ?, ?, ?, ?, 'AUD', 'paid', ?, ?, ?, ?, ?, ?)
     `).run(
-      `PAY-${crypto.randomBytes(5).toString('hex').toUpperCase()}`,
+      resolvedPaymentId,
       userId,
       email,
       plan.tier,
-      Number(stripeSession.amount_total || plan.priceAudCents),
+      paidAmountCents,
       sessionId,
       issued.id,
       issued.key,
@@ -203,6 +207,17 @@ export function fulfillPaidCheckoutRecord(stripeSession) {
       now
     );
   }
+
+  notifyPaidStripeActivation({
+    paymentId: resolvedPaymentId,
+    tier: issued.tier || plan.tier,
+    amountAudCents: paidAmountCents,
+    email,
+    clientName,
+    resellerCode,
+    licenseId: issued.id,
+    stacked,
+  });
 
   return {
     alreadyFulfilled: false,

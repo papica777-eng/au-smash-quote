@@ -101,6 +101,28 @@
   let catalogRevision = $state(0);
   let toastMessage = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let deferredPwaPrompt = $state<{ prompt: () => Promise<void>; userChoice?: Promise<{ outcome: string }> } | null>(null);
+  let isStandaloneApp = $state(false);
+
+  async function handleInstallDesktopApp() {
+    if (deferredPwaPrompt) {
+      try {
+        await deferredPwaPrompt.prompt();
+        const choice = deferredPwaPrompt.userChoice ? await deferredPwaPrompt.userChoice : null;
+        if (choice?.outcome === 'accepted') {
+          deferredPwaPrompt = null;
+          isStandaloneApp = true;
+          showToast('AutoQuote AU Windows Desktop App installed!');
+        }
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    showToast(
+      'Windows Desktop App: click the Install App icon in your Edge/Chrome address bar (or Menu -> Apps -> Install AutoQuote AU) to pin to your Taskbar & Desktop.'
+    );
+  }
 
   const registry = new PartsProviderRegistry([], DEFAULT_REST_CONNECTORS, true);
 
@@ -471,9 +493,39 @@
 
     engine = await loadSmashWasm();
 
-    // 1. Check for Stripe Checkout return (?checkout=success&session_id=cs_...)
+    // 1. Register Desktop PWA Service Worker, capture install prompt & persist ?ref= partner attribution
     if (typeof window !== 'undefined') {
+      isStandaloneApp =
+        Boolean((window as unknown as Record<string, unknown>).__AUTOQUOTE_DESKTOP__) ||
+        Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches);
+
+      window.addEventListener('beforeinstallprompt', (evt: Event) => {
+        evt.preventDefault();
+        deferredPwaPrompt = evt as unknown as {
+          prompt: () => Promise<void>;
+          userChoice?: Promise<{ outcome: string }>;
+        };
+      });
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      }
+
       const params = new URLSearchParams(window.location.search);
+      const incomingRef = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (incomingRef) {
+        try {
+          window.localStorage.setItem('aq_partner_ref', incomingRef);
+        } catch {}
+        landingRefCode = incomingRef;
+      } else {
+        try {
+          const savedRef = (window.localStorage.getItem('aq_partner_ref') || '').trim().toUpperCase();
+          if (savedRef) landingRefCode = savedRef;
+        } catch {}
+      }
+
+      // Check for Stripe Checkout return (?checkout=success&session_id=cs_...)
       const checkoutStatus = params.get('checkout');
       const stripeSessionId = params.get('session_id');
 
@@ -570,7 +622,8 @@
     if (typeof window !== 'undefined' && !licenseSession) {
       const params = new URLSearchParams(window.location.search);
       const pathname = window.location.pathname.toLowerCase();
-      landingRefCode = (params.get('ref') || '').trim().toUpperCase();
+      const urlRef = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (urlRef) landingRefCode = urlRef;
       const isDesktopShell = Boolean(
         (window as unknown as Record<string, unknown>).__AUTOQUOTE_DESKTOP__
       );
@@ -797,6 +850,17 @@
             onclick={() => (activeTab = 'admin')}
           >
             {currentRole === 'SUPERADMIN' ? 'Manager Console' : 'Partner Portal'}
+          </button>
+        {/if}
+
+        {#if !isStandaloneApp}
+          <button
+            class="btn btn--sm"
+            type="button"
+            title="Install AutoQuote AU as a standalone Windows Desktop app on this workshop PC"
+            onclick={handleInstallDesktopApp}
+          >
+            ⬇ Desktop App
           </button>
         {/if}
 

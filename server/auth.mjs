@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getMasterDb } from './db.mjs';
 import { issueLicenseKey, verifyLicenseKey } from './license.mjs';
+import { notifyNewTrialSignup } from './notify.mjs';
 
 const SESSION_TTL_DAYS = 14;
 
@@ -42,7 +43,48 @@ export function sanitizeUser(row) {
   };
 }
 
+export function ensureSeedMelbournePartners() {
+  const db = getMasterDb();
+  const partnerEmail = 'justin@digitalworldau.com';
+  const existing = db.prepare(`SELECT id FROM users WHERE email = ? OR own_reseller_code = 'JUSTIN'`).get(partnerEmail);
+  if (existing) return;
+
+  const id = 'USR-PARTNER-JUSTIN';
+  const now = new Date().toISOString();
+  const seedPass = (process.env.PARTNER_JUSTIN_PASSWORD || 'MelbournePartner2026!').trim();
+  const lic = issueLicenseKey({
+    id: 'PARTNER-JUSTIN-PRO',
+    client: 'Justin — Melbourne Assessing Partner',
+    tier: 'PRO',
+    hours: 8760,
+    weeklyLimit: 400,
+    maxLiveSearches: 2000,
+    activateOnFirstLogin: false,
+    resellerCode: 'JUSTIN',
+    userId: id,
+  });
+
+  db.prepare(`
+    INSERT INTO users (
+      id, email, password_hash, full_name, company_name, abn, phone,
+      role, reseller_code, own_reseller_code, license_id, license_key, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'RESELLER', '', 'JUSTIN', ?, ?, 'active', ?)
+  `).run(
+    id,
+    partnerEmail,
+    hashPassword(seedPass),
+    'Justin (Melbourne Partner)',
+    'AutoQuote AU Melbourne Assessing Network',
+    '',
+    '',
+    lic.id,
+    lic.key,
+    now
+  );
+}
+
 export function ensureSeedSuperadmin() {
+  ensureSeedMelbournePartners();
   const db = getMasterDb();
   const adminEmail = (process.env.ADMIN_EMAIL || 'papica777@gmail.com').trim().toLowerCase();
   const adminPass = (process.env.ADMIN_PASSWORD || '').trim();
@@ -198,6 +240,17 @@ export function registerAccount({
   const session = createSessionForUser(userId);
   const license = verifyLicenseKey(trialLic.key, { consumeSearch: false });
   const userRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId);
+
+  notifyNewTrialSignup({
+    userId,
+    fullName: cleanName,
+    email: cleanEmail,
+    companyName: String(companyName || '').trim(),
+    abn: String(abn || '').trim(),
+    phone: String(phone || '').trim(),
+    resellerCode: cleanReseller,
+    licenseId: trialLic.id,
+  });
 
   return {
     ok: true,

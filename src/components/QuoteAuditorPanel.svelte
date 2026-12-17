@@ -702,11 +702,11 @@
     </div>
   {/if}
 
-  <!-- .soul Insurer Compliance, Salvage Break-Even & Austroads WOVR Verdict -->
+  <!-- Australian Insurer Compliance, Salvage Break-Even & Austroads WOVR Verdict -->
   <div class="card">
     <div class="card__header">
       <div class="card__title">
-        <span>.soul Australian Insurer Policy, Salvage Break-Even &amp; WOVR Engine</span>
+        <span>Australian Insurer Policy, Salvage Break-Even &amp; WOVR Engine</span>
         <span class="pill--oem">Rust/Wasm Kernel</span>
       </div>
       <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
