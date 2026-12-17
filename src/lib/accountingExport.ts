@@ -113,6 +113,147 @@ export function buildXeroInvoiceCsv(
   return [headers, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
 }
 
+/**
+ * Generates an official MYOB Business / AccountRight Australia Service & Item Sales Tax Invoice CSV
+ * with Tax Code = "GST" (10% Australian GST) and Income Accounts 4-1100 / 4-1200 / 4-1300.
+ */
+export function buildMyobInvoiceCsv(
+  estimate: Estimate,
+  totals: QuoteTotals,
+  workshop: WorkshopProfile
+): string {
+  const headers = [
+    'Co./Last Name',
+    'Addr 1 - Line 1',
+    'Invoice #',
+    'Date',
+    'Customer PO',
+    'Description',
+    'Account #',
+    'Amount',
+    'Inc-Tax Amount',
+    'Job',
+    'Comment',
+    'Tax Code',
+    'GST Amount',
+  ];
+
+  const customer =
+    estimate.header.insurance && estimate.header.insurance.toUpperCase() !== 'PRIVATE'
+      ? estimate.header.insurance
+      : estimate.header.owner || 'Private Smash Repair Client';
+  const invNo = `INV-${estimate.header.estimateNo || 'DRAFT'}`;
+  const invDate = estimate.header.quoteDate || new Date().toLocaleDateString('en-AU');
+  const po = estimate.header.claimNo || estimate.header.regNo || '';
+  const job = estimate.header.regNo || estimate.header.vin || '';
+  const comment = `${workshop.businessName || 'AutoQuote AU'} · ${estimate.header.vehicle || ''}`.trim();
+
+  const rows: Array<Array<string | number>> = [];
+  const pushMyob = (desc: string, acct: string, exCents: number) => {
+    if (exCents <= 0) return;
+    const gstCents = Math.round(exCents * 0.1);
+    const incCents = exCents + gstCents;
+    rows.push([
+      customer,
+      estimate.header.ownerAddress || '',
+      invNo,
+      invDate,
+      po,
+      desc,
+      acct,
+      centsToAudDecimal(exCents),
+      centsToAudDecimal(incCents),
+      job,
+      comment,
+      'GST',
+      centsToAudDecimal(gstCents),
+    ]);
+  };
+
+  if (totals.rrCents > 0) pushMyob(`R&R Collision Labour (${estimate.rr.length} ops)`, '4-1100', totals.rrCents);
+  if (totals.repairCents > 0) pushMyob(`Panel & Structural Repair Labour (${estimate.repair.length} ops)`, '4-1100', totals.repairCents);
+  if (totals.paintCents > 0) pushMyob(`Refinish & 2K Paint Labour (${estimate.paint.length} ops)`, '4-1100', totals.paintCents);
+
+  for (const part of estimate.parts) {
+    const lineEx = Math.round(part.unitPriceCents * Math.max(1, part.qty) * (1 + part.markupBps / 10000));
+    pushMyob(`${part.partNo || 'PART'} — ${part.description} [${part.supplyType}] (x${Math.max(1, part.qty)})`, '4-1200', lineEx);
+  }
+
+  for (const oth of estimate.other) {
+    pushMyob(oth.description, '4-1300', oth.amountCents);
+  }
+
+  return [headers, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+}
+
+/**
+ * Generates a universal DMS / iBodyshop / PartsCheck-compatible Line-Item Schedule CSV
+ * for seamless import into workshop management & insurer assessment sheets.
+ */
+export function buildDmsScheduleCsv(estimate: Estimate, totals: QuoteTotals): string {
+  const headers = [
+    'EstimateNo',
+    'VIN',
+    'Rego',
+    'Vehicle',
+    'Section',
+    'PartNoOrCode',
+    'Description',
+    'SupplyType',
+    'Supplier',
+    'QtyOrHours',
+    'UnitExGstAUD',
+    'MarkupPct',
+    'LineExGstAUD',
+  ];
+
+  const rows: Array<Array<string | number>> = [];
+  const estNo = estimate.header.estimateNo || 'DRAFT';
+  const vin = estimate.header.vin || '';
+  const rego = estimate.header.regNo || '';
+  const veh = estimate.header.vehicle || '';
+
+  const pushLab = (sec: string, list: Estimate['rr']) => {
+    for (const item of list) {
+      if (item.amountCents <= 0) continue;
+      const hrs = item.hoursHundredths > 0 ? (item.hoursHundredths / 100).toFixed(2) : '1.00';
+      const rate = item.rateCents > 0 ? centsToAudDecimal(item.rateCents) : centsToAudDecimal(item.amountCents);
+      rows.push([estNo, vin, rego, veh, sec, sec, item.description, 'Labour', 'Workshop', hrs, rate, '0.00', centsToAudDecimal(item.amountCents)]);
+    }
+  };
+
+  pushLab('R&R', estimate.rr);
+  pushLab('REPAIR', estimate.repair);
+  pushLab('PAINT', estimate.paint);
+
+  for (const p of estimate.parts) {
+    const qty = Math.max(1, p.qty);
+    const lineEx = Math.round(p.unitPriceCents * qty * (1 + p.markupBps / 10000));
+    rows.push([
+      estNo,
+      vin,
+      rego,
+      veh,
+      'PARTS',
+      p.partNo || 'STOCK',
+      p.description,
+      p.supplyType,
+      p.supplier || 'AU Supplier',
+      qty,
+      centsToAudDecimal(p.unitPriceCents),
+      (p.markupBps / 100).toFixed(2),
+      centsToAudDecimal(lineEx),
+    ]);
+  }
+
+  pushLab('SUBLET_OTHER', estimate.other);
+  rows.push([estNo, vin, rego, veh, 'SUMMARY', 'TOTAL_EX_GST', 'Subtotal Ex-GST', '', '', 1, centsToAudDecimal(totals.exGstCents), '', centsToAudDecimal(totals.exGstCents)]);
+  rows.push([estNo, vin, rego, veh, 'SUMMARY', 'GST_10', 'Australian GST 10%', '', '', 1, centsToAudDecimal(totals.gstCents), '', centsToAudDecimal(totals.gstCents)]);
+  rows.push([estNo, vin, rego, veh, 'SUMMARY', 'GRAND_TOTAL', 'Grand Total Inc-GST', '', '', 1, centsToAudDecimal(totals.grandTotalCents), '', centsToAudDecimal(totals.grandTotalCents)]);
+
+  return [headers, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+}
+
 export function triggerCsvDownload(filename: string, csvText: string): void {
   const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

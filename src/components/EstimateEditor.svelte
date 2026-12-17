@@ -76,6 +76,45 @@
     AU_VEHICLE_CLASSES.find((c) => c.id === vehicleClassId) || AU_VEHICLE_CLASSES[0]
   );
 
+  function autoAdd2kPaintMaterials() {
+    let paintHoursHundredths = 0;
+    const rate = workshop.defaultLabourRateCents || 11000;
+    for (const p of estimate.paint) {
+      if (p.hoursHundredths > 0) {
+        paintHoursHundredths += p.hoursHundredths;
+      } else if (p.amountCents > 0) {
+        paintHoursHundredths += Math.round((p.amountCents / rate) * 100);
+      }
+    }
+    const hrs = Math.max(1.5, Math.round(paintHoursHundredths) / 100);
+    // Australian smash repair standard paint & masking consumables rate: A$52.00/paint-hr ex-GST
+    const matCents = Math.round(hrs * 5200);
+    addLabourRow(
+      'other',
+      `2K PAINT, CLEARCOAT, PRIMER & BOOTH CONSUMABLES (${hrs.toFixed(1)} PNT HRS @ A$52/HR)`,
+      matCents,
+      0
+    );
+    onToast(`Added 2K Paint & Consumables Allowance: ${formatAud(matCents)} Ex-GST (${hrs.toFixed(1)} hrs)`);
+  }
+
+  function autoAddAs5732EvPack() {
+    const rate = workshop.defaultLabourRateCents || 11000;
+    addLabourRow(
+      'rr',
+      'AS 5732:2022 HIGH-VOLTAGE BATTERY DE-POWER, LOTO & RE-INITIALISE',
+      engine.calcLabourLineCents(150, rate),
+      150
+    );
+    addLabourRow(
+      'other',
+      'AS 5732:2022 HV INSULATION RESISTANCE, BMS HEALTH & <60°C BOOTH MONITOR',
+      19500,
+      0
+    );
+    onToast('Added Australian Standard AS 5732:2022 EV / Hybrid High-Voltage Safety Pack');
+  }
+
   function insertStandardLabourItem(item: AuLabourTimeItem) {
     const mult = activeVehicleClass.multiplier;
     const rate = workshop.defaultLabourRateCents || 11000;
@@ -546,10 +585,16 @@
 <section class="card">
   <div class="card__header">
     <h2 class="card__title">
-      AU Standard Collision Labour Times Matrix (42 Operations)
+      AU Standard Collision &amp; AS 5732 EV Labour Matrix ({AU_LABOUR_TIMES.length} Operations)
       <span class="pill--oem">{activeVehicleClass.label}</span>
     </h2>
     <div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap;">
+      <button class="btn btn--sm" type="button" onclick={autoAdd2kPaintMaterials} title="Calculate standard Australian A$52/paint-hr 2K paint & consumables allowance">
+        + Auto 2K Paint Materials
+      </button>
+      <button class="btn btn--sm" type="button" onclick={autoAddAs5732EvPack} title="Add Australian Standard AS 5732:2022 EV/Hybrid HV De-Power & Insulation Pack">
+        + AS 5732 EV Safety Pack
+      </button>
       <select
         class="field__select"
         style="width:auto;padding:0.28rem 0.55rem;font-size:0.78rem;font-weight:600;"
@@ -568,7 +613,7 @@
   {#if labourMatrixOpen}
     <div class="card__body" style="display:flex;flex-direction:column;gap:0.7rem;">
       <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-        {#each (['Front End', 'Rear End', 'Side & Doors', 'Glass, Paint & ADAS'] as LabourCategory[]) as cat}
+        {#each (['Front End', 'Rear End', 'Side & Doors', 'Glass, Paint & ADAS', 'EV / Hybrid (AS 5732)'] as LabourCategory[]) as cat}
           <button
             type="button"
             class={labourMatrixCat === cat ? 'btn btn--sm btn--primary' : 'btn btn--sm'}

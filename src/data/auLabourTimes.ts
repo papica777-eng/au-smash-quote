@@ -3,7 +3,12 @@
  * Categorized R&R, Repair, and Paint benchmark hours with vehicle class multipliers.
  */
 
-export type LabourCategory = 'Front End' | 'Rear End' | 'Side & Doors' | 'Glass, Paint & ADAS';
+export type LabourCategory =
+  | 'Front End'
+  | 'Rear End'
+  | 'Side & Doors'
+  | 'Glass, Paint & ADAS'
+  | 'EV / Hybrid (AS 5732)';
 
 export interface VehicleClassOption {
   id: 'sedan' | 'suv' | 'ute' | 'prestige';
@@ -39,8 +44,10 @@ export const AU_LABOUR_TIMES: AuLabourTimeItem[] = [
   { code: 'FR-RADSUP', category: 'Front End', description: 'RADIATOR SUPPORT PANEL & CONDENSER R&I', rrHours: 4.5, repairHours: 0, paintHours: 1.2 },
   { code: 'FR-LINER', category: 'Front End', description: 'FRONT INNER WHEEL ARCH LINER & SPLASH SHIELD', rrHours: 0.5, repairHours: 0, paintHours: 0 },
   { code: 'FR-FOG', category: 'Front End', description: 'FRONT FOG LAMP / DRL BEZEL', rrHours: 0.4, repairHours: 0, paintHours: 0 },
+  { code: 'FR-ACTIVE', category: 'Front End', description: 'ACTIVE PEDESTRIAN BONNET HINGE ACTUATOR R&R & RESET', rrHours: 1.2, repairHours: 0, paintHours: 0 },
 
   // Rear End
+  { code: 'RR-TOWBAR', category: 'Rear End', description: 'HEAVY-DUTY TOWBAR, TONGUE & 7/12-PIN HARNESS R&I', rrHours: 1.6, repairHours: 0, paintHours: 0 },
   { code: 'RR-BUMP', category: 'Rear End', description: 'REAR BUMPER BAR COVER (R&R + PAINT)', rrHours: 2.0, repairHours: 0, paintHours: 2.8 },
   { code: 'RR-BUMP-LOW', category: 'Rear End', description: 'REAR BUMPER LOWER VALANCE / DIFFUSER', rrHours: 0.6, repairHours: 0, paintHours: 0 },
   { code: 'RR-SENSORS', category: 'Rear End', description: 'REAR PARKING SENSORS & HARNESS TRANSFER', rrHours: 0.8, repairHours: 0, paintHours: 0.6 },
@@ -73,6 +80,18 @@ export const AU_LABOUR_TIMES: AuLabourTimeItem[] = [
   { code: 'AD-RADAR', category: 'Glass, Paint & ADAS', description: 'FRONT RADAR / AEB / BSM ADAS CALIBRATION', rrHours: 2.0, repairHours: 0, paintHours: 0 },
   { code: 'CH-ALIGN', category: 'Glass, Paint & ADAS', description: '4-WHEEL ALIGNMENT & SUSPENSION MEASURE', rrHours: 1.2, repairHours: 0, paintHours: 0 },
   { code: 'CH-JIG', category: 'Glass, Paint & ADAS', description: 'CHASSIS PULLING SYSTEM SETUP & MEASURE', rrHours: 0, repairHours: 2.5, paintHours: 0 },
+  { code: 'AD-BSM', category: 'Glass, Paint & ADAS', description: 'BLIND-SPOT / SIDE OBSTACLE RADAR (BSM) REFLECTOR CALIBRATION', rrHours: 1.5, repairHours: 0, paintHours: 0 },
+  { code: 'AD-CAM360', category: 'Glass, Paint & ADAS', description: '360° SURROUND CAMERA & LANE-KEEP STATIC/DYNAMIC AIM', rrHours: 1.8, repairHours: 0, paintHours: 0 },
+  { code: 'AD-USS', category: 'Glass, Paint & ADAS', description: 'ULTRASONIC PARKING SENSOR (USS) CODING & HARNESS TEST', rrHours: 0.6, repairHours: 0, paintHours: 0 },
+
+  // EV / Hybrid Australian Standard AS 5732:2022 Operations
+  { code: 'EV-DEPOW', category: 'EV / Hybrid (AS 5732)', description: 'AS 5732:2022 HIGH-VOLTAGE BATTERY DE-POWER, LOTO & RE-INITIALISE', rrHours: 1.5, repairHours: 0, paintHours: 0 },
+  { code: 'EV-THERM', category: 'EV / Hybrid (AS 5732)', description: 'EV HV BATTERY <60°C SPRAY-BOOTH BAKE THERMAL MONITOR (AS 5732)', rrHours: 0.8, repairHours: 0, paintHours: 0 },
+  { code: 'EV-INSUL', category: 'EV / Hybrid (AS 5732)', description: 'POST-REPAIR HV INSULATION RESISTANCE & BMS SOH DIAGNOSTIC', rrHours: 0.8, repairHours: 0, paintHours: 0 },
+  { code: 'EV-TRAY', category: 'EV / Hybrid (AS 5732)', description: 'UNDERBODY HV BATTERY SHIELD / SKID PLATE R&I & MICROMETER CHECK', rrHours: 1.4, repairHours: 0, paintHours: 0 },
+  { code: 'EV-CHARGE', category: 'EV / Hybrid (AS 5732)', description: 'CCS2 CHARGE PORT FLAP, ACTUATOR & HV INTERLOCK INSPECTION', rrHours: 0.9, repairHours: 0, paintHours: 0 },
+  { code: 'EV-PYRO', category: 'EV / Hybrid (AS 5732)', description: 'HV PYRO-FUSE / CONTACTOR DISCONNECT & CRASH-SIGNAL CLEAR', rrHours: 1.3, repairHours: 0, paintHours: 0 },
+  { code: 'EV-COOL', category: 'EV / Hybrid (AS 5732)', description: 'EV BATTERY CHILLER / THERMAL COOLANT VACUUM BLEED & TEST', rrHours: 1.4, repairHours: 0, paintHours: 0 },
 ];
 
 export function scaleLabourHours(baseHours: number, multiplier: number): number {

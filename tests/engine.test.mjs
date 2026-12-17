@@ -722,4 +722,39 @@ test('Capricorn / Pentana DMS Dealer Quote Parser & Geely Berwick OEM Catalog (#
   const geelyVin = decodeVinDetails('L6TE21SB1VY018358');
   assert.equal(geelyVin.make, 'Geely');
   assert.equal(geelyVin.modelYear, 2027);
+
+  // Verify AU Competitive Suite: 6 Insurers, Salvage/Hire-Car/WOVR/AS5732, 50 Labour Ops, MYOB & DMS CSVs
+  const { DEMO_GEELY_CAPRICORN_300468A } = await import('../src/data/demoGeely300468A.ts');
+  assert.equal(DEMO_GEELY_CAPRICORN_300468A.parts.length, 10);
+  assert.equal(DEMO_GEELY_CAPRICORN_300468A.summary.tradeSavingsCents, 30818);
+  assert.equal(DEMO_GEELY_CAPRICORN_300468A.summary.backorderCount, 7);
+
+  const { AU_LABOUR_TIMES } = await import('../src/data/auLabourTimes.ts');
+  assert.equal(AU_LABOUR_TIMES.length, 50);
+  assert.ok(AU_LABOUR_TIMES.some((op) => op.code === 'EV-DEPOW' && op.category === 'EV / Hybrid (AS 5732)'));
+  assert.ok(AU_LABOUR_TIMES.some((op) => op.code === 'AD-BSM'));
+
+  const { AU_INSURER_PROFILES, evaluateInsurerCompliance } = await import('../src/data/auInsurerRules.ts');
+  assert.equal(AU_INSURER_PROFILES.length, 6);
+  const { createDemoEstimate107, DEFAULT_WORKSHOP_PROFILE } = await import('../src/data/demoEstimate107.ts');
+  const { computeEstimateTotals, fallbackEngine } = await import('../src/lib/wasmEngine.ts');
+  const evEst = createDemoEstimate107();
+  evEst.header.vin = 'L6TE21SB1VY018358';
+  evEst.header.vehicle = '2026 Geely EX5 EV';
+  const evTotals = computeEstimateTotals(evEst, fallbackEngine);
+  const verdict = evaluateInsurerCompliance(evEst, evTotals, AU_INSURER_PROFILES[0], 1800000, fallbackEngine, {
+    salvageBps: 2200,
+    hireCarDays: 45,
+    dailyHireCents: 9500,
+  });
+  assert.equal(verdict.salvageEconomics.hireCarExposureCents, 427500);
+  assert.ok(verdict.flags.some((f) => f.code === 'AS5732_EV_DEPOWER_MISSING'));
+
+  const { buildMyobInvoiceCsv, buildDmsScheduleCsv } = await import('../src/lib/accountingExport.ts');
+  const myobCsv = buildMyobInvoiceCsv(evEst, evTotals, DEFAULT_WORKSHOP_PROFILE);
+  assert.match(myobCsv, /Co\.\/Last Name,Addr 1 - Line 1,Invoice #/);
+  assert.match(myobCsv, /,GST,/);
+  const dmsCsv = buildDmsScheduleCsv(evEst, evTotals);
+  assert.match(dmsCsv, /EstimateNo,VIN,Rego,Vehicle,Section,PartNoOrCode/);
+  assert.match(dmsCsv, /GRAND_TOTAL/);
 });

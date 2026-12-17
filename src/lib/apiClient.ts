@@ -646,6 +646,7 @@ export async function updateAdminUser(payload: {
 export interface ParsedPdfQuoteResponse {
   ok: boolean;
   totalPages: number;
+  documentType?: 'DEALER_PARTS_QUOTE' | 'WORKSHOP_ESTIMATE';
   header: {
     shopName: string;
     shopAbn: string;
@@ -659,17 +660,26 @@ export interface ParsedPdfQuoteResponse {
     colour: string;
     insurance: string;
     claimNo: string;
+    supplierType?: string;
+    capricornMember?: boolean;
   };
   rr: Array<{ description: string; amountCents: number }>;
   repair: Array<{ description: string; amountCents: number }>;
   paint: Array<{ description: string; amountCents: number }>;
   parts: Array<{
+    lineNo?: number;
+    location?: string;
     description: string;
     partNo: string;
     qty: number;
+    backorderQty?: number;
+    suppliedQty?: number;
+    unitListCents?: number;
     unitPriceCents: number;
+    tradeMarginCents?: number;
     lineTotalCents: number;
     supplyType: 'OEM' | 'Aftermarket' | 'Recycled';
+    availabilityNote?: string;
   }>;
   other: Array<{ description: string; amountCents: number }>;
   summary: {
@@ -679,6 +689,9 @@ export interface ParsedPdfQuoteResponse {
     partsCount: number;
     otherCount: number;
     partsQuotedTotalCents: number;
+    partsListTotalCents?: number;
+    tradeSavingsCents?: number;
+    backorderCount?: number;
     quotedExGstCents: number;
     quotedGstCents: number;
     quotedGrandTotalCents: number;

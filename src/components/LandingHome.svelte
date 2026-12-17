@@ -97,7 +97,7 @@
         { label: 'Ford Ranger FR-GUARD (OEM MPN)', value: 'A$485.00 · Exact Make Match', tone: 'emerald' },
         { label: 'Live AU Wrecker & eBay AU Feed', value: '12 Verified AU Listings Checked', tone: 'cyan' },
         { label: 'Dealer & PartsCheck-Format CSV', value: 'Custom Pricebooks & REST Ready', tone: 'emerald' },
-        { label: 'NTAR / LTAR-Aligned AU Labour', value: '42 Standard Times @ A$110/hr', tone: 'amber' },
+        { label: 'NTAR / LTAR + AS 5732 EV Matrix', value: '50 AU Ops + Auto 2K Paint ($52/hr)', tone: 'amber' },
       ],
       impactQuote:
         'Built for independent shops & assessors — cuts parts-sourcing phone tag by up to 80% alongside your existing suppliers.',
@@ -106,21 +106,21 @@
       id: 'pdf-overquote-audit',
       stepNum: '03',
       shortTab: '1-Click PDF Audit',
-      title: 'Drop a Capricorn or Pentana PDF. Spot Inflated Lines Instantly.',
+      title: 'Audit Capricorn List vs Trade Net & EX CHINA NO ETA Backorders.',
       dreamLine:
-        'Built for independent motor assessors & quote auditors: automated line-by-line checks with real AUD recovery.',
+        'Built for 30-year independent motor assessors & quote auditors: List-vs-Net margin split, hire-car demurrage alerts & live AU parts variance.',
       oldMinutes: 35,
       newSeconds: 14,
       oldPain:
-        '35 min printing 4-page supplier PDFs, highlighting lines & manually checking every RRP with a calculator.',
+        '35 min printing 2-page Capricorn/Pentana sheets, checking List vs Net margins & missing EX CHINA NO ETA backorder traps.',
       newMagic:
-        '14 sec — Drag & drop any Capricorn/Pentana PDF to benchmark every part & flag exact AUD overquotes for your assessor sign-off.',
-      previewTitle: 'PDF Quote Auditor · Capricorn / Pentana DMS Parser',
+        '14 sec — Drop any Capricorn/Pentana or shop PDF to reveal List vs Trade Net margins, flag EX CHINA NO ETA hire-car blowouts & benchmark live AU pricing.',
+      previewTitle: 'PDF Quote Auditor · Capricorn List-vs-Net & Backorder Demurrage',
       rows: [
-        { label: 'Parsed Quote Lines', value: '19 Parts + 7 Labour Ops (1.4s)', tone: 'cyan' },
-        { label: 'Flagged Overquote: LH Headlamp', value: '+A$340 above AU market median', tone: 'rose' },
-        { label: 'Flagged Duplicate R&R Labour', value: '+2.4 hrs (A$264.00) overlapping', tone: 'rose' },
-        { label: 'Verified Recoverable Savings', value: 'A$604.00 Found on 1 Claim', tone: 'emerald' },
+        { label: 'Capricorn List vs Trade Net', value: 'A$3,458.62 List vs A$3,150.44 Net', tone: 'cyan' },
+        { label: 'Workshop Trade Margin Captured', value: 'A$308.18 Margin · 1-Click Toggle', tone: 'emerald' },
+        { label: '7 Backorders · EX CHINA NO ETA', value: '45d Hire-Car Exposure (A$4,275)', tone: 'rose' },
+        { label: 'Assessor Variance & Counter CSV', value: '1-Click Disputed Lines Schedule', tone: 'emerald' },
       ],
       impactQuote:
         'Catching just ONE inflated claim pays for your entire PRO assessor subscription for the month.',
@@ -128,21 +128,21 @@
     {
       id: 'insurer-pre-audit',
       stepNum: '04',
-      shortTab: 'Insurer Pre-Audit',
-      title: 'Pre-Audit 65% Write-Offs & NTAR/LTAR Drafts Before Strip-Down.',
+      shortTab: 'Salvage & WOVR',
+      title: '6-Insurer Write-Off, Pickles/Manheim Salvage & Austroads WOVR Pre-Audit.',
       dreamLine:
-        'Avoid wasting workshop hours stripping a car the insurer will total anyway — works alongside iBodyshop, IAG ORM, EstImage & AudaNet.',
+        'Calculates true Australian net total-loss economics (PABV − Salvage vs Repair + 10% Supplement + Hire Car) alongside iBodyshop, ORM, EstImage & AudaNet.',
       oldMinutes: 10,
       newSeconds: 12,
       oldPain:
-        '10+ min checking write-off ratios by hand — or stripping a vehicle before discovering it clears the 65% total-loss threshold.',
+        '10+ min calculating salvage break-evens by hand — or stripping an EV before catching AS 5732 HV isolation & WOVR thresholds.',
       newMagic:
-        '12 sec — Pre-audits IAG/NRMA 65% write-off, Suncorp & Allianz thresholds and prepares NTAR/LTAR-aligned drafts for your portal submission.',
-      previewTitle: 'Write-Off Pre-Audit · Companion to iBodyshop / ORM / EstImage',
+        '12 sec — Audits IAG, Suncorp, Allianz, QBE, RACQ/RAA & Youi caps, Pickles/Manheim salvage ceiling, Austroads WOVR structural rules & AS 5732 EV HV safety.',
+      previewTitle: 'Salvage + Credit-Hire + WOVR Engine · 6 AU Insurer Profiles',
       rows: [
-        { label: 'IAG / NRMA 65% Total-Loss Check', value: '31.4% of PAV · Repairable Draft', tone: 'emerald' },
-        { label: 'Suncorp / Allianz Pre-Audit', value: 'Adjacent Blend Rules Checked', tone: 'emerald' },
-        { label: 'BMS & Portal Compatibility', value: 'Alongside iBodyshop / ORM / AudaNet', tone: 'cyan' },
+        { label: '6 AU Insurers (IAG/Suncorp/QBE/RACV)', value: '65%–70% Caps + Salvage Break-Even', tone: 'emerald' },
+        { label: 'Austroads WOVR & AS 5732:2022 EV', value: 'Statutory SWO & HV LOTO Checks', tone: 'cyan' },
+        { label: 'BMS & Portal Compatibility', value: 'Alongside iBodyshop / ORM / EstImage', tone: 'cyan' },
         { label: 'Integer-Cent 10% GST Check', value: 'Ex A$7,990.62 + GST A$799.06', tone: 'emerald' },
       ],
       impactQuote:
@@ -151,24 +151,24 @@
     {
       id: 'one-click-xero-stamp',
       stepNum: '05',
-      shortTab: 'A4 PDF + Xero',
-      title: '1-Click A4 Tax Invoice, Audit Stamp & Xero AU CSV.',
+      shortTab: 'A4 + Xero/MYOB',
+      title: '1-Click MVIRI A4 Tax Invoice, Xero AU, MYOB AU & DMS CSV.',
       dreamLine:
-        'Clean white-label paperwork for private & fleet jobs — zero late-night spreadsheet re-typing.',
+        'MVIRI Code-aligned A4 paperwork + instant exports for Xero, MYOB Business/AccountRight, and workshop DMS schedules.',
       oldMinutes: 15,
       newSeconds: 20,
       oldPain:
-        '15 min re-typing approved lines into Xero, fixing GST rounding & emailing plain PDFs with no tamper protection.',
+        '15 min re-typing approved lines into Xero or MYOB, fixing GST rounding & emailing plain PDFs with no MVIRI sign-off or audit hash.',
       newMagic:
-        '20 sec — Prints white-label A4 ATO Tax Invoice with a Tamper-Proof Audit Stamp + 1-click Xero Australia Sales Invoice CSV.',
-      previewTitle: 'A4 Tamper-Proof Audit Stamp + 1-Click Xero AU Invoice CSV',
+        '20 sec — Prints white-label MVIRI A4 Estimate / ATO Tax Invoice with Tamper-Proof Hash + 1-click Xero AU, MYOB AU & DMS Schedule CSVs.',
+      previewTitle: 'MVIRI A4 Audit Stamp + 1-Click Xero AU, MYOB AU & DMS CSV',
       screenshot: '/media/autoquote-a4-proof.webp',
       screenshotAlt:
         'A4 Australian collision estimate with Tamper-Proof Audit Stamp for 2020 Ford Ranger totalling A$8,789.68 Inc-GST',
       rows: [
-        { label: 'Grand Total (Exact AUD Cents)', value: 'A$8,789.68 Inc-GST', tone: 'emerald' },
-        { label: 'Tamper-Proof Audit Stamp', value: 'Verified A4 Proof Attached', tone: 'cyan' },
-        { label: 'Xero Australia Export', value: '1-Click Invoice CSV · REST Ready', tone: 'emerald' },
+        { label: 'Grand Total (Exact AUD Cents)', value: 'A$8,789.68 Inc-GST · MVIRI Sign-Off', tone: 'emerald' },
+        { label: 'Tamper-Proof Audit Stamp', value: 'FNV-1a + Merkle Root Attached', tone: 'cyan' },
+        { label: 'Xero AU + MYOB AU + DMS CSV', value: '1-Click Tax Invoice & Schedule CSVs', tone: 'emerald' },
       ],
       impactQuote:
         'Ready-to-send paperwork for private clients, fleets & insurers — finish your day on time.',

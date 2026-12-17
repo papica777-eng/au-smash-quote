@@ -297,13 +297,26 @@
     </section>
   {/if}
 
+  <section style="margin-top:14px;padding-top:10px;border-top:1px dashed #cbd5e1;display:grid;grid-template-columns:1fr 1fr;gap:18px;font-size:10px;color:#334155;page-break-inside:avoid;">
+    <div>
+      <div style="font-weight:700;margin-bottom:18px;">Assessor / Estimator Sign-Off:</div>
+      <div style="border-bottom:1px solid #94a3b8;margin-bottom:4px;"></div>
+      <div style="color:#64748b;">{estimate.header.estimator || workshop.businessName || 'Authorised Motor Assessor'} · Date: {estimate.header.quoteDate}</div>
+    </div>
+    <div>
+      <div style="font-weight:700;margin-bottom:18px;">Insurer / Owner Repair Authority:</div>
+      <div style="border-bottom:1px solid #94a3b8;margin-bottom:4px;"></div>
+      <div style="color:#64748b;">Subject to strip-down supplementary inspection under MVIRI Code</div>
+    </div>
+  </section>
+
   <footer class="a4-footer" style="flex-direction:column;gap:0.25rem;align-items:stretch;">
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">
       <span>{docMode === 'tax-invoice' ? 'TAX INVOICE' : 'Quote ID'}: {estimate.header.estimateNo} · Integrity Hash: {totals.integrityHashHex}</span>
       <span>All amounts in AUD · {docMode === 'tax-invoice' ? 'Total price includes 10% Australian GST' : '10% Australian GST'}</span>
     </div>
     <div style="font-size:9px;color:#64748b;line-height:1.35;">
-      Prepared under Australian smash repair conventions (ATO 10% GST · MVRICC · Australian Consumer Law). Indicative AU market pricing &amp; labour times are provided for assessment guidance; verify final OEM RRP and manufacturer repair methods prior to repair authorisation.
+      Prepared in accordance with the Australian Motor Vehicle Insurance and Repair Industry (MVIRI) Code of Conduct, AS 5732:2022 (EV/Hybrid HV safety where applicable), ATO 10% GST &amp; Australian Consumer Law. Subject to hidden strip-down supplementary variance; verify final VIN-specific OEM RRP and Austroads WOVR status prior to authorisation.
     </div>
   </footer>
 </article>

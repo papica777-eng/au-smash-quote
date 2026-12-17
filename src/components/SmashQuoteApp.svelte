@@ -58,7 +58,12 @@
   import PartsLookupPanel from './PartsLookupPanel.svelte';
   import QuoteAuditorPanel from './QuoteAuditorPanel.svelte';
   import SavedQuotesPanel from './SavedQuotesPanel.svelte';
-  import { buildXeroInvoiceCsv, triggerCsvDownload } from '../lib/accountingExport';
+  import {
+    buildDmsScheduleCsv,
+    buildMyobInvoiceCsv,
+    buildXeroInvoiceCsv,
+    triggerCsvDownload,
+  } from '../lib/accountingExport';
 
   type TabId =
     | 'editor'
@@ -239,6 +244,19 @@
     const csv = buildXeroInvoiceCsv(activeEstimate, totals, workshop);
     triggerCsvDownload(`xero-invoice-${activeEstimate.header.estimateNo || 'draft'}.csv`, csv);
     showToast(`Exported Xero Australia Sales Invoice CSV (#${activeEstimate.header.estimateNo})`);
+  }
+
+  async function handleExportMyobCsv() {
+    if (!(await requireXeroTaxInvoiceAccess())) return;
+    const csv = buildMyobInvoiceCsv(activeEstimate, totals, workshop);
+    triggerCsvDownload(`myob-invoice-${activeEstimate.header.estimateNo || 'draft'}.csv`, csv);
+    showToast(`Exported MYOB Australia Tax Invoice CSV (#${activeEstimate.header.estimateNo})`);
+  }
+
+  function handleExportDmsCsv() {
+    const csv = buildDmsScheduleCsv(activeEstimate, totals);
+    triggerCsvDownload(`dms-schedule-${activeEstimate.header.estimateNo || 'draft'}.csv`, csv);
+    showToast(`Exported Universal DMS / iBodyshop Schedule CSV (#${activeEstimate.header.estimateNo})`);
   }
 
   async function handleSwitchToTaxInvoice() {
@@ -788,6 +806,12 @@
         <button class="btn btn--sm" type="button" onclick={handleExportXeroCsv}>
           Xero CSV
         </button>
+        <button class="btn btn--sm" type="button" onclick={handleExportMyobCsv}>
+          MYOB CSV
+        </button>
+        <button class="btn btn--sm" type="button" onclick={handleExportDmsCsv}>
+          DMS CSV
+        </button>
         <button class="btn btn--sm" type="button" onclick={handleExportActiveJson}>
           Export JSON
         </button>
@@ -924,7 +948,13 @@
                 Court / Letter of Demand Pack
               </button>
               <button class="btn btn--sm" type="button" onclick={handleExportXeroCsv}>
-                Export Xero CSV
+                Xero CSV
+              </button>
+              <button class="btn btn--sm" type="button" onclick={handleExportMyobCsv}>
+                MYOB CSV
+              </button>
+              <button class="btn btn--sm" type="button" onclick={handleExportDmsCsv}>
+                DMS CSV
               </button>
               <button class="btn btn--primary" type="button" onclick={triggerPrintPdf}>
                 Print / Save PDF Now
