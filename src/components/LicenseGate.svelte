@@ -21,7 +21,10 @@
     role?: UserRole;
   }
 
+  type AuthTab = 'trial' | 'key' | 'buy' | 'login';
+
   interface Props {
+    open?: boolean;
     initialError?: string;
     initialTab?: AuthTab;
     initialRefCode?: string;
@@ -29,15 +32,17 @@
     onAuthenticated: (payload: AuthSuccessPayload) => void;
   }
 
-  type AuthTab = 'trial' | 'key' | 'buy' | 'login';
-
   let {
+    open = false,
     initialError = '',
     initialTab,
     initialRefCode = '',
     onBackToHome,
     onAuthenticated,
   }: Props = $props();
+
+  let dialogEl = $state<HTMLDialogElement | null>(null);
+  let pointerDownOnBackdrop = false;
 
   let activeTab = $state<AuthTab>('trial');
   let submitting = $state(false);
@@ -71,6 +76,63 @@
   $effect(() => {
     if (initialError) errorMsg = initialError;
   });
+
+  $effect(() => {
+    if (open && initialTab) {
+      activeTab = initialTab;
+      errorMsg = initialError || '';
+    }
+  });
+
+  $effect(() => {
+    if (initialRefCode) {
+      const cleanRef = initialRefCode.trim().toUpperCase();
+      if (!buyResellerCode) buyResellerCode = cleanRef;
+      if (!trialResellerCode) trialResellerCode = cleanRef;
+    }
+  });
+
+  // Sync native top-layer <dialog> open state via showModal() / close()
+  $effect(() => {
+    const el = dialogEl;
+    if (!el) return;
+    if (open) {
+      if (!el.open) {
+        try {
+          el.showModal();
+        } catch {
+          el.setAttribute('open', '');
+        }
+      }
+    } else if (el.open) {
+      el.close();
+    }
+  });
+
+  function requestClose() {
+    if (dialogEl?.open) {
+      dialogEl.close();
+    }
+    onBackToHome?.();
+  }
+
+  function handleDialogClose() {
+    if (open) {
+      onBackToHome?.();
+    }
+  }
+
+  // Safari fallback for closedby="any" backdrop clicks without false-closing on drag selection
+  function handleDialogPointerDown(e: PointerEvent) {
+    pointerDownOnBackdrop = e.target === dialogEl;
+  }
+
+  function handleDialogPointerUp(e: PointerEvent) {
+    if (pointerDownOnBackdrop && e.target === dialogEl && !legalOpen) {
+      requestClose();
+    }
+    pointerDownOnBackdrop = false;
+  }
 
   function switchTab(next: AuthTab) {
     activeTab = next;
@@ -115,6 +177,7 @@
         partnerCode: cleanRef,
         licenseId: res.license?.id || '',
       });
+      if (dialogEl?.open) dialogEl.close();
       onAuthenticated({
         licenseKey: res.licenseKey || '',
         sessionToken: res.sessionToken,
@@ -136,7 +199,7 @@
     e?.preventDefault();
     const cleaned = licenseInput.trim();
     if (!cleaned) {
-      errorMsg = 'Enter the AQAU-... license key issued by DigitalWorld AU.';
+      errorMsg = 'Enter the AQAU-... license key issued by Auto Quote Service.';
       return;
     }
     submitting = true;
@@ -145,6 +208,7 @@
       const result = await verifyLicenseWithServer(cleaned);
       if (result.valid) {
         setStoredLicenseKey(cleaned);
+        if (dialogEl?.open) dialogEl.close();
         onAuthenticated({
           licenseKey: cleaned,
           session: result,
@@ -177,6 +241,7 @@
       if (res.licenseKey) setStoredLicenseKey(res.licenseKey);
 
       const lic = res.license;
+      if (dialogEl?.open) dialogEl.close();
       if (lic && lic.valid) {
         onAuthenticated({
           licenseKey: res.licenseKey || '',
@@ -186,7 +251,6 @@
           role: res.user?.role || 'USER',
         });
       } else if (res.user?.role === 'SUPERADMIN' || res.user?.role === 'RESELLER') {
-        // Superadmin / Reseller can still enter management console even if key needs renewal
         onAuthenticated({
           licenseKey: res.licenseKey || '',
           sessionToken: res.sessionToken,
@@ -195,7 +259,6 @@
           role: res.user.role,
         });
       } else {
-        // User has a valid account whose trial/plan expired -> allow entry directly to Billing upgrade screen
         onAuthenticated({
           licenseKey: res.licenseKey || '',
           sessionToken: res.sessionToken,
@@ -293,23 +356,37 @@
   });
 </script>
 
-<main class="gate-backdrop">
-  <section class="gate-card" aria-label="AutoQuote AU Portal Access">
+<dialog
+  bind:this={dialogEl}
+  class="gate-dialog"
+  closedby="any"
+  aria-labelledby="gate-dialog-title"
+  onclose={handleDialogClose}
+  onpointerdown={handleDialogPointerDown}
+  onpointerup={handleDialogPointerUp}
+>
+  <section class="gate-card">
     <header class="gate-card__top">
       <div class="gate-brand">
-        <div class="gate-brand__mark">AQ</div>
+        <svg class="gate-brand__logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <path d="M16 3 L29 28 H22.8 L16 14.5 L9.2 28 H3 Z" fill="#F8FAFC" />
+          <path d="M12.5 22.5 H22 L20 26.5 H10.5 Z" fill="#F5A623" />
+        </svg>
         <div>
-          <h1 class="gate-brand__title">AutoQuote AU</h1>
-          <p class="gate-brand__domain">autoquoteservice.com.au</p>
+          <h2 id="gate-dialog-title" class="gate-brand__title">AutoQuote AU</h2>
+          <p class="gate-brand__domain">AUTOQUOTESERVICE.COM.AU · AU-SYD EDGE</p>
         </div>
       </div>
       <div class="gate-top-actions">
-        {#if onBackToHome}
-          <button type="button" class="gate-home-btn" onclick={onBackToHome}>
-            ← Home
-          </button>
-        {/if}
-        <span class="gate-badge">SaaS Portal</span>
+        <span class="gate-status"><span class="gate-status__dot"></span>TLS 1.3</span>
+        <button
+          type="button"
+          class="gate-close-btn"
+          aria-label="Close portal dialog"
+          onclick={requestClose}
+        >
+          ✕
+        </button>
       </div>
     </header>
 
@@ -350,9 +427,9 @@
 
     <div class="gate-card__body">
       {#if activeTab === 'trial'}
-        <h2 class="gate-heading">Start Your Free 2-Hour Trial (No Credit Card)</h2>
+        <h3 class="gate-heading">Launch Your Free 2-Hour Trial (No Card)</h3>
         <p class="gate-lead">
-          Instant access to the full Australian workbench: <strong>88-sec yard photo drafts</strong>, <strong>1-click Capricorn/Pentana PDF audit</strong> (with pre-loaded Geely #300468A sample), <strong>6 AU insurer write-off rules</strong>, and <strong>Xero / MYOB AU CSV</strong>.
+          Instant access to the full Australian collision engine: <strong>88-sec yard photo drafts</strong>, <strong>1-click Capricorn/Pentana PDF audit</strong> (pre-loaded Geely #300468A sample), <strong>6 AU insurer write-off rules</strong>, and <strong>Xero / MYOB AU CSV</strong>.
         </p>
 
         <form class="gate-form" onsubmit={handleStartFreeTrial}>
@@ -364,6 +441,7 @@
                 type="text"
                 bind:value={trialFullName}
                 placeholder="e.g. Mark Thompson"
+                autocomplete="name"
                 required
               />
             </label>
@@ -374,6 +452,7 @@
                 type="text"
                 bind:value={trialCompany}
                 placeholder="e.g. Dandenong Smash Repairs"
+                autocomplete="organization"
               />
             </label>
           </div>
@@ -386,16 +465,18 @@
                 type="email"
                 bind:value={trialEmail}
                 placeholder="estimator@workshop.com.au"
+                autocomplete="email"
                 required
               />
             </label>
             <label class="gate-field">
-              <span class="gate-field__label">AU Mobile / Phone (for support)</span>
+              <span class="gate-field__label">AU Mobile / Phone (Support)</span>
               <input
                 class="gate-field__input"
                 type="tel"
                 bind:value={trialPhone}
                 placeholder="04XX XXX XXX"
+                autocomplete="tel"
               />
             </label>
           </div>
@@ -408,17 +489,18 @@
                 type="password"
                 bind:value={trialPassword}
                 placeholder="Min. 8 characters"
+                autocomplete="new-password"
                 minlength="8"
                 required
               />
             </label>
             <label class="gate-field">
-              <span class="gate-field__label">Partner / Referral Code (optional)</span>
+              <span class="gate-field__label">Partner / Referral Code</span>
               <input
-                class="gate-field__input"
+                class="gate-field__input gate-field__input--mono"
                 type="text"
                 bind:value={trialResellerCode}
-                placeholder="e.g. JUSTIN or MELBOURNE"
+                placeholder="e.g. JUSTIN"
               />
             </label>
           </div>
@@ -428,13 +510,13 @@
           {/if}
 
           <button class="gate-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Setting up your workshop session...' : 'Start Instant Free 2-Hour Trial →'}
+            {submitting ? 'Setting up workshop session...' : 'Launch Free 2-Hour Trial →'}
           </button>
         </form>
       {:else if activeTab === 'key'}
-        <h2 class="gate-heading">Unlock AutoQuote AU with Your License Key</h2>
+        <h3 class="gate-heading">Unlock Workbench with License Key</h3>
         <p class="gate-lead">
-          Your <strong>AQAU-...</strong> license key is your account and direct link to DigitalWorld AU. Enter it once — this computer is remembered automatically and bound securely to your license.
+          Enter your <strong>AQAU-...</strong> license key once — this workstation is bound securely and remembered automatically on next visit.
         </p>
 
         <form class="gate-form" onsubmit={handleUnlockKey}>
@@ -455,13 +537,13 @@
           {/if}
 
           <button class="gate-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Verifying cryptographic license...' : 'Unlock AutoQuote AU Platform'}
+            {submitting ? 'Securing workshop session...' : 'Unlock AutoQuote AU Workbench →'}
           </button>
         </form>
       {:else if activeTab === 'buy'}
-        <h2 class="gate-heading">Buy License Key via Stripe (AUD)</h2>
+        <h3 class="gate-heading">Activate Monthly AUD License (Stripe)</h3>
         <p class="gate-lead">
-          Pay securely via <strong>Stripe (AUD)</strong> — your personal <strong>AQAU-...</strong> license key is generated and activated on this computer immediately upon payment (and extra 30-day purchases automatically stack onto your remaining days).
+          Instant Stripe AUD checkout — your personal <strong>AQAU-...</strong> key activates immediately on this PC, and extra 30-day blocks stack automatically onto your remaining days.
         </p>
 
         <div class="gate-form">
@@ -476,7 +558,7 @@
               />
             </label>
             <label class="gate-field">
-              <span class="gate-field__label">Email (Receipt &amp; Key) *</span>
+              <span class="gate-field__label">Email (Tax Receipt &amp; Key) *</span>
               <input
                 class="gate-field__input"
                 type="email"
@@ -492,7 +574,7 @@
               class="gate-field__input gate-field__input--mono"
               type="text"
               bind:value={buyResellerCode}
-              placeholder="e.g. JUSTIN-MELB"
+              placeholder="e.g. JUSTIN"
             />
           </label>
 
@@ -510,20 +592,20 @@
                 onclick={() => handleBuyWithStripe(plan.tier)}
               >
                 <div>
-                  <strong>{plan.tier} — A${(plan.priceAudCents / 100).toFixed(0)} AUD / 30 days</strong>
+                  <strong>{plan.tier} · A${(plan.priceAudCents / 100).toFixed(0)} AUD / 30 days</strong>
                   <div class="buy-tier-sub">
-                    {plan.weeklyLimit} lookups/wk · {plan.maxSeats} PC{plan.maxSeats === 1 ? '' : 's'}{plan.tier === 'PRO' ? ' · Unlimited PDF Quote Auditor' : ''}
+                    {plan.weeklyLimit} lookups/wk · {plan.maxSeats} PC{plan.maxSeats === 1 ? '' : 's'}{plan.tier === 'PRO' ? ' · Unlimited Capricorn PDF Auditor' : ''}
                   </div>
                 </div>
-                <span class="buy-tier-cta">{buyingTier === plan.tier ? 'Opening Stripe...' : 'Pay via Stripe →'}</span>
+                <span class="buy-tier-cta">{buyingTier === plan.tier ? 'Opening Stripe...' : 'Stripe →'}</span>
               </button>
             {/each}
           </div>
         </div>
       {:else}
-        <h2 class="gate-heading">Manager &amp; Partner Sign In</h2>
+        <h3 class="gate-heading">Workshop, Assessor &amp; Partner Sign In</h3>
         <p class="gate-lead">
-          Sign in with your Manager or Authorised Partner account to issue keys, manage bound PCs, and view Stripe AUD revenue &amp; commissions.
+          Sign in to resume your active collision workbench, manage bound workshop PCs, or access your Partner / Manager Console.
         </p>
 
         <form class="gate-form" onsubmit={handleLogin}>
@@ -534,7 +616,7 @@
               type="email"
               required
               bind:value={loginEmail}
-              placeholder="manager@digitalworldau.com"
+              placeholder="estimator@workshop.com.au"
               autocomplete="email"
             />
           </label>
@@ -556,15 +638,15 @@
           {/if}
 
           <button class="gate-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Signing in...' : 'Sign In to Manager Console'}
+            {submitting ? 'Signing in...' : 'Sign In to AutoQuote AU →'}
           </button>
         </form>
       {/if}
     </div>
 
     <footer class="gate-card__footer">
-      <span>DigitalWorld AU · Melbourne VIC</span>
-      <div style="display:flex;gap:0.75rem;align-items:center;">
+      <span>Auto Quote Service · Melbourne VIC · +61 423 269 586</span>
+      <div class="gate-footer-links">
         <button
           type="button"
           class="gate-link"
@@ -588,173 +670,262 @@
       </div>
     </footer>
   </section>
-</main>
 
-<LegalComplianceModal
-  open={legalOpen}
-  initialSection={legalSection}
-  onClose={() => (legalOpen = false)}
-/>
+  <!-- Rendered inside the top-layer dialog so Privacy / ACL overlay stacks cleanly above -->
+  <LegalComplianceModal
+    open={legalOpen}
+    initialSection={legalSection}
+    onClose={() => (legalOpen = false)}
+  />
+</dialog>
 
 <style lang="scss">
-  .gate-backdrop {
-    min-height: 100vh;
-    display: grid;
-    place-items: center;
-    padding: 1.5rem;
-    background:
-      radial-gradient(circle at 18% 20%, rgba(185, 28, 28, 0.22), transparent 45%),
-      radial-gradient(circle at 82% 80%, rgba(15, 118, 110, 0.18), transparent 45%),
-      #0b111c;
+  /* Modern Web Guidance: Native top-layer <dialog> with smooth entry/exit & scroll containment */
+  .gate-dialog {
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    width: min(560px, calc(100vw - 2rem));
+    max-width: 100%;
+    max-height: calc(100dvh - 2rem);
+    overflow: visible;
+    color: #f8fafc;
+
+    /* Exit state (closed) */
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.22s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+
+    &:modal {
+      overscroll-behavior: contain;
+    }
+
+    &[open] {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+
+      @starting-style {
+        opacity: 0;
+        transform: translateY(10px) scale(0.98);
+      }
+    }
+
+    &::backdrop {
+      background: rgba(3, 5, 9, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+      opacity: 0;
+      transition-property: opacity, display, overlay;
+      transition-duration: 0.22s;
+      transition-timing-function: ease;
+      transition-behavior: allow-discrete;
+    }
+
+    &[open]::backdrop {
+      opacity: 1;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gate-dialog,
+    .gate-dialog::backdrop {
+      transition-duration: 0.001ms !important;
+      transform: none !important;
+    }
   }
 
   .gate-card {
     width: 100%;
-    max-width: 560px;
-    background: #111a29;
+    max-height: calc(100dvh - 2rem);
+    display: flex;
+    flex-direction: column;
+    background: #0c1017;
     border: 1px solid rgba(255, 255, 255, 0.11);
     border-radius: 14px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    box-shadow:
+      0 32px 80px rgba(0, 0, 0, 0.72),
+      0 0 0 1px rgba(245, 166, 35, 0.08);
     color: #e2e8f0;
     overflow: hidden;
 
     &__top {
-      padding: 1.15rem 1.4rem;
-      background: #0d1420;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 1.05rem 1.35rem;
+      background: #070a0f;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
       gap: 0.75rem 1rem;
     }
 
     &__body {
-      padding: 1.35rem 1.4rem;
+      padding: 1.35rem 1.35rem 1.4rem;
       display: flex;
       flex-direction: column;
       gap: 0.9rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
 
     &__footer {
-      padding: 0.85rem 1.4rem;
-      background: #0d1420;
+      padding: 0.85rem 1.35rem;
+      background: #070a0f;
       border-top: 1px solid rgba(255, 255, 255, 0.07);
       display: flex;
       justify-content: space-between;
+      align-items: center;
       flex-wrap: wrap;
       gap: 0.5rem;
-      font-size: 0.74rem;
-      color: #94a3b8;
+      font-size: 0.73rem;
+      color: #64748b;
     }
+  }
+
+  .gate-footer-links {
+    display: flex;
+    gap: 0.85rem;
+    align-items: center;
   }
 
   .gate-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    background: #09101a;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: #090d14;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+
+    @media (max-width: 520px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .gate-tab {
-    padding: 0.72rem 0.5rem;
+    padding: 0.76rem 0.5rem;
     border: none;
     background: transparent;
     color: #94a3b8;
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: 0.78rem;
+    font-weight: 600;
     border-bottom: 2px solid transparent;
     cursor: pointer;
-    transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+    transition: color 130ms ease, background 130ms ease, border-color 130ms ease;
 
     &:hover {
       color: #f8fafc;
-      background: rgba(255, 255, 255, 0.03);
+      background: rgba(255, 255, 255, 0.025);
     }
 
     &--active {
-      color: #fff;
-      background: rgba(185, 28, 28, 0.14);
-      border-bottom-color: #ef4444;
+      color: #f8fafc;
+      background: rgba(245, 166, 35, 0.08);
+      border-bottom-color: #f5a623;
     }
   }
 
   .gate-brand {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.72rem;
 
-    &__mark {
-      width: 40px;
-      height: 40px;
-      border-radius: 8px;
-      background: linear-gradient(135deg, #b91c1c, #ef4444);
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      font-size: 1rem;
-      color: #fff;
+    &__logo {
+      flex-shrink: 0;
     }
 
     &__title {
-      font-size: 1.1rem;
-      color: #fff;
-      line-height: 1.15;
+      font-family: 'Space Grotesk', 'Inter', sans-serif;
+      font-size: 1.02rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      line-height: 1.1;
+      margin: 0;
     }
 
     &__domain {
+      margin: 0.14rem 0 0;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.74rem;
-      color: #94a3b8;
+      font-size: 0.64rem;
+      letter-spacing: 0.06em;
+      color: #64748b;
     }
   }
 
   .gate-top-actions {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
+    gap: 0.55rem;
   }
 
-  .gate-home-btn {
-    padding: 0.28rem 0.65rem;
+  .gate-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.24rem 0.55rem;
     border-radius: 6px;
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    background: rgba(255, 255, 255, 0.05);
-    color: #cbd5e1;
-    font-size: 0.74rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+    background: rgba(16, 185, 129, 0.09);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    color: #34d399;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.66rem;
+    font-weight: 600;
 
-    &:hover {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.12);
-      border-color: rgba(255, 255, 255, 0.45);
+    &__dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #10b981;
+      box-shadow: 0 0 6px #10b981;
     }
   }
 
-  .gate-badge {
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 0.25rem 0.6rem;
-    border-radius: 999px;
-    background: rgba(15, 118, 110, 0.2);
-    border: 1px solid rgba(45, 212, 191, 0.35);
-    color: #5eead4;
+  .gate-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.03);
+    color: #94a3b8;
+    font-size: 0.85rem;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: color 130ms ease, background 130ms ease, border-color 130ms ease;
+
+    &:hover {
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
   }
 
   .gate-heading {
+    margin: 0;
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
     font-size: 1.08rem;
-    color: #fff;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #f8fafc;
   }
 
   .gate-lead {
-    font-size: 0.84rem;
-    color: #cbd5e1;
-    line-height: 1.48;
+    margin: 0;
+    font-size: 0.83rem;
+    color: #94a3b8;
+    line-height: 1.52;
+
+    strong {
+      color: #e2e8f0;
+      font-weight: 600;
+    }
   }
 
   .gate-form {
@@ -766,7 +937,7 @@
   .gate-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.7rem;
+    gap: 0.72rem;
 
     @media (max-width: 520px) {
       grid-template-columns: 1fr;
@@ -776,82 +947,77 @@
   .gate-field {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: 0.32rem;
 
     &__label {
-      font-size: 0.71rem;
-      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.67rem;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
       color: #94a3b8;
     }
 
     &__input {
       width: 100%;
-      padding: 0.65rem 0.8rem;
+      padding: 0.64rem 0.78rem;
       border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: #0b111c;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: #06080c;
       color: #f8fafc;
       font-size: 0.84rem;
       resize: vertical;
+      transition: border-color 130ms ease, box-shadow 130ms ease;
+
+      &::placeholder {
+        color: #475569;
+      }
+
+      &:focus {
+        outline: none;
+        border-color: rgba(245, 166, 35, 0.65);
+        box-shadow: 0 0 0 3px rgba(245, 166, 35, 0.12);
+      }
 
       &--mono {
         font-family: 'JetBrains Mono', monospace;
         font-size: 0.8rem;
       }
-
-      &:focus {
-        outline: none;
-        border-color: #ef4444;
-        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
-      }
     }
   }
 
   .gate-error {
-    padding: 0.65rem 0.85rem;
+    padding: 0.68rem 0.85rem;
     border-radius: 8px;
-    background: rgba(185, 28, 28, 0.2);
-    border: 1px solid rgba(248, 113, 113, 0.45);
-    color: #fecaca;
-    font-size: 0.82rem;
-    font-weight: 500;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.32);
+    color: #fca5a5;
+    font-size: 0.8rem;
+    line-height: 1.45;
   }
 
   .gate-submit {
+    margin-top: 0.15rem;
     width: 100%;
-    padding: 0.78rem 1rem;
-    border: none;
+    padding: 0.82rem 1.15rem;
     border-radius: 8px;
-    background: linear-gradient(135deg, #b91c1c, #dc2626);
-    color: #fff;
-    font-weight: 700;
-    font-size: 0.9rem;
+    border: none;
+    background: #f5a623;
+    color: #06080c;
+    font-size: 0.88rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
     cursor: pointer;
-    transition: opacity 140ms ease, transform 80ms ease;
+    transition: background 130ms ease, transform 130ms ease, opacity 130ms ease;
 
     &:hover:not(:disabled) {
-      opacity: 0.94;
+      background: #fbbf24;
+      transform: translateY(-1px);
     }
 
     &:disabled {
-      opacity: 0.6;
-      cursor: wait;
-    }
-  }
-
-  .gate-link {
-    background: none;
-    border: none;
-    padding: 0;
-    color: #94a3b8;
-    font-size: 0.74rem;
-    text-decoration: underline;
-    cursor: pointer;
-
-    &:hover {
-      color: #f8fafc;
+      opacity: 0.55;
+      cursor: not-allowed;
     }
   }
 
@@ -864,44 +1030,65 @@
   .buy-tier-btn {
     width: 100%;
     text-align: left;
-    padding: 0.72rem 0.9rem;
-    border-radius: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: #0d1626;
+    padding: 0.82rem 0.95rem;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: #06080c;
     color: #f8fafc;
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: space-between;
     gap: 0.75rem;
     cursor: pointer;
     transition: border-color 140ms ease, background 140ms ease;
 
     &:hover:not(:disabled) {
-      border-color: #14b8a6;
-      background: #132136;
+      border-color: rgba(245, 166, 35, 0.48);
+      background: rgba(245, 166, 35, 0.04);
     }
 
     &--featured {
-      border-color: rgba(239, 68, 68, 0.65);
-      background: rgba(185, 28, 28, 0.16);
+      border-color: rgba(245, 166, 35, 0.45);
+      background: rgba(245, 166, 35, 0.06);
     }
 
     &:disabled {
-      opacity: 0.6;
-      cursor: wait;
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    strong {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: #f8fafc;
     }
   }
 
   .buy-tier-sub {
     font-size: 0.74rem;
     color: #94a3b8;
-    margin-top: 0.15rem;
+    margin-top: 0.18rem;
   }
 
   .buy-tier-cta {
-    font-size: 0.78rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.74rem;
     font-weight: 700;
-    color: #5eead4;
+    color: #f5a623;
     white-space: nowrap;
+  }
+
+  .gate-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #94a3b8;
+    font-size: 0.73rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      color: #f5a623;
+    }
   }
 </style>

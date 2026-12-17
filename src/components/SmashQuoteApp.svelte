@@ -378,9 +378,6 @@
     authGateTab = tab;
     licenseError = '';
     showAuthGate = true;
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   }
 
   function lockPlatform(reason = '') {
@@ -704,28 +701,25 @@
 </script>
 
 {#if authChecking}
-  <div style="min-height:100vh;display:grid;place-items:center;background:#0b111c;color:#cbd5e1;font-family:Inter,sans-serif;">
+  <div style="min-height:100vh;display:grid;place-items:center;background:#06080c;color:#cbd5e1;font-family:Inter,sans-serif;">
     <div style="text-align:center;">
-      <div style="font-weight:800;font-size:1.15rem;color:#fff;margin-bottom:0.4rem;">AutoQuote AU</div>
+      <div style="font-weight:800;font-size:1.1rem;color:#f8fafc;margin-bottom:0.4rem;">AutoQuote AU</div>
       <div style="font-size:0.84rem;color:#94a3b8;">Securing workshop session...</div>
     </div>
   </div>
 {:else if !licenseSession}
-  {#if showAuthGate}
-    <LicenseGate
-      initialError={licenseError}
-      initialTab={authGateTab}
-      initialRefCode={landingRefCode}
-      onBackToHome={() => {
-        showAuthGate = false;
-        licenseError = '';
-        if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
-      }}
-      onAuthenticated={handleAuthenticated}
-    />
-  {:else}
-    <LandingHome resellerCode={landingRefCode} onOpenAuth={openAuthGate} />
-  {/if}
+  <LandingHome resellerCode={landingRefCode} onOpenAuth={openAuthGate} />
+  <LicenseGate
+    open={showAuthGate}
+    initialError={licenseError}
+    initialTab={authGateTab}
+    initialRefCode={landingRefCode}
+    onBackToHome={() => {
+      showAuthGate = false;
+      licenseError = '';
+    }}
+    onAuthenticated={handleAuthenticated}
+  />
 {:else}
 <div class="app-shell">
   <!-- Left Navigation Rail -->

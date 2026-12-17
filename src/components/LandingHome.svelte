@@ -13,168 +13,117 @@
 
   let legalOpen = $state(false);
   let legalSection = $state<'privacy' | 'terms'>('privacy');
+  let activeHeroFeed = $state<'ranger' | 'capricorn'>('ranger');
+  let activeNavSection = $state<'engine' | 'capricorn' | 'parts' | 'compliance'>('engine');
 
   interface TimeMoment {
     id: string;
     stepNum: string;
     shortTab: string;
     title: string;
-    dreamLine: string;
     oldMinutes: number;
     newSeconds: number;
     oldPain: string;
     newMagic: string;
-    previewTitle: string;
-    screenshot?: string;
-    screenshotAlt?: string;
-    rows: Array<{ label: string; value: string; tone: 'emerald' | 'cyan' | 'amber' | 'rose' }>;
-    impactQuote: string;
+    rows: Array<{ label: string; value: string; tone: 'muted' | 'amber' | 'emerald' | 'crimson' }>;
   }
-
-  const BENCHMARKS = [
-    {
-      value: '91.7%',
-      label: 'Blind Crash Recall',
-      sub: '247 unseen collision & control photos (zero zone hint)',
-    },
-    {
-      value: '0.0%',
-      label: 'Glare False Positives',
-      sub: 'Sky glare, wet clearcoat & background yard cars isolated out',
-    },
-    {
-      value: '163 AU Makes',
-      label: 'Live AU Wrecker, eBay AU & OEM Feed',
-      sub: '2,047 AU models · local crash-parts seed + Dealer / PartsCheck CSV & REST',
-    },
-    {
-      value: '88-Sec Draft',
-      label: 'First Draft & Pre-Audit',
-      sub: 'Estimator stays in control · 10% GST, Xero AU CSV & Tamper-Proof Audit Stamp',
-    },
-  ];
 
   const MOMENTS: TimeMoment[] = [
     {
-      id: 'photo-first-draft',
+      id: 'photo-to-panels',
       stepNum: '01',
-      shortTab: 'Photo → First Draft',
-      title: 'Snap 1 Yard Photo. Get an 88-Sec First Draft & Hidden-Damage Prompts.',
-      dreamLine:
-        'No more starting from a blank screen — AI drafts visible panels while your estimator keeps final sign-off.',
+      shortTab: 'Yard Photo → First Draft',
+      title: '12-Min Manual Walkaround → 18-Sec 3-Zone AI Triage',
       oldMinutes: 12,
       newSeconds: 18,
-      oldPain:
-        '12 min sorting 20 phone photos, keying visible panels one by one & risking missed ADAS or sensor checks.',
-      newMagic:
-        '18 sec — AI erases yard clutter & glare, drafts visible panels with 3-zone confidence, and prompts behind-the-bumper strip-down checks.',
-      previewTitle: '2020 Ford Ranger · First-Draft Triage (Estimator Stays in Control)',
-      screenshot: '/media/autoquote-cockpit-hero.webp',
-      screenshotAlt:
-        'AutoQuote AU 3-Zone AI Vision isolating visible front-guard damage on a 2020 Ford Ranger with strip-down verification prompts',
+      oldPain: 'Typing panels manually from phone photos at 9 PM while missing ADAS sensors or EV isolation prompts.',
+      newMagic: 'Isolates primary vehicle from background cars & wet clearcoat glare (91.7% blind recall, 0.0% glare false positives) with behind-the-bumper strip-down prompts.',
       rows: [
-        { label: 'Background Yard Car & Shed', value: 'Erased (0.0% Leakage)', tone: 'cyan' },
-        { label: '#1 Crushed Front Guard (FR-GUARD)', value: '86% Confirmed · Draft Replace', tone: 'emerald' },
-        { label: 'Behind-the-Bumper Check', value: 'Strip-Down & ADAS Prompt Flagged', tone: 'amber' },
+        { label: 'Vehicle Isolation', value: 'Foreground locked · 0.0% glare leak', tone: 'emerald' },
+        { label: 'FR-Bumper / Bracket', value: 'RED · 88% Replace Confirmed', tone: 'crimson' },
+        { label: 'R/H Front Guard', value: 'AMBER · 54% Repair + ADAS Check', tone: 'amber' },
+        { label: 'Structural Rail', value: 'GREEN · 0.0% Deviation · Pass', tone: 'emerald' },
       ],
-      impactQuote:
-        'Builds the visible-panel first draft before the customer leaves — while your estimator verifies hidden rail damage.',
     },
     {
-      id: 'live-au-parts',
+      id: 'instant-au-parts',
       stepNum: '02',
       shortTab: 'Live AU Parts Feed',
-      title: 'Stop Calling 5 Wreckers & Opening 14 eBay Tabs for Every Job.',
-      dreamLine:
-        'Live AU wrecker & eBay AU market pricing, 163-make local catalog, plus dealer & PartsCheck-compatible CSV imports.',
+      title: '18-Min Wrecker Phone Tag → 24-Sec Live AU Parts Match',
       oldMinutes: 18,
       newSeconds: 24,
-      oldPain:
-        '18 min sitting on hold with dealerships & wreckers, hunting MPNs across tabs & risking wrong-make mistakes.',
-      newMagic:
-        '24 sec — Pulls live AU wrecker & eBay AU listings, same-make OEM/aftermarket seed parts (163 makes), and custom dealer or PartsCheck-format CSVs.',
-      previewTitle: 'Live AU Wrecker & eBay AU Feed · Dealer / PartsCheck CSV Ready',
+      oldPain: 'Ringing five Victorian & NSW wreckers and juggling ten browser tabs to price OEM vs recycled crash parts.',
+      newMagic: 'Searches 163 AU makes (2,047 models · 7,348+ crash parts), live eBay Australia API, and custom Dealer / PartsCheck CSV & REST pricebooks in one screen.',
       rows: [
-        { label: 'Ford Ranger FR-GUARD (OEM MPN)', value: 'A$485.00 · Exact Make Match', tone: 'emerald' },
-        { label: 'Live AU Wrecker & eBay AU Feed', value: '12 Verified AU Listings Checked', tone: 'cyan' },
-        { label: 'Dealer & PartsCheck-Format CSV', value: 'Custom Pricebooks & REST Ready', tone: 'emerald' },
-        { label: 'NTAR / LTAR + AS 5732 EV Matrix', value: '50 AU Ops + Auto 2K Paint ($52/hr)', tone: 'amber' },
+        { label: 'OEM Front Bumper Assy', value: 'A$2,850.00 List → A$1,420.00 NSW', tone: 'emerald' },
+        { label: 'R/H Front Guard', value: 'A$1,240.00 List → A$680.00 VIC', tone: 'emerald' },
+        { label: '50 AU Labour Ops', value: 'NTAR/LTAR + AS 5732:2022 EV', tone: 'amber' },
+        { label: '2K Paint Materials', value: '1-Click A$52/paint-hr Calculator', tone: 'muted' },
       ],
-      impactQuote:
-        'Built for independent shops & assessors — cuts parts-sourcing phone tag by up to 80% alongside your existing suppliers.',
     },
     {
       id: 'pdf-overquote-audit',
       stepNum: '03',
-      shortTab: '1-Click PDF Audit',
-      title: 'Audit Capricorn List vs Trade Net & EX CHINA NO ETA Backorders.',
-      dreamLine:
-        'Built for 30-year independent motor assessors & quote auditors: List-vs-Net margin split, hire-car demurrage alerts & live AU parts variance.',
+      shortTab: 'Capricorn PDF Audit',
+      title: '35-Min Excel Audit → 1.4-Sec Capricorn List-vs-Net & NO-ETA Check',
       oldMinutes: 35,
       newSeconds: 14,
-      oldPain:
-        '35 min printing 2-page Capricorn/Pentana sheets, checking List vs Net margins & missing EX CHINA NO ETA backorder traps.',
-      newMagic:
-        '14 sec — Drop any Capricorn/Pentana or shop PDF to reveal List vs Trade Net margins, flag EX CHINA NO ETA hire-car blowouts & benchmark live AU pricing.',
-      previewTitle: 'PDF Quote Auditor · Capricorn List-vs-Net & Backorder Demurrage',
+      oldPain: 'Checking Pentana / Capricorn PDFs line-by-line by hand and missing EX CHINA NO ETA parts until after strip-down.',
+      newMagic: 'Splits Dealer List RRP vs Capricorn Trade Net automatically, flags EX CHINA NO ETA & NOT RETURN lines, and calculates 45-day credit-hire demurrage risk.',
       rows: [
-        { label: 'Capricorn List vs Trade Net', value: 'A$3,458.62 List vs A$3,150.44 Net', tone: 'cyan' },
-        { label: 'Workshop Trade Margin Captured', value: 'A$308.18 Margin · 1-Click Toggle', tone: 'emerald' },
-        { label: '7 Backorders · EX CHINA NO ETA', value: '45d Hire-Car Exposure (A$4,275)', tone: 'rose' },
-        { label: 'Assessor Variance & Counter CSV', value: '1-Click Disputed Lines Schedule', tone: 'emerald' },
+        { label: 'Dealer List RRP (Ex-GST)', value: 'A$3,458.62 (Insurer Billing)', tone: 'muted' },
+        { label: 'Capricorn Trade Net', value: 'A$3,150.44 · Margin A$308.18 (8.9%)', tone: 'emerald' },
+        { label: 'Backorder Trap (Line 3)', value: 'EX CHINA NO ETA · 7/10 Lines B.O.', tone: 'crimson' },
+        { label: '45d Credit-Hire Risk', value: 'A$4,275.00 (@ A$95/day) Flagged', tone: 'amber' },
       ],
-      impactQuote:
-        'Catching just ONE inflated claim pays for your entire PRO assessor subscription for the month.',
     },
     {
-      id: 'insurer-pre-audit',
+      id: 'writeoff-ev-guard',
       stepNum: '04',
-      shortTab: 'Salvage & WOVR',
-      title: '6-Insurer Write-Off, Pickles/Manheim Salvage & Austroads WOVR Pre-Audit.',
-      dreamLine:
-        'Calculates true Australian net total-loss economics (PABV − Salvage vs Repair + 10% Supplement + Hire Car) alongside iBodyshop, ORM, EstImage & AudaNet.',
+      shortTab: '6 AU Insurers & WOVR',
+      title: '10-Min Write-Off Guesswork → 14-Sec Salvage & WOVR Pre-Audit',
       oldMinutes: 10,
-      newSeconds: 12,
-      oldPain:
-        '10+ min calculating salvage break-evens by hand — or stripping an EV before catching AS 5732 HV isolation & WOVR thresholds.',
-      newMagic:
-        '12 sec — Audits IAG, Suncorp, Allianz, QBE, RACQ/RAA & Youi caps, Pickles/Manheim salvage ceiling, Austroads WOVR structural rules & AS 5732 EV HV safety.',
-      previewTitle: 'Salvage + Credit-Hire + WOVR Engine · 6 AU Insurer Profiles',
+      newSeconds: 14,
+      oldPain: 'Stripping vehicles that cross 65%–68% total-loss thresholds or omitting mandatory EV battery isolation lines.',
+      newMagic: 'Runs all 6 Australian insurer groups (IAG/NRMA, Suncorp, Allianz, QBE, RACQ/RAA, Youi) + Pickles/Manheim salvage break-even + Austroads WOVR & AS 5732 EV checks.',
       rows: [
-        { label: '6 AU Insurers (IAG/Suncorp/QBE/RACV)', value: '65%–70% Caps + Salvage Break-Even', tone: 'emerald' },
-        { label: 'Austroads WOVR & AS 5732:2022 EV', value: 'Statutory SWO & HV LOTO Checks', tone: 'cyan' },
-        { label: 'BMS & Portal Compatibility', value: 'Alongside iBodyshop / ORM / EstImage', tone: 'cyan' },
-        { label: 'Integer-Cent 10% GST Check', value: 'Ex A$7,990.62 + GST A$799.06', tone: 'emerald' },
+        { label: 'IAG / NRMA / RACV', value: '65% Threshold · Break-Even Verified', tone: 'amber' },
+        { label: 'Suncorp / Allianz / QBE', value: '68% / 65% / 65% Profiles Ready', tone: 'muted' },
+        { label: 'Pickles / Manheim Salvage', value: 'PAV − Salvage + Hire + 10% Supp', tone: 'emerald' },
+        { label: 'AS 5732:2022 EV Safety', value: 'HV LOTO + <60°C Bake Monitored', tone: 'crimson' },
       ],
-      impactQuote:
-        'Flags borderline economic write-offs early — saving bays, strip-down hours, and back-and-forth rework.',
     },
     {
-      id: 'one-click-xero-stamp',
+      id: 'xero-myob-pdf',
       stepNum: '05',
-      shortTab: 'A4 + Xero/MYOB',
-      title: '1-Click MVIRI A4 Tax Invoice, Xero AU, MYOB AU & DMS CSV.',
-      dreamLine:
-        'MVIRI Code-aligned A4 paperwork + instant exports for Xero, MYOB Business/AccountRight, and workshop DMS schedules.',
+      shortTab: 'Xero, MYOB & MVIRI A4',
+      title: '15-Min Re-Typing → 18-Sec ATO Tax Invoice, Xero, MYOB & DMS CSV',
       oldMinutes: 15,
-      newSeconds: 20,
-      oldPain:
-        '15 min re-typing approved lines into Xero or MYOB, fixing GST rounding & emailing plain PDFs with no MVIRI sign-off or audit hash.',
-      newMagic:
-        '20 sec — Prints white-label MVIRI A4 Estimate / ATO Tax Invoice with Tamper-Proof Hash + 1-click Xero AU, MYOB AU & DMS Schedule CSVs.',
-      previewTitle: 'MVIRI A4 Audit Stamp + 1-Click Xero AU, MYOB AU & DMS CSV',
-      screenshot: '/media/autoquote-a4-proof.webp',
-      screenshotAlt:
-        'A4 Australian collision estimate with Tamper-Proof Audit Stamp for 2020 Ford Ranger totalling A$8,789.68 Inc-GST',
+      newSeconds: 18,
+      oldPain: 'Re-keying GST totals into Xero or MYOB and sending plain unverified PDFs alongside iBodyshop or EstImage.',
+      newMagic: '1-click Xero Australia CSV, MYOB Business/AccountRight AU CSV, Universal DMS CSV, and MTAA MVIRI Code A4 PDFs with SHA-256 tamper-proof stamps.',
       rows: [
-        { label: 'Grand Total (Exact AUD Cents)', value: 'A$8,789.68 Inc-GST · MVIRI Sign-Off', tone: 'emerald' },
-        { label: 'Tamper-Proof Audit Stamp', value: 'FNV-1a + Merkle Root Attached', tone: 'cyan' },
-        { label: 'Xero AU + MYOB AU + DMS CSV', value: '1-Click Tax Invoice & Schedule CSVs', tone: 'emerald' },
+        { label: 'Exact AUD Arithmetic', value: 'Rust/Wasm Integer-Cent · 10% GST', tone: 'emerald' },
+        { label: 'Accounting Sync', value: 'Xero AU CSV · MYOB AU CSV Ready', tone: 'emerald' },
+        { label: 'Portal Companion', value: 'iBodyshop · EstImage · AudaNet DMS', tone: 'amber' },
+        { label: 'Tamper-Proof Stamp', value: 'SHA-256 + MTAA MVIRI Sign-Off', tone: 'muted' },
       ],
-      impactQuote:
-        'Ready-to-send paperwork for private clients, fleets & insurers — finish your day on time.',
     },
   ];
+
+  const RANGER_FEED_ROWS = [
+    { part: 'Front Bumper Assy', oem: 'A$2,850.00', market: 'A$1,420.00 (NSW Wrecker)', status: 'MATCHED', tone: 'emerald' },
+    { part: 'R/H Front Guard', oem: 'A$1,240.00', market: 'A$680.00 (VIC Salvage)', status: 'APPROVED', tone: 'emerald' },
+    { part: 'ADAS Sensor Calib', oem: 'A$580.00', market: 'A$580.00 (OEM Spec)', status: 'COMPLIANT', tone: 'emerald' },
+    { part: '2K Refinish & Paint', oem: 'A$940.00', market: 'A$940.00 (A$52/paint-hr)', status: 'VERIFIED', tone: 'emerald' },
+  ] as const;
+
+  const CAPRICORN_FEED_ROWS = [
+    { part: 'Front Fender LH (GE-660802)', oem: 'A$298.11', market: 'A$268.30 Net (-A$29.81)', status: 'IN STOCK', tone: 'emerald' },
+    { part: 'Headlamp Assy LH (GE-660813)', oem: 'A$1,300.71', market: 'A$1,170.64 (NOT RETURN)', status: 'BACKORDER', tone: 'amber' },
+    { part: 'Alloy Rim (GE-6608443643)', oem: 'A$610.95', market: 'EX CHINA · NO ETA', status: 'A$4,275 RISK', tone: 'crimson' },
+    { part: 'Radar-Side Obstacle (EV)', oem: 'A$502.89', market: 'A$465.17 Net (-A$37.72)', status: 'AS 5732 EV', tone: 'amber' },
+  ] as const;
 
   const PLANS = [
     {
@@ -182,13 +131,13 @@
       name: '2-Hour Preview Trial',
       price: 'A$0',
       cadence: '2 active hours from first login',
-      badge: 'No Card Required',
+      badge: 'No Credit Card',
       featured: false,
       features: [
-        'Timer starts ONLY on your first sign-in (zero wasted time)',
+        'Instant self-serve access — timer pauses until 1st sign-in',
         '25 part lookups + full Rego / VIN estimating workbench',
-        '1 free taste of Capricorn PDF Auditor & 6-Insurer Write-Off Pre-Audit',
-        '1 free taste of Bulk eBay AU Audit + ATO, Xero & MYOB AU CSV',
+        '1 free Capricorn PDF Audit + pre-loaded Geely #300468A sample',
+        '1 free Bulk eBay AU Audit + ATO, Xero & MYOB AU CSV',
         '50 NTAR/LTAR & AS 5732:2022 EV AU labour operations',
       ],
     },
@@ -196,45 +145,45 @@
       tier: 'STARTER',
       name: 'Solo Assessor (Starter)',
       price: 'A$299',
-      cadence: 'per 30 days · Ex-lock-in',
-      badge: 'Private & Fleet Shops',
+      cadence: 'per 30 days · zero lock-in',
+      badge: 'Private & Fleet',
       featured: false,
       features: [
         '150 part lookups/week (rolling 7 days · 1 bound PC)',
         '163 AU makes · 2,047 models + local AU crash-parts seed',
-        'Live AU Wrecker & eBay AU Feed + 50 NTAR/LTAR & EV labour times',
-        'Unlimited White-Label A4 Estimate, ATO Tax Invoice, Xero AU & MYOB AU CSV',
-        'Dealer / PartsCheck-format CSV Importer + 1 free PDF Auditor taste',
+        'Live AU Wrecker & eBay AU Feed + 50 NTAR/LTAR & EV ops',
+        'Unlimited A4 Estimates, ATO Tax Invoices, Xero & MYOB CSV',
+        'Dealer / PartsCheck CSV Importer + 1 free PDF Auditor taste',
       ],
     },
     {
       tier: 'PRO',
       name: 'High-Volume Assessor (Pro)',
       price: 'A$449',
-      cadence: 'per 30 days · Most Popular',
-      badge: 'Best ROI for Assessors',
+      cadence: 'per 30 days · most popular',
+      badge: 'Best ROI',
       featured: true,
       features: [
         '400 part lookups/week (rolling 7 days · 2 bound PCs)',
-        'UNLIMITED 1-Click Capricorn & Pentana PDF Auditor (List-vs-Net + NO ETA flags)',
-        'UNLIMITED 6-Insurer Write-Off, Salvage Break-Even & Austroads WOVR Pre-Audit',
+        'UNLIMITED 1-Click Capricorn & Pentana PDF Auditor (List-vs-Net + NO ETA)',
+        'UNLIMITED 6-Insurer Write-Off, Salvage Break-Even & Austroads WOVR',
         'UNLIMITED Bulk eBay AU Audit + Xero AU, MYOB AU & Universal DMS CSV',
-        'Custom B2B / Dealer / PartsCheck-compatible CSV & REST Connectors',
+        'Custom B2B / Dealer / PartsCheck CSV & REST Connectors',
       ],
     },
     {
       tier: 'TEAM',
       name: 'Workshop & Assessing Team',
       price: 'A$799',
-      cadence: 'per 30 days · Multi-Seat',
-      badge: 'Multi-Desk & Fleets',
+      cadence: 'per 30 days · multi-seat',
+      badge: 'Up to 5 PCs',
       featured: false,
       features: [
         '1,000 part lookups/week (rolling 7 days · up to 5 bound PCs)',
-        'UNLIMITED Capricorn PDF Auditor, 6-Insurer WOVR Pre-Audit & Bulk AU Audit',
-        'UNLIMITED White-Label ATO Tax Invoices + Xero AU, MYOB AU & DMS CSV',
-        'UNLIMITED Custom B2B / Dealer / PartsCheck-compatible CSV & REST Slots',
-        'Priority Melbourne Desk Support & Team Onboarding',
+        'UNLIMITED Capricorn PDF Auditor, 6-Insurer WOVR & Bulk AU Audit',
+        'UNLIMITED White-Label ATO Tax Invoices + Xero, MYOB & DMS CSV',
+        'UNLIMITED Custom B2B Supplier REST API & CSV Slots',
+        'Priority Melbourne Desk Onboarding (+61 423 269 586)',
       ],
     },
   ];
@@ -242,63 +191,46 @@
   const FAQS = [
     {
       q: 'Does AutoQuote AU replace iBodyshop, IAG ORM, EstImage, AudaNet, or PartsCheck?',
-      a: 'No — it fits around how Australian shops actually work. For Private, Cash, Fleet jobs and Independent Motor Assessors, AutoQuote AU runs end-to-end from photo to ATO Tax Invoice and Xero AU CSV. For insurer-portal jobs, it works alongside iBodyshop, IAG ORM, EstImage and AudaNet as an 88-second NTAR/LTAR-aligned first draft, 65% write-off pre-audit, and Capricorn/Pentana PDF auditor with Dealer / PartsCheck-compatible CSV & REST pricebooks.',
+      a: 'No — AutoQuote AU works alongside your existing insurer portals. For Private, Cash, Fleet jobs and Independent Motor Assessors, it runs end-to-end from photo or Capricorn PDF to ATO Tax Invoice and Xero/MYOB CSV. For insurer jobs, it acts as your 88-second pre-audit desk before strip-down.',
+    },
+    {
+      q: 'How does the 1-Click Capricorn & Pentana PDF Quote Auditor work?',
+      a: 'Drop any multi-page Capricorn or Pentana DMS dealer PDF into Step 2. In 1.4 seconds it extracts every OEM line across page breaks, separates Dealer List RRP from Capricorn Trade Net margin, flags EX CHINA NO ETA backorder credit-hire traps, and runs 6-insurer write-off checks.',
     },
     {
       q: 'Can AI really see hidden structural damage behind a bumper from one photo?',
-      a: 'No software can X-ray hidden rail damage from an exterior photo — and we never claim otherwise. AutoQuote AU isolates the primary car (0.0% background leakage), strips sky glare and wet clearcoat reflections (0.0% glare false positives), separates visible damage into Green Clean, Yellow Review, and Red Confirmed zones, and flags behind-the-bumper strip-down prompts so your estimator always keeps final sign-off.',
+      a: 'No software has X-ray vision, and we never pretend otherwise. AutoQuote AU isolates the foreground vehicle (0.0% glare false positives), drafts outer visible panels in 88 seconds, and appends behind-the-bumper strip-down & AS 5732 EV checklists while your estimator retains final sign-off.',
     },
     {
-      q: 'How does the free 2-Hour Preview Trial work?',
-      a: 'Ask our Melbourne Desk for a signed AQAU-... trial key (or unlock one issued by an Authorised AU Partner). Your 2-hour countdown stays paused in "Waiting 1st Login" state until the exact second you enter your key, so zero preview time is wasted.',
+      q: 'Does it run on Windows workshop PCs as well as in the browser?',
+      a: 'Yes. Log in right here at autoquoteservice.com.au in Chrome or Edge on any Windows 10/11 PC and click the 1-click "Desktop App" button inside the header to pin AutoQuote AU straight to your Windows desktop and taskbar.',
     },
     {
-      q: 'Does AutoQuote AU run on Windows workshop PCs as well as in the browser?',
-      a: 'Yes. Log in right here at autoquoteservice.com.au or install the standalone Windows Desktop app with local ONNX vision on your workshop PCs.',
-    },
-    {
-      q: 'Is AutoQuote AU compliant with Australian GST, ATO Tax Invoices, and Xero?',
-      a: 'Yes. All totals use exact integer-cent AUD arithmetic with automatic 10% GST, A$110/hr default (editable) NTAR/LTAR-aligned labour rates, white-label A4 ATO Tax Invoices stamped with a Tamper-Proof Audit Stamp, and 1-click Xero Australia Sales Invoice CSV export (with custom REST API connectors on PRO & TEAM).',
-    },
-    {
-      q: 'How does the 25% Recurring Australian Reseller / Partner Program work?',
-      a: 'Partners working with panel shops, paint/parts reps, or motor assessors in Melbourne, Sydney, Brisbane, Perth, or Adelaide get a tracked referral link (/?ref=YOURCODE), 1-click WhatsApp 2-Hour Trial invites, and 25% recurring AUD commission on every Stripe checkout in the Partner Portal.',
+      q: 'Is my workshop pricing and client data kept private under Australian law?',
+      a: '100%. Full Australian Privacy Principles (APPs) compliance — your quotes, photos, and trade margins belong strictly to your workshop and are never shared with insurers or competing repairers.',
     },
   ];
 
-  const TOTAL_OLD_MINS = MOMENTS.reduce((sum, m) => sum + m.oldMinutes, 0);
-  const TOTAL_NEW_SECS = MOMENTS.reduce((sum, m) => sum + m.newSeconds, 0);
-
   let activeIdx = $state(0);
   let autoPlay = $state(false);
-
   const activeMoment = $derived(MOMENTS[activeIdx]);
-  const cumulativeNewSecs = $derived(
-    MOMENTS.slice(0, activeIdx + 1).reduce((sum, m) => sum + m.newSeconds, 0)
-  );
-  const cumulativeOldMins = $derived(
-    MOMENTS.slice(0, activeIdx + 1).reduce((sum, m) => sum + m.oldMinutes, 0)
-  );
-  const progressPct = $derived(Math.round(((activeIdx + 1) / MOMENTS.length) * 100));
+  const TICKS = Array.from({ length: 42 }, (_, i) => i);
 
   $effect(() => {
-    if (!autoPlay || typeof window === 'undefined') return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timer = window.setInterval(() => {
+    if (!autoPlay) return;
+    const id = setInterval(() => {
       activeIdx = (activeIdx + 1) % MOMENTS.length;
-    }, reduced ? 5500 : 3800);
-    return () => window.clearInterval(timer);
+    }, 4500);
+    return () => clearInterval(id);
   });
 
-  function selectStep(idx: number) {
-    activeIdx = idx;
-    autoPlay = false;
-  }
-
-  function formatStopwatch(totalSec: number): string {
-    const mins = Math.floor(totalSec / 60);
-    const secs = totalSec % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  function jumpToSection(sec: 'engine' | 'capricorn' | 'parts' | 'compliance', hash: string) {
+    activeNavSection = sec;
+    if (sec === 'capricorn') activeHeroFeed = 'capricorn';
+    if (sec === 'parts') activeHeroFeed = 'ranger';
+    if (typeof document !== 'undefined') {
+      document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   function openLegal(section: 'privacy' | 'terms') {
@@ -307,409 +239,435 @@
   }
 </script>
 
-<div class="lp-shell">
-  <!-- STICKY HEADER -->
-  <header class="lp-header">
-    <div class="lp-container lp-header__inner">
-      <a href="#top" class="lp-brand">
-        <span class="lp-brand__mark">AQ</span>
-        <span class="lp-brand__meta">
-          <strong>AutoQuote AU</strong>
-          <span>autoquoteservice.com.au</span>
-        </span>
+<div class="ent-page">
+  <!-- ENTERPRISE GLASS NAVIGATION -->
+  <header class="ent-nav">
+    <div class="ent-wrap ent-nav__inner">
+      <a href="#top" class="ent-brand" aria-label="AutoQuote AU Home">
+        <svg class="ent-brand__svg" viewBox="0 0 28 28" width="26" height="26" fill="none" aria-hidden="true">
+          <path d="M14 3L24 24H19.4L17.3 19.2H10.7L8.6 24H4L14 3ZM15.8 15.6L14 11.2L12.2 15.6H15.8Z" fill="#F8FAFC" />
+          <path d="M19.8 24L24 24L18.2 11.5L16.3 15.8L19.8 24Z" fill="#F5A623" />
+        </svg>
+        <div class="ent-brand__copy">
+          <span class="ent-brand__name">
+            AutoQuote AU <i class="ent-brand__dot" aria-hidden="true"></i>
+          </span>
+          <span class="ent-brand__meta">AU-SYD EDGE · 163 MAKES LIVE</span>
+        </div>
       </a>
 
-      <nav class="lp-nav" aria-label="Homepage sections">
-        <a href="#moments">5 Moments</a>
-        <a href="#proof">Proof Packs</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#faq">FAQ</a>
+      <nav class="ent-nav__tabs" aria-label="Platform capabilities">
+        <button
+          type="button"
+          class="ent-nav__tab"
+          class:is-active={activeNavSection === 'engine'}
+          onclick={() => jumpToSection('engine', '#telemetry-stage')}
+        >
+          <span class="tab-dot" aria-hidden="true"></span>Collision Engine
+        </button>
+        <button
+          type="button"
+          class="ent-nav__tab"
+          class:is-active={activeNavSection === 'capricorn'}
+          onclick={() => jumpToSection('capricorn', '#telemetry-stage')}
+        >
+          <span class="tab-dot" aria-hidden="true"></span>Capricorn PDF Auditing
+        </button>
+        <button
+          type="button"
+          class="ent-nav__tab"
+          class:is-active={activeNavSection === 'parts'}
+          onclick={() => jumpToSection('parts', '#workflow')}
+        >
+          <span class="tab-dot" aria-hidden="true"></span>Live AU Parts Feed
+        </button>
+        <button
+          type="button"
+          class="ent-nav__tab"
+          class:is-active={activeNavSection === 'compliance'}
+          onclick={() => jumpToSection('compliance', '#pricing')}
+        >
+          <span class="tab-dot" aria-hidden="true"></span>A4 Insurer Compliance
+        </button>
       </nav>
 
-      <div class="lp-header__actions">
-        <button type="button" class="lp-btn lp-btn--ghost lp-btn--sm" onclick={() => onOpenAuth('key')}>
-          Sign In / License Key
+      <div class="ent-nav__actions">
+        <span class="ent-status-pill" title="Cloudflare Australia Edge Telemetry">
+          <i aria-hidden="true"></i>STABLE · 12ms API
+        </span>
+        <button type="button" class="ent-btn ent-btn--ghost ent-btn--sm" onclick={() => onOpenAuth('login')}>
+          Sign In
         </button>
-        <button type="button" class="lp-btn lp-btn--subtle lp-btn--sm lp-hide-sm" onclick={() => onOpenAuth('login')}>
-          Manager / Partner Login
-        </button>
-        <button type="button" class="lp-btn lp-btn--primary lp-btn--sm" onclick={() => onOpenAuth('trial')}>
-          Free 2-Hr Trial →
+        <button type="button" class="ent-btn ent-btn--amber ent-btn--sm" onclick={() => onOpenAuth('trial')}>
+          Launch 2-Hr Trial →
         </button>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- HERO -->
-    <section class="lp-hero" aria-labelledby="lp-hero-title">
-      <div class="lp-container">
+    <!-- MONUMENTAL CENTERED EDITORIAL HERO -->
+    <section class="ent-hero" aria-labelledby="ent-hero-title">
+      <div class="ent-wrap">
         {#if resellerCode}
-          <div class="lp-ref-banner" role="status">
-            <span>Partner Referral Active: <strong>{resellerCode}</strong> — applied automatically to your Free Trial &amp; Checkout</span>
-            <button type="button" class="lp-ref-cta" onclick={() => onOpenAuth('trial')}>
-              Start Free 2-Hr Trial →
+          <div class="ent-ref-strip" role="status">
+            <span>Partner Attribution Active: <strong>{resellerCode}</strong> — applied automatically to Free Trial &amp; Checkout</span>
+            <button type="button" class="ent-link-amber" onclick={() => onOpenAuth('trial')}>
+              Start Free Trial →
             </button>
           </div>
         {/if}
 
-        <div class="lp-hero__grid">
-          <div class="lp-hero__copy">
-            <span class="lp-pill">
-              <span class="lp-pill__dot" aria-hidden="true"></span>
-              Australian Automotive SaaS · Web + Windows Desktop · DigitalWorld AU
-            </span>
-
-            <h1 id="lp-hero-title" class="lp-hero__title">
-              Stop Quoting at 9 PM. Get an 88-Second First Draft &amp; Pre-Audit — While Your Estimator Stays in Control.
-            </h1>
-
-            <p class="lp-hero__lead">
-              Built for Australian <strong>independent motor assessors</strong> and <strong>private / fleet smash repairers</strong>. Pull live AU wrecker &amp; eBay AU pricing across <strong>163 makes</strong>, audit Capricorn/Pentana PDFs in one click, and generate NTAR/LTAR-aligned drafts that work seamlessly alongside <strong>iBodyshop, IAG ORM, EstImage &amp; AudaNet</strong>.
-            </p>
-
-            <div class="lp-cta-row">
-              <button type="button" class="lp-btn lp-btn--primary" onclick={() => onOpenAuth('trial')}>
-                Start Free 2-Hour Trial (No Card) →
-              </button>
-              <button type="button" class="lp-btn lp-btn--teal" onclick={() => onOpenAuth('buy')}>
-                Activate Plan (Stripe AUD)
-              </button>
-              <a
-                href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
-                target="_blank"
-                rel="noopener"
-                class="lp-btn lp-btn--ghost"
-              >
-                Download A4 Sample PDF
-              </a>
-            </div>
-
-            <div class="lp-hero__meta">
-              <span>Already have a key or login?</span>
-              <button type="button" class="lp-text-link" onclick={() => onOpenAuth('key')}>
-                Enter License Key →
-              </button>
-              <span class="lp-meta-sep" aria-hidden="true">·</span>
-              <button type="button" class="lp-text-link" onclick={() => onOpenAuth('login')}>
-                Sign In →
-              </button>
-              <span class="lp-meta-sep" aria-hidden="true">·</span>
-              <a href="tel:+61423269586" class="lp-text-link">Melbourne Desk: +61 423 269 586</a>
-            </div>
-          </div>
-
-          <figure class="lp-hero__stage">
-            <div class="lp-stage-bar" aria-hidden="true">
-              <span class="dot dot--red"></span>
-              <span class="dot dot--amber"></span>
-              <span class="dot dot--green"></span>
-              <span class="lp-stage-url">autoquoteservice.com.au — 3-Zone AI Vision Cockpit</span>
-            </div>
-            <img
-              src="/media/autoquote-cockpit-hero.webp"
-              alt="AutoQuote AU 3-Zone AI Vision Cockpit isolating front-guard collision damage on a 2020 Ford Ranger"
-              width="1440"
-              height="900"
-              fetchpriority="high"
-            />
-            <figcaption class="lp-stage-cap">
-              Real production output: 3-Zone confidence triage (Green Clean / Yellow Review / Red Confirmed) with strip-down prompts.
-            </figcaption>
-          </figure>
-        </div>
-
-        <!-- BENCHMARK STRIP -->
-        <div class="lp-bench-grid" aria-label="Verified Australian benchmark highlights">
-          {#each BENCHMARKS as item}
-            <article class="lp-bench-card">
-              <strong>{item.value}</strong>
-              <h2>{item.label}</h2>
-              <p>{item.sub}</p>
-            </article>
-          {/each}
-        </div>
-      </div>
-    </section>
-
-    <!-- 5 TIME-SAVING MOMENTS -->
-    <section class="lp-section" id="moments" aria-labelledby="lp-moments-title">
-      <div class="lp-container">
-        <div class="lp-moments-head">
-          <div>
-            <span class="lp-eyebrow">88-Second First Draft &amp; Pre-Audit · Estimator Stays in Control</span>
-            <h2 id="lp-moments-title" class="lp-section-title">
-              90 Minutes of Quoting Grunt Work → 88-Second First Draft &amp; Pre-Audit.
-            </h2>
-            <p class="lp-section-lead">
-              Click any step below to see where AutoQuote AU clears repetitive wrecker calls, manual PDF auditing, and late-night Xero re-typing.
-            </p>
-          </div>
-
-          <div class="lp-sw-box">
-            <div class="lp-sw-item lp-sw-item--old">
-              <span>Manual Way</span>
-              <strong>{TOTAL_OLD_MINS} min</strong>
-            </div>
-            <span class="lp-sw-arrow" aria-hidden="true">→</span>
-            <div class="lp-sw-item lp-sw-item--new">
-              <span>AutoQuote AU</span>
-              <strong>{TOTAL_NEW_SECS} sec</strong>
-            </div>
-            <button
-              type="button"
-              class="lp-play-btn"
-              class:is-playing={autoPlay}
-              aria-pressed={autoPlay}
-              onclick={() => (autoPlay = !autoPlay)}
-            >
-              {autoPlay ? '❚❚ Pause' : '▶ Auto-Play 5 Moments'}
-            </button>
-          </div>
-        </div>
-
-        <div class="lp-tabs" role="tablist" aria-label="5 time-saving workflow moments">
-          {#each MOMENTS as m, idx (m.id)}
-            <button
-              type="button"
-              role="tab"
-              id={`tab-${m.id}`}
-              aria-selected={activeIdx === idx}
-              aria-controls={`panel-${m.id}`}
-              class="lp-tab"
-              class:is-active={activeIdx === idx}
-              class:is-done={idx < activeIdx}
-              onclick={() => selectStep(idx)}
-            >
-              <span class="lp-tab__top">
-                <span class="lp-tab__num">{m.stepNum}</span>
-                <span class="lp-tab__time">{m.oldMinutes}m → {m.newSeconds}s</span>
-              </span>
-              <strong>{m.shortTab}</strong>
-            </button>
-          {/each}
-        </div>
-
-        <div
-          id={`panel-${activeMoment.id}`}
-          role="tabpanel"
-          aria-labelledby={`tab-${activeMoment.id}`}
-          class="lp-moment-stage"
-        >
-          <div class="lp-progress-track" aria-hidden="true">
-            <div class="lp-progress-fill" style={`--pct: ${progressPct}%;`}></div>
-          </div>
-
-          <div class="lp-moment-grid">
-            <div class="lp-moment-copy">
-              <div class="lp-moment-meta">
-                <span class="lp-moment-step">Moment {activeMoment.stepNum} of 05</span>
-                <span class="lp-moment-clock">
-                  Stopwatch: <strong>{formatStopwatch(cumulativeNewSecs)}</strong> vs {cumulativeOldMins} min manual
-                </span>
-              </div>
-
-              <h3>{activeMoment.title}</h3>
-              <p class="lp-moment-dream">{activeMoment.dreamLine}</p>
-
-              <div class="lp-vs-grid">
-                <div class="lp-vs-card lp-vs-card--old">
-                  <span class="lp-vs-tag">Before · Manual Way</span>
-                  <strong>{activeMoment.oldMinutes} min wasted</strong>
-                  <p>{activeMoment.oldPain}</p>
-                </div>
-                <div class="lp-vs-card lp-vs-card--new">
-                  <span class="lp-vs-tag">Now · AutoQuote AU Draft</span>
-                  <strong>{activeMoment.newSeconds} sec draft</strong>
-                  <p>{activeMoment.newMagic}</p>
-                </div>
-              </div>
-
-              <p class="lp-impact">
-                <strong>Workshop Impact:</strong> {activeMoment.impactQuote}
-              </p>
-
-              <div class="lp-cta-row">
-                <button
-                  type="button"
-                  class="lp-btn lp-btn--ghost lp-btn--sm"
-                  onclick={() => selectStep((activeIdx - 1 + MOMENTS.length) % MOMENTS.length)}
-                >
-                  ← Previous
-                </button>
-                <button
-                  type="button"
-                  class="lp-btn lp-btn--primary lp-btn--sm"
-                  onclick={() => selectStep((activeIdx + 1) % MOMENTS.length)}
-                >
-                  {activeIdx === MOMENTS.length - 1 ? 'Replay 01 ↻' : `Next: ${MOMENTS[activeIdx + 1].shortTab} →`}
-                </button>
-              </div>
-            </div>
-
-            <div class="lp-preview">
-              <div class="lp-preview__head">
-                <span class="lp-pill__dot" aria-hidden="true"></span>
-                <strong>{activeMoment.previewTitle}</strong>
-              </div>
-
-              {#if activeMoment.screenshot}
-                <div class="lp-preview__shot">
-                  <img
-                    src={activeMoment.screenshot}
-                    alt={activeMoment.screenshotAlt ?? activeMoment.title}
-                    width="1100"
-                    height="688"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-              {/if}
-
-              <ul class="lp-preview__rows">
-                {#each activeMoment.rows as row}
-                  <li>
-                    <span>{row.label}</span>
-                    <strong class={`tone-${row.tone}`}>{row.value}</strong>
-                  </li>
-                {/each}
-              </ul>
-
-              <div class="lp-preview__foot">
-                <span>Web + Windows Desktop</span>
-                <button type="button" class="lp-text-link" onclick={() => onOpenAuth('key')}>
-                  Unlock Portal to Test →
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- PROOF PACKS -->
-    <section class="lp-section lp-section--alt" id="proof" aria-labelledby="lp-proof-title">
-      <div class="lp-container">
-        <div class="lp-section-head">
-          <span class="lp-eyebrow">Verified Live Output · Zero Mockups</span>
-          <h2 id="lp-proof-title" class="lp-section-title">
-            Inspect Real Output &amp; Download Unedited Australian A4 Proof Packs.
-          </h2>
-          <p class="lp-section-lead">
-            Generated directly by AutoQuote AU v5.0 on unseen crash photos — showing isolated foreground matching, 10% GST totals, and a Tamper-Proof Audit Stamp.
+        <div class="ent-hero__head">
+          <h1 id="ent-hero-title">88-Second Collision Intelligence.</h1>
+          <p class="ent-hero__sub">
+            Stop Quoting at 9 PM. AI visual triage, live AU wrecker feeds, and 1-click Capricorn PDF auditing — engineered for Australian smash repairers and independent motor assessors.
           </p>
+
+          <div class="ent-hero__ctas">
+            <button type="button" class="ent-btn ent-btn--glass" onclick={() => onOpenAuth('trial')}>
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M10 2.5L16.5 6.2V13.8L10 17.5L3.5 13.8V6.2L10 2.5Z" />
+                <path d="M10 10V17.5M10 10L16.5 6.2M10 10L3.5 6.2" />
+              </svg>
+              <span>Start Free 2-Hour Trial (No Card)</span>
+            </button>
+            <a
+              href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
+              target="_blank"
+              rel="noopener"
+              class="ent-btn ent-btn--glass"
+            >
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M10 3.5V12.5M10 12.5L6.5 9M10 12.5L13.5 9M4 15.5H16" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Download A4 Sample PDF</span>
+            </a>
+          </div>
         </div>
 
-        <div class="lp-proof-grid">
-          <figure class="lp-proof-card">
-            <img
-              src="/media/autoquote-cockpit-hero.webp"
-              alt="AutoQuote AU 3-Zone AI Vision Cockpit showing Green Clean, Yellow Review, and Red Confirmed triage"
-              width="1440"
-              height="900"
-              loading="lazy"
-              decoding="async"
-            />
-            <figcaption>
-              <span class="lp-proof-tag">3-Zone AI Vision Triage</span>
-              <h3>Green Clean · Yellow Review · Red Confirmed</h3>
-              <p>
-                Separates optical certainty into three transparent zones while erasing background yard cars and paint glare before panel matching.
-              </p>
-            </figcaption>
-          </figure>
+        <!-- ENTERPRISE 2-COLUMN TELEMETRY BENTO STAGE (NO FAKE BROWSER CHROME) -->
+        <div class="ent-bento" id="telemetry-stage">
+          <!-- LEFT 60%: INTERACTIVE 3D VEHICLE DAMAGE TRIAGE STAGE -->
+          <div class="ent-panel ent-stage">
+            <div class="ent-stage__top">
+              <span class="ent-mono-tag">AI DAMAGE TRIAGE · FORD RANGER 3.2L 4X4 · REG: VIC-AQ88</span>
+              <span class="ent-telemetry-pill">
+                <i aria-hidden="true"></i>91.7% Crash Recall · 0.0% Glare Error · 88s Elapsed
+              </span>
+            </div>
 
-          <figure class="lp-proof-card">
+            <div class="ent-vehicle-canvas">
+              <img
+                src="/media/ford-ranger-telemetry-hero.webp"
+                alt="Right-hand-drive Australian Ford Ranger 3.2L 4x4 with 3-zone AI collision telemetry highlighting front bumper replace, guard repair, and structural rail pass"
+                width="1280"
+                height="720"
+                fetchpriority="high"
+                decoding="async"
+                class="ent-vehicle-img"
+              />
+
+              <!-- Vector Crisp Callouts (No Baked-In Blurry AI Text) -->
+              <div class="ent-callout ent-callout--red">
+                <strong>FR-BUMPER / BRACKET</strong>
+                <span>• 88% REPLACE</span>
+                <span>• DAMAGE CONFIRMED</span>
+              </div>
+
+              <div class="ent-callout ent-callout--amber">
+                <strong>R/H GUARD PANEL</strong>
+                <span>• 54% REPAIR</span>
+                <span>• ADAS RADAR CHECK REQUIRED</span>
+              </div>
+
+              <div class="ent-callout ent-callout--green">
+                <strong>STRUCTURAL RAIL</strong>
+                <span>• 0.0% DEVIATION</span>
+                <span>• PASS</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT 40%: LIVE CAPRICORN PDF AUDIT & AU PARTS FEED -->
+          <div class="ent-panel ent-feed">
+            <div class="ent-feed__head">
+              <h2>CAPRICORN PDF AUDIT &amp; LIVE AU PARTS FEED</h2>
+              <div class="ent-feed__switch" role="tablist" aria-label="Switch live telemetry dataset">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeHeroFeed === 'ranger'}
+                  class:is-on={activeHeroFeed === 'ranger'}
+                  onclick={() => (activeHeroFeed = 'ranger')}
+                >
+                  Ranger Feed
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeHeroFeed === 'capricorn'}
+                  class:is-on={activeHeroFeed === 'capricorn'}
+                  onclick={() => (activeHeroFeed = 'capricorn')}
+                >
+                  Geely #300468A
+                </button>
+              </div>
+            </div>
+
+            <div class="ent-table-wrap">
+              <table class="ent-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Part Description</th>
+                    <th scope="col">OEM List</th>
+                    <th scope="col">{activeHeroFeed === 'ranger' ? 'Live Wrecker / eBay AU' : 'Capricorn Trade Net'}</th>
+                    <th scope="col">Audit Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each activeHeroFeed === 'ranger' ? RANGER_FEED_ROWS : CAPRICORN_FEED_ROWS as row}
+                    <tr>
+                      <td class="c-part">{row.part}</td>
+                      <td class="c-num">{row.oem}</td>
+                      <td class="c-mkt">{row.market}</td>
+                      <td>
+                        <span class={`ent-status ent-status--${row.tone}`}>[{row.status}]</span>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="ent-feed__foot">
+              <span class="ent-api-chip">
+                {activeHeroFeed === 'ranger'
+                  ? 'eBay AU + Wrecker API: 14 Live Matches'
+                  : 'List A$3,458.62 vs Net A$3,150.44 · Margin A$308.18 (8.9%)'}
+              </span>
+              <button type="button" class="ent-link-amber" onclick={() => onOpenAuth('trial')}>
+                Run Your PDF →
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- FULL-WIDTH BOTTOM TELEMETRY STRIP (ATO INVOICE + 90m vs 88s BAR + EDGE PING) -->
+        <div class="ent-strip">
+          <div class="ent-strip__doc">
             <img
               src="/media/autoquote-a4-proof.webp"
-              alt="2020 Ford Ranger A4 Australian collision estimate totalling A$8,789.68 Inc-GST with Tamper-Proof Audit Stamp"
-              width="1100"
-              height="688"
+              alt="ATO Tax Invoice A4 proof preview"
+              width="64"
+              height="44"
               loading="lazy"
               decoding="async"
             />
-            <figcaption>
-              <span class="lp-proof-tag">Court &amp; Insurer-Ready A4 PDF</span>
-              <h3>2020 Ford Ranger — A$8,789.68 Inc-GST</h3>
-              <p>
-                Blindly isolated the damaged Ford Ranger from a parked background Mini Cooper, matched 5 front OEM panels, calculated 10% GST, and applied a Tamper-Proof Audit Stamp.
-              </p>
-            </figcaption>
-          </figure>
+            <div>
+              <strong>ATO TAX INVOICE · A$8,789.68 INC-GST</strong>
+              <span class="ent-sync-badge">XERO &amp; MYOB SYNCED · CAPRICORN APPROVED</span>
+            </div>
+          </div>
+
+          <div class="ent-strip__speed" aria-label="90 minutes manual estimation versus 88 seconds AutoQuote AU">
+            <div class="speed-row">
+              <span class="speed-lbl"><strong>90m</strong> MANUAL ESTIMATION</span>
+              <div class="speed-ticks" aria-hidden="true">
+                {#each TICKS as t}
+                  <i class="tick-old" data-i={t}></i>
+                {/each}
+              </div>
+              <span class="speed-end">90m</span>
+            </div>
+            <div class="speed-row speed-row--new">
+              <span class="speed-lbl speed-lbl--amber"><strong>88s</strong> AUTOQUOTE</span>
+              <div class="speed-ticks speed-ticks--new" aria-hidden="true">
+                <i class="tick-new"></i><i class="tick-new"></i><i class="tick-new"></i>
+              </div>
+              <span class="speed-breakdown">
+                Photo Triage (18s) · Live Parts Matching (24s) · Capricorn Audit (14s) · Compliance Verification (32s)
+              </span>
+            </div>
+          </div>
+
+          <div class="ent-strip__edge">
+            <span>0.4s Cloudflare Edge · Melbourne, VIC</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- OPEN HAIRLINE METRIC RIBBON (NO BOX-IN-BOX CARDS) -->
+    <section class="ent-ribbon" aria-label="Australian compliance and platform scale">
+      <div class="ent-wrap ent-ribbon__grid">
+        <div class="ent-metric">
+          <strong>163 AU Makes</strong>
+          <span>2,047 models · 7,348+ local crash parts &amp; live eBay AU feed</span>
+        </div>
+        <div class="ent-metric">
+          <strong>6 AU Insurers</strong>
+          <span>IAG/NRMA, Suncorp, Allianz, QBE, RACQ/RAA, Youi + Salvage &amp; WOVR</span>
+        </div>
+        <div class="ent-metric">
+          <strong>50 AU Labour Ops</strong>
+          <span>NTAR/LTAR + AS 5732:2022 EV HV safety &amp; 1-click 2K paint</span>
+        </div>
+        <div class="ent-metric">
+          <strong>Zero Lock-In</strong>
+          <span>Works alongside iBodyshop, EstImage &amp; AudaNet · Xero &amp; MYOB CSV</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SEAMLESS 5-STAGE WORKFLOW EXPLORER (CLEAN SPLIT RAIL) -->
+    <section class="ent-section" id="workflow" aria-labelledby="ent-workflow-title">
+      <div class="ent-wrap">
+        <div class="ent-sec-head">
+          <div>
+            <span class="ent-kicker">End-to-End Australian Assessing Pipeline</span>
+            <h2 id="ent-workflow-title">90 Minutes of Quoting Grunt Work → 88-Second Pre-Audit.</h2>
+          </div>
+          <button
+            type="button"
+            class="ent-btn ent-btn--glass ent-btn--sm"
+            aria-pressed={autoPlay}
+            onclick={() => (autoPlay = !autoPlay)}
+          >
+            {autoPlay ? '❚❚ Pause Walkthrough' : '▶ Auto-Play 5 Stages'}
+          </button>
         </div>
 
-        <div class="lp-dl-grid">
-          <a href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf" target="_blank" rel="noopener" class="lp-dl-card">
-            <div>
-              <span>PDF Proof #01 · 436 KB</span>
-              <strong>2020 Ford Ranger Sample Pack (A$8,789.68)</strong>
-              <p>Full blind vision breakdown + printable A4 estimate &amp; Audit Stamp</p>
+        <div class="ent-workflow-split">
+          <div class="ent-rail" role="tablist" aria-label="5 AutoQuote AU workflow stages">
+            {#each MOMENTS as m, idx (m.id)}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeIdx === idx}
+                class="ent-rail__item"
+                class:is-active={activeIdx === idx}
+                onclick={() => {
+                  autoPlay = false;
+                  activeIdx = idx;
+                }}
+              >
+                <span class="rail-num">{m.stepNum}</span>
+                <span class="rail-text">
+                  <strong>{m.shortTab}</strong>
+                  <small>{m.oldMinutes}m manual → {m.newSeconds}s draft</small>
+                </span>
+              </button>
+            {/each}
+          </div>
+
+          <div class="ent-panel ent-stage-detail" role="tabpanel">
+            <div class="detail-top">
+              <span class="ent-mono-tag">STAGE {activeMoment.stepNum} / 05</span>
+              <span class="detail-delta">{activeMoment.oldMinutes} min → {activeMoment.newSeconds} sec</span>
             </div>
-            <span class="lp-dl-badge">↓ PDF</span>
+            <h3>{activeMoment.title}</h3>
+
+            <div class="detail-compare">
+              <div class="cmp-col">
+                <span class="cmp-lbl cmp-lbl--old">BEFORE · MANUAL PROCESS</span>
+                <p>{activeMoment.oldPain}</p>
+              </div>
+              <div class="cmp-col">
+                <span class="cmp-lbl cmp-lbl--new">NOW · AUTOQUOTE AU ENGINE</span>
+                <p>{activeMoment.newMagic}</p>
+              </div>
+            </div>
+
+            <ul class="detail-rows">
+              {#each activeMoment.rows as r}
+                <li>
+                  <span>{r.label}</span>
+                  <strong class={`tone-${r.tone}`}>{r.value}</strong>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VERIFIED PROOF PACKS & DOWNLOADS -->
+    <section class="ent-section ent-section--dim" id="proof" aria-labelledby="ent-proof-title">
+      <div class="ent-wrap">
+        <div class="ent-sec-head">
+          <div>
+            <span class="ent-kicker">Verified Live Output · Zero Mockups</span>
+            <h2 id="ent-proof-title">Inspect Unedited Australian A4 Proof Packs &amp; Specs.</h2>
+          </div>
+          <a href="tel:+61423269586" class="ent-link-muted">Melbourne Desk: +61 423 269 586</a>
+        </div>
+
+        <div class="ent-dl-strip">
+          <a href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf" target="_blank" rel="noopener" class="ent-dl-row">
+            <div>
+              <span class="dl-meta">PDF PROOF #01 · 436 KB · 2020 FORD RANGER</span>
+              <strong>Blind 3-Zone Vision + A$8,789.68 Inc-GST A4 Estimate &amp; Audit Stamp</strong>
+            </div>
+            <span class="dl-arrow">Download PDF ↓</span>
           </a>
-          <a href="/downloads/AutoQuote_AU_BMW_3Series_Proof.pdf" target="_blank" rel="noopener" class="lp-dl-card">
+          <a href="/downloads/AutoQuote_AU_BMW_3Series_Proof.pdf" target="_blank" rel="noopener" class="ent-dl-row">
             <div>
-              <span>PDF Proof #02 · 413 KB</span>
-              <strong>BMW 3 Series Prestige Assessment Pack</strong>
-              <p>Prestige European panel mapping, OEM MPN lookup &amp; GST breakdown</p>
+              <span class="dl-meta">PDF PROOF #02 · 413 KB · PRESTIGE EURO</span>
+              <strong>BMW 3 Series OEM Panel Mapping, MPN Lookup &amp; 10% GST Breakdown</strong>
             </div>
-            <span class="lp-dl-badge">↓ PDF</span>
+            <span class="dl-arrow">Download PDF ↓</span>
           </a>
-          <a href="/downloads/AutoQuote_AU_Platform_Specifications.pdf" target="_blank" rel="noopener" class="lp-dl-card">
+          <a href="/downloads/AutoQuote_AU_Platform_Specifications.pdf" target="_blank" rel="noopener" class="ent-dl-row">
             <div>
-              <span>Technical Spec · 78 KB</span>
-              <strong>Platform &amp; Australian Fleet Coverage</strong>
-              <p>163 AU makes, 2,047 models, insurer pre-audit rules &amp; Windows app</p>
+              <span class="dl-meta">TECHNICAL SPECIFICATION · 78 KB · AUSTRALIAN COVERAGE</span>
+              <strong>163 AU Makes, 2,047 Models, 6 Insurer Rules &amp; Windows Desktop App</strong>
             </div>
-            <span class="lp-dl-badge">↓ PDF</span>
+            <span class="dl-arrow">Download PDF ↓</span>
           </a>
         </div>
       </div>
     </section>
 
-    <!-- PRICING -->
-    <section class="lp-section" id="pricing" aria-labelledby="lp-pricing-title">
-      <div class="lp-container">
-        <div class="lp-section-head">
-          <span class="lp-eyebrow">Transparent 30-Day AUD Plans · Zero Lock-In</span>
-          <h2 id="lp-pricing-title" class="lp-section-title">
-            Start Free for 2 Hours or Activate Instant Stripe AUD Access.
-          </h2>
-          <p class="lp-section-lead">
-            Every paid licence unlocks both the web portal here on autoquoteservice.com.au and the standalone Windows Desktop app.
-          </p>
+    <!-- ENTERPRISE 30-DAY AUD PLANS (CLEAN HAIRLINE COLUMNS) -->
+    <section class="ent-section" id="pricing" aria-labelledby="ent-pricing-title">
+      <div class="ent-wrap">
+        <div class="ent-sec-head">
+          <div>
+            <span class="ent-kicker">Transparent 30-Day AUD Licensing · Zero Lock-In</span>
+            <h2 id="ent-pricing-title">Start Free for 2 Active Hours — Upgrade Only When It Pays for Itself.</h2>
+          </div>
+          <span class="ent-mono-tag">ALL PRICES AUD · 10% GST · WEB + WINDOWS DESKTOP</span>
         </div>
 
-        <div class="lp-plans-grid">
+        <div class="ent-plans">
           {#each PLANS as plan (plan.tier)}
-            <article class="lp-plan-card" class:is-featured={plan.featured}>
-              <div class="lp-plan-top">
-                <span class="lp-plan-tier">{plan.tier}</span>
-                <span class="lp-plan-badge">{plan.badge}</span>
+            <article class="ent-plan" class:is-pro={plan.featured}>
+              <div class="plan-top">
+                <span class="plan-tier">{plan.tier}</span>
+                <span class="plan-badge">{plan.badge}</span>
               </div>
               <h3>{plan.name}</h3>
-              <div class="lp-plan-price">
+              <div class="plan-price">
                 <strong>{plan.price}</strong>
                 <span>{plan.cadence}</span>
               </div>
-              <ul>
+              <ul class="plan-list">
                 {#each plan.features as feat}
                   <li>{feat}</li>
                 {/each}
               </ul>
               {#if plan.tier === 'TRIAL'}
-                <div class="lp-plan-actions">
-                  <button type="button" class="lp-btn lp-btn--primary lp-btn--full" onclick={() => onOpenAuth('trial')}>
-                    Start Instant 2-Hour Trial (No Card) →
-                  </button>
-                  <button type="button" class="lp-trial-req lp-trial-req--btn" onclick={() => onOpenAuth('key')}>
-                    Already issued an AQAU-... key? Unlock here
-                  </button>
-                </div>
+                <button type="button" class="ent-btn ent-btn--glass ent-btn--full" onclick={() => onOpenAuth('trial')}>
+                  Start Free 2-Hour Trial →
+                </button>
+                <button type="button" class="plan-sub-link" onclick={() => onOpenAuth('key')}>
+                  Already issued an AQAU-... key? Unlock here
+                </button>
               {:else}
                 <button
                   type="button"
-                  class={`lp-btn lp-btn--full ${plan.featured ? 'lp-btn--primary' : 'lp-btn--teal'}`}
+                  class={`ent-btn ent-btn--full ${plan.featured ? 'ent-btn--amber' : 'ent-btn--glass'}`}
                   onclick={() => onOpenAuth('buy', plan.tier)}
                 >
                   Activate {plan.tier} ({plan.price}) →
@@ -721,16 +679,17 @@
       </div>
     </section>
 
-    <!-- FAQ -->
-    <section class="lp-section lp-section--alt" id="faq" aria-labelledby="lp-faq-title">
-      <div class="lp-container lp-faq-narrow">
-        <span class="lp-eyebrow">Straight Answers for Australian Workshops &amp; Assessors</span>
-        <h2 id="lp-faq-title" class="lp-section-title">Frequently Asked Questions</h2>
-        <div class="lp-accordion">
+    <!-- ACCESSIBLE NATIVE <details> FAQ ACCORDION (MODERN WEB GUIDANCE) -->
+    <section class="ent-section ent-section--dim" id="faq" aria-labelledby="ent-faq-title">
+      <div class="ent-wrap ent-narrow">
+        <span class="ent-kicker">Straight Answers · Melbourne, Sydney &amp; Brisbane</span>
+        <h2 id="ent-faq-title" class="ent-faq-title">Frequently Asked Questions</h2>
+
+        <div class="ent-accordion">
           {#each FAQS as item}
-            <details class="lp-faq-item">
+            <details class="ent-faq">
               <summary>{item.q}</summary>
-              <div class="lp-faq-body">
+              <div class="ent-faq__body">
                 <p>{item.a}</p>
               </div>
             </details>
@@ -738,85 +697,61 @@
         </div>
       </div>
     </section>
-
-    <!-- FINAL LOGIN / ACCESS CTA BAND -->
-    <section class="lp-final-cta" aria-label="Ready to enter AutoQuote AU">
-      <div class="lp-container lp-final-cta__inner">
-        <div>
-          <h2>Ready to Unlock Your AutoQuote AU Workbench?</h2>
-          <p>
-            Enter your issued <strong>AQAU-...</strong> license key, buy an instant 30-day Stripe AUD licence, or sign in to the Manager / 25% Partner Console.
-          </p>
-        </div>
-        <div class="lp-cta-row">
-          <button type="button" class="lp-btn lp-btn--primary" onclick={() => onOpenAuth('trial')}>
-            Start Free 2-Hour Trial (No Card) →
-          </button>
-          <button type="button" class="lp-btn lp-btn--ghost" onclick={() => onOpenAuth('key')}>
-            Enter License Key
-          </button>
-          <button type="button" class="lp-btn lp-btn--ghost" onclick={() => onOpenAuth('login')}>
-            Sign In
-          </button>
-        </div>
-      </div>
-    </section>
   </main>
 
-  <footer class="lp-footer">
-    <div class="lp-container lp-footer__seo-cluster" aria-label="Australian SEO Solutions">
-      <a href="/smash-repair-quoting-software-australia/">Smash Repair Quoting Software AU</a>
-      <a href="/capricorn-pdf-quote-auditor/">Capricorn &amp; Pentana PDF Auditor</a>
-      <a href="/motor-assessor-software-australia/">Motor Assessor Software Australia</a>
-      <a href="/ibodyshop-estimage-companion/">iBodyshop &amp; EstImage Companion</a>
-      <a href="/smash-repair-software-melbourne/">Melbourne VIC Panel Shops</a>
-    </div>
-    <div class="lp-container lp-footer__inner">
-      <div class="lp-footer__brand">
-        <strong>DigitalWorld AU · Melbourne VIC</strong>
-        <span>AutoQuote AU — Web &amp; Windows Desktop · <a href="tel:+61423269586">+61 423 269 586</a></span>
+  <!-- ENTERPRISE MINIMAL FOOTER + AUSTRALIAN SEO CLUSTER -->
+  <footer class="ent-footer">
+    <div class="ent-wrap">
+      <div class="ent-footer__seo" aria-label="Australian Collision Estimating Solutions">
+        <a href="/smash-repair-quoting-software-australia/">Smash Repair Quoting Software AU</a>
+        <a href="/capricorn-pdf-quote-auditor/">Capricorn &amp; Pentana PDF Auditor</a>
+        <a href="/motor-assessor-software-australia/">Motor Assessor Software Australia</a>
+        <a href="/ibodyshop-estimage-companion/">iBodyshop &amp; EstImage Companion</a>
+        <a href="/smash-repair-software-melbourne/">Melbourne VIC Panel Shops</a>
       </div>
-      <div class="lp-footer__links">
-        <a href="https://digitalworldau.com/autoquote-au/" target="_blank" rel="noopener">
-          Full ROI Calculator &amp; Partner Guide ↗
-        </a>
-        <button type="button" class="lp-footer-link" onclick={() => onOpenAuth('login')}>
-          Manager / Partner Sign In
-        </button>
-        <button type="button" class="lp-footer-link" onclick={() => openLegal('privacy')}>
-          Privacy (APPs)
-        </button>
-        <button type="button" class="lp-footer-link" onclick={() => openLegal('terms')}>
-          Terms &amp; ACL
-        </button>
+
+      <div class="ent-footer__bottom">
+        <div class="ent-footer__brand">
+          <strong>Auto Quote Service (AutoQuote AU) · Melbourne VIC, Australia</strong>
+          <span>autoquoteservice.com.au · <a href="tel:+61423269586">+61 423 269 586</a></span>
+        </div>
+        <div class="ent-footer__links">
+          <a href="https://digitalworldau.com/autoquote-au/" target="_blank" rel="noopener">
+            ROI Calculator &amp; Partner Guide ↗
+          </a>
+          <button type="button" onclick={() => onOpenAuth('key')}>License Key</button>
+          <button type="button" onclick={() => onOpenAuth('login')}>Sign In</button>
+          <button type="button" onclick={() => openLegal('privacy')}>Privacy (APPs)</button>
+          <button type="button" onclick={() => openLegal('terms')}>Terms &amp; ACL</button>
+        </div>
       </div>
     </div>
   </footer>
 
-  <!-- Floating Melbourne WhatsApp Desk Pill (Desktop) & Mobile Sticky Conversion Bar -->
+  <!-- FLOATING WHATSAPP DESK (DESKTOP) & STICKY MOBILE BAR -->
   <a
     href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27m%20checking%20out%20AutoQuote%20AU%20and%20have%20a%20quick%20question."
     target="_blank"
     rel="noopener"
-    class="lp-wa-float"
+    class="ent-wa-float"
     onclick={() => trackAutoQuoteEvent('autoquote_whatsapp_click')}
   >
-    <span class="lp-wa-dot" aria-hidden="true"></span>
+    <i aria-hidden="true"></i>
     <span>WhatsApp Melbourne Desk ↗</span>
   </a>
 
-  <nav class="lp-mobile-bar" aria-label="Quick mobile actions">
-    <a href="tel:+61423269586" class="lp-mbar-btn lp-mbar-btn--call">Call AU</a>
+  <nav class="ent-mobile-bar" aria-label="Quick mobile actions">
+    <a href="tel:+61423269586" class="mbar mbar--call">Call AU</a>
     <a
       href="https://wa.me/61423269586?text=G%27day%20Melbourne%20Desk%2C%20I%27d%20like%20to%20test%20AutoQuote%20AU%20(Free%202-Hour%20Trial)."
       target="_blank"
       rel="noopener"
-      class="lp-mbar-btn lp-mbar-btn--wa"
+      class="mbar mbar--wa"
       onclick={() => trackAutoQuoteEvent('autoquote_whatsapp_click')}
     >
       WhatsApp
     </a>
-    <button type="button" class="lp-mbar-btn lp-mbar-btn--trial" onclick={() => onOpenAuth('trial')}>
+    <button type="button" class="mbar mbar--trial" onclick={() => onOpenAuth('trial')}>
       Free 2-Hr Trial →
     </button>
   </nav>
@@ -829,198 +764,293 @@
 />
 
 <style lang="scss">
-  @use '../styles/tokens' as *;
-
-  .lp-shell {
+  .ent-page {
     min-height: 100vh;
-    background:
-      radial-gradient(circle at 14% 8%, rgba(185, 28, 28, 0.2), transparent 36%),
-      radial-gradient(circle at 86% 18%, rgba(15, 118, 110, 0.22), transparent 40%),
-      #0b111c;
-    color: #e2e8f0;
-    font-family: $font-sans;
+    background: #06080c;
+    color: #f8fafc;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: clip;
+    padding-bottom: 68px;
+
+    @media (min-width: 768px) {
+      padding-bottom: 0;
+    }
   }
 
-  .lp-container {
-    width: min(1240px, 100% - 2rem);
-    margin-inline: auto;
+  .ent-wrap {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 1rem;
+
+    @media (min-width: 640px) {
+      padding: 0 1.25rem;
+    }
   }
 
-  /* HEADER */
-  .lp-header {
+  .ent-narrow {
+    max-width: 820px;
+  }
+
+  /* GLASS ENTERPRISE NAV */
+  .ent-nav {
     position: sticky;
     top: 0;
-    z-index: 40;
-    background: rgba(11, 17, 28, 0.9);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    z-index: 60;
+    background: rgba(7, 10, 15, 0.88);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(18px) saturate(160%);
 
     &__inner {
-      min-height: 66px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.9rem;
-      padding-block: 0.55rem;
-      flex-wrap: wrap;
+      gap: 1rem;
+      min-height: 64px;
+    }
+
+    &__tabs {
+      display: none;
+      align-items: center;
+      gap: 1.45rem;
+      height: 64px;
+
+      @media (min-width: 1040px) {
+        display: flex;
+      }
+    }
+
+    &__tab {
+      position: relative;
+      height: 100%;
+      background: none;
+      border: none;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      color: #8b949e;
+      font-size: 0.83rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 0.16s ease;
+
+      .tab-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: rgba(148, 163, 184, 0.45);
+      }
+
+      &:hover {
+        color: #f8fafc;
+      }
+
+      &.is-active {
+        color: #ffffff;
+        font-weight: 600;
+
+        .tab-dot {
+          background: #f8fafc;
+        }
+
+        &::after {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: 2px;
+          background: #f8fafc;
+        }
+      }
     }
 
     &__actions {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
+      gap: 0.45rem;
+      flex-shrink: 0;
+
+      @media (min-width: 640px) {
+        gap: 0.6rem;
+      }
     }
   }
 
-  .lp-brand {
+  .ent-brand {
     display: inline-flex;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.55rem;
     text-decoration: none;
     color: #fff;
+    min-width: 0;
 
-    &__mark {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
-      background: linear-gradient(135deg, $accent-crimson, #ef4444);
-      display: grid;
-      place-items: center;
-      font-family: $font-display;
-      font-weight: 700;
-      font-size: 0.92rem;
-      color: #fff;
-      flex-shrink: 0;
-    }
-
-    &__meta {
+    &__copy {
       display: flex;
       flex-direction: column;
       line-height: 1.15;
-
-      strong {
-        font-family: $font-display;
-        font-size: 0.98rem;
-      }
-
-      span {
-        font-family: $font-mono;
-        font-size: 0.66rem;
-        color: $rail-muted;
-      }
-    }
-  }
-
-  .lp-nav {
-    display: none;
-    align-items: center;
-    gap: 1.25rem;
-
-    @media (min-width: 980px) {
-      display: flex;
     }
 
-    a {
-      color: #cbd5e1;
-      text-decoration: none;
-      font-size: 0.85rem;
-      font-weight: 600;
-      transition: color 140ms ease;
+    &__name {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-weight: 700;
+      font-size: 0.9rem;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
 
-      &:hover {
-        color: #fff;
+      @media (min-width: 480px) {
+        font-size: 0.94rem;
       }
     }
-  }
 
-  .lp-hide-sm {
-    @media (max-width: 680px) {
+    &__dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #f5a623;
+      display: inline-block;
+    }
+
+    &__meta {
       display: none;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.64rem;
+      color: #7d8590;
+      letter-spacing: 0.04em;
+
+      @media (min-width: 480px) {
+        display: block;
+      }
+    }
+  }
+
+  .ent-status-pill {
+    display: none;
+
+    @media (min-width: 780px) {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.34rem 0.65rem;
+      border-radius: 6px;
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      color: #34d399;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      font-weight: 600;
+
+      i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #10b981;
+      }
     }
   }
 
   /* BUTTONS */
-  .lp-btn {
+  .ent-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
-    padding: 0.72rem 1.2rem;
+    gap: 0.45rem;
+    padding: 0.68rem 1.15rem;
     border-radius: 8px;
-    border: 1px solid transparent;
-    font-family: $font-sans;
-    font-size: 0.88rem;
-    font-weight: 700;
+    font-size: 0.86rem;
+    font-weight: 600;
     text-decoration: none;
     cursor: pointer;
-    transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
+    border: 1px solid transparent;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 
     &:hover {
       transform: translateY(-1px);
     }
 
     &--sm {
-      padding: 0.48rem 0.82rem;
-      font-size: 0.78rem;
+      padding: 0.42rem 0.65rem;
+      font-size: 0.74rem;
+      white-space: nowrap;
+
+      @media (min-width: 480px) {
+        padding: 0.46rem 0.85rem;
+        font-size: 0.8rem;
+      }
     }
 
     &--full {
       width: 100%;
     }
 
-    &--primary {
-      background: linear-gradient(135deg, $accent-crimson, #dc2626);
-      color: #fff;
-      box-shadow: 0 8px 22px rgba(185, 28, 28, 0.34);
+    &--amber {
+      background: #f5a623;
+      color: #06080c;
+      font-weight: 700;
 
       &:hover {
-        background: linear-gradient(135deg, $accent-crimson-hover, #b91c1c);
+        background: #fbbf24;
       }
     }
 
-    &--teal {
-      background: linear-gradient(135deg, $accent-teal, #0d9488);
-      color: #fff;
-      box-shadow: 0 8px 22px rgba(15, 118, 110, 0.3);
+    &--glass {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
 
       &:hover {
-        background: linear-gradient(135deg, #115e59, #0f766e);
+        background: rgba(255, 255, 255, 0.1);
+        border-color: rgba(255, 255, 255, 0.28);
       }
     }
 
     &--ghost {
-      background: rgba(255, 255, 255, 0.05);
-      border-color: rgba(255, 255, 255, 0.16);
-      color: #f8fafc;
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.11);
-        border-color: rgba(255, 255, 255, 0.32);
-      }
-    }
-
-    &--subtle {
       background: transparent;
-      border-color: rgba(148, 163, 184, 0.25);
+      border-color: rgba(255, 255, 255, 0.12);
       color: #cbd5e1;
 
       &:hover {
         color: #fff;
-        border-color: rgba(255, 255, 255, 0.4);
+        border-color: rgba(255, 255, 255, 0.25);
       }
     }
   }
 
-  .lp-text-link {
+  /* HERO */
+  .ent-hero {
+    padding: 3rem 0 2.6rem;
+    background:
+      radial-gradient(ellipse 65% 45% at 50% -10%, rgba(245, 166, 35, 0.09), transparent 70%),
+      radial-gradient(ellipse 50% 40% at 85% 20%, rgba(16, 185, 129, 0.05), transparent 65%),
+      #06080c;
+  }
+
+  .ent-ref-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    padding: 0.5rem 1rem;
+    margin: 0 auto 1.6rem;
+    max-width: fit-content;
+    border-radius: 999px;
+    background: rgba(245, 166, 35, 0.08);
+    border: 1px solid rgba(245, 166, 35, 0.28);
+    font-size: 0.8rem;
+    color: #fde68a;
+  }
+
+  .ent-link-amber {
     background: none;
     border: none;
     padding: 0;
-    color: #5eead4;
-    font-weight: 600;
-    font-size: 0.82rem;
-    text-decoration: none;
+    color: #f5a623;
+    font-size: 0.8rem;
+    font-weight: 700;
     cursor: pointer;
 
     &:hover {
@@ -1028,892 +1058,912 @@
     }
   }
 
-  /* HERO */
-  .lp-hero {
-    padding-block: clamp(2.2rem, 5vw, 4rem) clamp(2rem, 4vw, 3.25rem);
+  .ent-link-muted {
+    color: #94a3b8;
+    font-size: 0.84rem;
+    text-decoration: none;
 
-    &__grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 2rem;
-      align-items: center;
-
-      @media (min-width: 980px) {
-        grid-template-columns: 1.06fr 1fr;
-        gap: 2.75rem;
-      }
+    &:hover {
+      color: #f8fafc;
     }
+  }
 
-    &__title {
-      font-family: $font-display;
-      font-size: clamp(1.85rem, 3.7vw, 2.9rem);
-      line-height: 1.1;
-      letter-spacing: -0.025em;
-      color: #fff;
-      margin: 0 0 1rem;
+  .ent-hero__head {
+    text-align: center;
+    max-width: 780px;
+    margin: 0 auto 2.4rem;
+
+    h1 {
+      font-family: 'Space Grotesk', 'Inter', sans-serif;
+      font-size: clamp(2.15rem, 4.6vw, 3.7rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.07;
+      margin: 0 0 0.85rem;
+      color: #ffffff;
     }
+  }
 
-    &__lead {
-      font-size: clamp(0.95rem, 1.25vw, 1.06rem);
-      line-height: 1.62;
-      color: #cbd5e1;
-      margin: 0 0 1.4rem;
+  .ent-hero__sub {
+    margin: 0 auto 1.55rem;
+    max-width: 650px;
+    font-size: clamp(0.95rem, 1.35vw, 1.06rem);
+    line-height: 1.55;
+    color: #94a3b8;
+  }
 
-      strong {
-        color: #fff;
-      }
+  .ent-hero__ctas {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.7rem;
+  }
+
+  /* 2-COLUMN ENTERPRISE BENTO */
+  .ent-bento {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+
+    @media (min-width: 980px) {
+      grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+      align-items: stretch;
     }
+  }
 
-    &__meta {
-      margin-top: 1.05rem;
+  .ent-panel {
+    background: #0c1017;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .ent-stage {
+    display: flex;
+    flex-direction: column;
+    padding: 0.95rem 1rem 0.85rem;
+    background: radial-gradient(circle at 46% 58%, rgba(30, 41, 59, 0.35), #0b0e13 72%);
+
+    &__top {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.45rem 0.65rem;
-      font-size: 0.8rem;
-      color: $rail-muted;
-    }
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
 
-    &__stage {
-      margin: 0;
-      background: #111a29;
-      border: 1px solid rgba(255, 255, 255, 0.13);
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-
-      img {
-        display: block;
-        width: 100%;
-        height: auto;
-        aspect-ratio: 16 / 10;
-        object-fit: cover;
-        object-position: top center;
+      @media (min-width: 1120px) {
+        flex-wrap: nowrap;
       }
     }
   }
 
-  .lp-ref-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    margin-bottom: 1.4rem;
-    padding: 0.7rem 1rem;
-    border-radius: 10px;
-    background: rgba(16, 185, 129, 0.12);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    font-size: 0.84rem;
-    color: #d1fae5;
-
-    strong {
-      font-family: $font-mono;
-      color: #6ee7b7;
-    }
-  }
-
-  .lp-ref-cta {
-    background: none;
-    border: none;
-    color: #6ee7b7;
-    font-weight: 700;
-    cursor: pointer;
-    font-size: 0.82rem;
-    text-decoration: underline;
-  }
-
-  .lp-pill {
+  .ent-mono-tag {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.36rem 0.78rem;
-    border-radius: 999px;
-    background: rgba(16, 185, 129, 0.11);
-    border: 1px solid rgba(16, 185, 129, 0.35);
-    font-family: $font-mono;
-    font-size: 0.7rem;
-    color: #a7f3d0;
-    margin-bottom: 1.05rem;
+    padding: 0.27rem 0.58rem;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.64rem;
+    color: #cbd5e1;
+    letter-spacing: 0.02em;
+    max-width: 100%;
+  }
 
-    &__dot {
-      width: 7px;
-      height: 7px;
+  .ent-telemetry-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.27rem 0.58rem;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.07);
+    border: 1px solid rgba(16, 185, 129, 0.24);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.64rem;
+    color: #a7f3d0;
+    max-width: 100%;
+
+    i {
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       background: #10b981;
-      box-shadow: 0 0 10px rgba(16, 185, 129, 0.9);
       flex-shrink: 0;
     }
   }
 
-  .lp-cta-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    align-items: center;
-  }
-
-  .lp-meta-sep {
-    color: rgba(148, 163, 184, 0.45);
-  }
-
-  .lp-stage-bar {
-    display: flex;
-    align-items: center;
-    gap: 0.38rem;
-    padding: 0.58rem 0.85rem;
-    background: #0d1420;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-
-      &--red { background: #ef4444; }
-      &--amber { background: #f59e0b; }
-      &--green { background: #10b981; }
-    }
-  }
-
-  .lp-stage-url {
-    margin-left: 0.38rem;
-    font-family: $font-mono;
-    font-size: 0.68rem;
-    color: $rail-muted;
+  .ent-vehicle-canvas {
+    position: relative;
+    flex: 1;
+    min-height: 280px;
+    display: grid;
+    place-items: center;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
-  .lp-stage-cap {
-    padding: 0.68rem 0.9rem;
-    font-size: 0.76rem;
-    color: $rail-muted;
-    background: #0d1420;
-    border-top: 1px solid rgba(255, 255, 255, 0.07);
+  .ent-vehicle-img {
+    width: 100%;
+    height: auto;
+    max-height: 360px;
+    object-fit: contain;
+    display: block;
+    mask-image: radial-gradient(ellipse 84% 84% at 50% 52%, #000 68%, transparent 100%);
   }
 
-  /* BENCHMARKS */
-  .lp-bench-grid {
-    margin-top: 2rem;
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.85rem;
+  .ent-callout {
+    position: absolute;
+    padding: 0.48rem 0.68rem;
+    border-radius: 7px;
+    backdrop-filter: blur(10px);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    line-height: 1.4;
+    display: none;
 
-    @media (min-width: 640px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media (min-width: 1024px) {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
-  .lp-bench-card {
-    padding: 1.15rem 1.2rem;
-    border-radius: 12px;
-    background: #111a29;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-
-    strong {
-      display: block;
-      font-family: $font-display;
-      font-size: 1.55rem;
-      color: #34d399;
-      margin-bottom: 0.25rem;
-    }
-
-    h2 {
-      font-size: 0.88rem;
-      font-weight: 700;
-      color: #fff;
-      margin: 0 0 0.28rem;
-    }
-
-    p {
-      margin: 0;
-      font-size: 0.78rem;
-      line-height: 1.45;
-      color: $rail-muted;
-    }
-  }
-
-  /* SECTIONS */
-  .lp-section {
-    padding-block: clamp(2.6rem, 5vw, 4rem);
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-
-    &--alt {
-      background: rgba(13, 20, 32, 0.72);
-    }
-  }
-
-  .lp-section-head {
-    max-width: 740px;
-    margin-bottom: 1.85rem;
-  }
-
-  .lp-eyebrow {
-    display: inline-block;
-    font-family: $font-mono;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #5eead4;
-    margin-bottom: 0.48rem;
-  }
-
-  .lp-section-title {
-    font-family: $font-display;
-    font-size: clamp(1.5rem, 2.8vw, 2.2rem);
-    line-height: 1.15;
-    color: #fff;
-    margin: 0 0 0.65rem;
-  }
-
-  .lp-section-lead {
-    margin: 0;
-    font-size: 0.94rem;
-    line-height: 1.6;
-    color: #cbd5e1;
-  }
-
-  /* 5 MOMENTS */
-  .lp-moments-head {
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-    margin-bottom: 1.4rem;
-
-    @media (min-width: 980px) {
-      flex-direction: row;
-      align-items: flex-end;
-      justify-content: space-between;
-    }
-  }
-
-  .lp-sw-box {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem 1rem;
-    padding: 0.85rem 1.05rem;
-    border-radius: 12px;
-    background: #111a29;
-    border: 1px solid rgba(16, 185, 129, 0.35);
-    flex-shrink: 0;
-  }
-
-  .lp-sw-item {
-    display: flex;
-    flex-direction: column;
-
-    span {
-      font-family: $font-mono;
-      font-size: 0.64rem;
-      text-transform: uppercase;
-      color: $rail-muted;
-    }
-
-    strong {
-      font-family: $font-display;
-      font-size: 1.15rem;
-    }
-
-    &--old strong {
-      color: #fda4af;
-      text-decoration: line-through;
-    }
-
-    &--new strong {
-      color: #34d399;
-    }
-  }
-
-  .lp-sw-arrow {
-    color: $rail-muted;
-    font-family: $font-mono;
-  }
-
-  .lp-play-btn {
-    padding: 0.45rem 0.82rem;
-    border-radius: 999px;
-    border: 1px solid rgba(94, 234, 212, 0.45);
-    background: rgba(15, 118, 110, 0.25);
-    color: #fff;
-    font-family: $font-mono;
-    font-size: 0.72rem;
-    font-weight: 700;
-    cursor: pointer;
-
-    &.is-playing {
-      background: rgba(16, 185, 129, 0.22);
-      border-color: #34d399;
-      color: #6ee7b7;
-    }
-  }
-
-  .lp-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.55rem;
-    margin-bottom: 1rem;
-
-    @media (min-width: 820px) {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-    }
-  }
-
-  .lp-tab {
-    text-align: left;
-    padding: 0.75rem 0.85rem;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    color: #cbd5e1;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    gap: 0.28rem;
-    transition: border-color 140ms ease, background 140ms ease;
-
-    &__top {
+    @media (min-width: 620px) {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.35rem;
-    }
-
-    &__num {
-      font-family: $font-mono;
-      font-size: 0.66rem;
-      font-weight: 700;
-      padding: 0.1rem 0.38rem;
-      border-radius: 5px;
-      background: rgba(255, 255, 255, 0.09);
-      color: #e2e8f0;
-    }
-
-    &__time {
-      font-family: $font-mono;
-      font-size: 0.65rem;
-      color: #34d399;
-      white-space: nowrap;
+      flex-direction: column;
     }
 
     strong {
-      font-family: $font-display;
-      font-size: 0.78rem;
-      color: #e2e8f0;
+      font-size: 0.68rem;
+      letter-spacing: 0.03em;
+      margin-bottom: 1px;
     }
 
-    &.is-done {
-      border-color: rgba(16, 185, 129, 0.28);
-    }
-
-    &.is-active {
-      background: linear-gradient(145deg, rgba(185, 28, 28, 0.2), rgba(15, 118, 110, 0.25));
-      border-color: #34d399;
-
-      .lp-tab__num {
-        background: #34d399;
-        color: #0b111c;
-      }
+    &--red {
+      left: 10px;
+      top: 38%;
+      background: rgba(35, 12, 16, 0.84);
+      border: 1px solid rgba(239, 68, 68, 0.52);
+      color: #fca5a5;
 
       strong {
-        color: #fff;
+        color: #fecaca;
+      }
+    }
+
+    &--amber {
+      right: 12px;
+      top: 12%;
+      background: rgba(34, 24, 10, 0.84);
+      border: 1px solid rgba(245, 158, 11, 0.52);
+      color: #fde68a;
+
+      strong {
+        color: #fef3c7;
+      }
+    }
+
+    &--green {
+      right: 14px;
+      bottom: 10%;
+      background: rgba(8, 30, 22, 0.86);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #a7f3d0;
+
+      strong {
+        color: #d1fae5;
       }
     }
   }
 
-  .lp-moment-stage {
-    border-radius: 14px;
-    background: #111a29;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    overflow: hidden;
-  }
-
-  .lp-progress-track {
-    height: 4px;
-    background: rgba(255, 255, 255, 0.07);
-  }
-
-  .lp-progress-fill {
-    height: 100%;
-    width: var(--pct, 20%);
-    background: linear-gradient(90deg, $accent-crimson, $accent-teal, #34d399);
-    transition: width 280ms ease;
-  }
-
-  .lp-moment-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 1.5rem;
-    padding: clamp(1.2rem, 2.8vw, 2rem);
-
-    @media (min-width: 980px) {
-      grid-template-columns: 1.08fr 1fr;
-      align-items: center;
-    }
-  }
-
-  .lp-moment-meta {
+  /* RIGHT PANEL: CAPRICORN / PARTS TABLE */
+  .ent-feed {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.45rem;
-    margin-bottom: 0.7rem;
-    font-family: $font-mono;
-    font-size: 0.72rem;
-  }
-
-  .lp-moment-step {
-    color: #5eead4;
-    text-transform: uppercase;
-    font-weight: 700;
-  }
-
-  .lp-moment-clock {
-    color: $rail-muted;
-
-    strong {
-      color: #34d399;
-    }
-  }
-
-  .lp-moment-copy {
-    h3 {
-      font-family: $font-display;
-      font-size: clamp(1.2rem, 2.1vw, 1.55rem);
-      color: #fff;
-      margin: 0 0 0.55rem;
-      line-height: 1.22;
-    }
-  }
-
-  .lp-moment-dream {
-    margin: 0 0 1rem;
-    font-size: 0.9rem;
-    line-height: 1.55;
-    color: #cbd5e1;
-  }
-
-  .lp-vs-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.75rem;
-    margin-bottom: 1rem;
-
-    @media (min-width: 600px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .lp-vs-card {
-    padding: 0.85rem 0.95rem;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-
-    .lp-vs-tag {
-      display: block;
-      font-family: $font-mono;
-      font-size: 0.64rem;
-      text-transform: uppercase;
-      margin-bottom: 0.2rem;
-    }
-
-    strong {
-      display: block;
-      font-family: $font-display;
-      font-size: 0.92rem;
-      margin-bottom: 0.35rem;
-    }
-
-    p {
-      margin: 0;
-      font-size: 0.8rem;
-      line-height: 1.45;
-      color: #cbd5e1;
-    }
-
-    &--old {
-      background: rgba(185, 28, 28, 0.12);
-      border-color: rgba(239, 68, 68, 0.3);
-
-      .lp-vs-tag { color: #fca5a5; }
-      strong { color: #fda4af; }
-    }
-
-    &--new {
-      background: rgba(16, 185, 129, 0.1);
-      border-color: rgba(52, 211, 153, 0.35);
-
-      .lp-vs-tag { color: #a7f3d0; }
-      strong { color: #34d399; }
-    }
-  }
-
-  .lp-impact {
-    margin: 0 0 1.15rem;
-    padding: 0.68rem 0.9rem;
-    border-left: 3px solid #34d399;
-    background: rgba(255, 255, 255, 0.035);
-    border-radius: 0 8px 8px 0;
-    font-size: 0.82rem;
-    line-height: 1.48;
-    color: #e2e8f0;
-
-    strong {
-      color: #34d399;
-    }
-  }
-
-  .lp-preview {
-    background: #0d1420;
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 12px;
-    overflow: hidden;
+    flex-direction: column;
+    padding: 1rem 1.1rem;
 
     &__head {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: space-between;
       gap: 0.5rem;
-      padding: 0.72rem 0.9rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-family: $font-mono;
-      font-size: 0.72rem;
-      color: #f8fafc;
-    }
+      margin-bottom: 0.85rem;
 
-    &__shot {
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-
-      img {
-        display: block;
-        width: 100%;
-        height: auto;
-        aspect-ratio: 16 / 9;
-        object-fit: cover;
-        object-position: top center;
+      h2 {
+        margin: 0;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        color: #e2e8f0;
       }
     }
 
-    &__rows {
-      list-style: none;
-      margin: 0;
-      padding: 0.8rem 0.9rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.52rem;
+    &__switch {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 6px;
+      padding: 2px;
 
-      li {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        gap: 0.3rem 0.6rem;
-        padding: 0.58rem 0.72rem;
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.035);
-        font-size: 0.78rem;
+      button {
+        background: none;
+        border: none;
+        padding: 0.22rem 0.55rem;
+        border-radius: 4px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #8b949e;
+        cursor: pointer;
 
-        span {
-          color: #cbd5e1;
-        }
-
-        strong {
-          font-family: $font-mono;
-          font-size: 0.74rem;
+        &.is-on {
+          background: rgba(245, 166, 35, 0.16);
+          color: #fde68a;
         }
       }
     }
 
     &__foot {
+      margin-top: auto;
+      padding-top: 0.9rem;
       display: flex;
       flex-wrap: wrap;
-      justify-content: space-between;
       align-items: center;
+      justify-content: space-between;
       gap: 0.5rem;
-      padding: 0.68rem 0.9rem;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(15, 118, 110, 0.12);
-      font-size: 0.75rem;
-      color: $rail-muted;
     }
   }
 
-  .tone-emerald { color: #34d399; }
-  .tone-cyan { color: #38bdf8; }
-  .tone-amber { color: #fbbf24; }
-  .tone-rose { color: #fda4af; }
-
-  /* PROOF PACKS */
-  .lp-proof-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 1.25rem;
-    margin-bottom: 1.25rem;
-
-    @media (min-width: 900px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  .ent-table-wrap {
+    overflow-x: auto;
   }
 
-  .lp-proof-card {
-    margin: 0;
-    background: #111a29;
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 12px;
-    overflow: hidden;
+  .ent-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
 
-    img {
-      display: block;
-      width: 100%;
-      height: auto;
-      aspect-ratio: 16 / 10;
-      object-fit: cover;
-      object-position: top center;
+    th {
+      text-align: left;
+      padding: 0.55rem 0.45rem;
+      color: #7d8590;
+      font-weight: 600;
+      font-size: 0.69rem;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
     }
 
-    figcaption {
-      padding: 1.15rem 1.25rem;
+    td {
+      padding: 0.72rem 0.45rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      color: #cbd5e1;
+      vertical-align: middle;
     }
 
-    h3 {
-      font-family: $font-display;
-      font-size: 1rem;
-      color: #fff;
-      margin: 0.32rem 0 0.45rem;
+    .c-part {
+      color: #f8fafc;
+      font-weight: 500;
     }
 
-    p {
-      margin: 0;
-      font-size: 0.84rem;
-      line-height: 1.52;
+    .c-num {
+      font-family: 'JetBrains Mono', monospace;
+      color: #94a3b8;
+      white-space: nowrap;
+    }
+
+    .c-mkt {
+      font-family: 'JetBrains Mono', monospace;
+      color: #e2e8f0;
+      font-size: 0.71rem;
+    }
+  }
+
+  .ent-status {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.67rem;
+    font-weight: 700;
+    white-space: nowrap;
+
+    &--emerald {
+      color: #34d399;
+    }
+
+    &--amber {
+      color: #fbbf24;
+    }
+
+    &--crimson {
+      color: #f87171;
+    }
+  }
+
+  .ent-api-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.34rem 0.65rem;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: #94a3b8;
+  }
+
+  /* FULL-WIDTH BOTTOM TELEMETRY STRIP */
+  .ent-strip {
+    margin-top: 0.9rem;
+    padding: 0.9rem 1.1rem;
+    background: #0c1017;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: center;
+
+    @media (min-width: 1020px) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 1.5rem;
+    }
+
+    &__doc {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+
+      img {
+        width: 44px;
+        height: 54px;
+        object-fit: cover;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+
+      strong {
+        display: block;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.78rem;
+        color: #f8fafc;
+        letter-spacing: 0.02em;
+      }
+    }
+
+    &__speed {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      padding: 0 0.5rem;
+
+      @media (min-width: 1020px) {
+        border-left: 1px solid rgba(255, 255, 255, 0.08);
+        border-right: 1px solid rgba(255, 255, 255, 0.08);
+        padding: 0 1.4rem;
+      }
+    }
+
+    &__edge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: #94a3b8;
+      padding: 0.42rem 0.75rem;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      white-space: nowrap;
+      text-align: center;
+    }
+  }
+
+  .ent-sync-badge {
+    display: inline-block;
+    margin-top: 0.28rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    color: #34d399;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.63rem;
+    font-weight: 700;
+  }
+
+  .speed-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.69rem;
+    color: #8b949e;
+  }
+
+  .speed-lbl {
+    min-width: 140px;
+
+    strong {
       color: #cbd5e1;
     }
-  }
 
-  .lp-proof-tag {
-    font-family: $font-mono;
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    color: #5eead4;
-  }
+    &--amber {
+      color: #f5a623;
 
-  .lp-dl-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.85rem;
-
-    @media (min-width: 920px) {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      strong {
+        color: #fbbf24;
+      }
     }
   }
 
-  .lp-dl-card {
+  .speed-ticks {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.85rem;
-    padding: 1rem 1.1rem;
-    border-radius: 10px;
-    background: rgba(15, 118, 110, 0.14);
-    border: 1px solid rgba(94, 234, 212, 0.3);
-    text-decoration: none;
-    color: #e2e8f0;
-    transition: transform 140ms ease, border-color 140ms ease;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
 
-    &:hover {
-      transform: translateY(-2px);
-      border-color: #34d399;
+    &--new {
+      flex: 0 0 auto;
+      min-width: auto;
+      overflow: visible;
     }
+  }
 
-    span {
-      font-family: $font-mono;
-      font-size: 0.66rem;
-      color: #5eead4;
-      text-transform: uppercase;
+  .tick-old {
+    width: 2px;
+    height: 12px;
+    background: rgba(148, 163, 184, 0.35);
+    display: inline-block;
+  }
+
+  .tick-new {
+    width: 2.5px;
+    height: 12px;
+    background: #f5a623;
+    display: inline-block;
+  }
+
+  .speed-end {
+    color: #94a3b8;
+    font-weight: 700;
+  }
+
+  .speed-breakdown {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.72rem;
+    color: #94a3b8;
+  }
+
+  /* OPEN HAIRLINE METRIC RIBBON */
+  .ent-ribbon {
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    background: #080b10;
+
+    &__grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    }
+  }
+
+  .ent-metric {
+    padding: 1.4rem 1.2rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+
+    @media (min-width: 900px) {
+      border-bottom: none;
+      border-right: 1px solid rgba(255, 255, 255, 0.06);
+
+      &:last-child {
+        border-right: none;
+      }
     }
 
     strong {
       display: block;
-      font-size: 0.88rem;
-      color: #fff;
-      margin: 0.2rem 0;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.25rem;
+      color: #ffffff;
+      margin-bottom: 0.25rem;
     }
 
-    p {
-      margin: 0;
-      font-size: 0.76rem;
-      color: #cbd5e1;
-      line-height: 1.38;
+    span {
+      font-size: 0.8rem;
+      color: #8b949e;
+      line-height: 1.45;
     }
   }
 
-  .lp-dl-badge {
-    flex-shrink: 0;
-    padding: 0.36rem 0.62rem;
-    border-radius: 999px;
-    background: rgba(16, 185, 129, 0.18);
-    border: 1px solid rgba(52, 211, 153, 0.45);
-    font-family: $font-mono;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: #6ee7b7;
+  /* SECTIONS */
+  .ent-section {
+    padding: 4rem 0;
+
+    &--dim {
+      background: #090d14;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
   }
 
-  /* PLANS */
-  .lp-plans-grid {
-    display: grid;
-    grid-template-columns: 1fr;
+  .ent-sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
     gap: 1rem;
+    margin-bottom: 2rem;
 
-    @media (min-width: 640px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media (min-width: 1120px) {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+    h2 {
+      margin: 0.35rem 0 0;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(1.45rem, 2.7vw, 2.15rem);
+      letter-spacing: -0.025em;
+      color: #fff;
     }
   }
 
-  .lp-plan-card {
+  .ent-kicker {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #f5a623;
+  }
+
+  /* WORKFLOW SPLIT */
+  .ent-workflow-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2rem;
+
+    @media (min-width: 900px) {
+      grid-template-columns: 330px minmax(0, 1fr);
+    }
+  }
+
+  .ent-rail {
     display: flex;
     flex-direction: column;
-    padding: 1.35rem;
-    border-radius: 14px;
-    background: #111a29;
-    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
 
-    &.is-featured {
-      background: linear-gradient(165deg, rgba(185, 28, 28, 0.2), #111a29 48%);
-      border-color: rgba(239, 68, 68, 0.55);
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
-    }
-
-    h3 {
-      font-family: $font-display;
-      font-size: 0.98rem;
-      color: #fff;
-      margin: 0.55rem 0 0.7rem;
-    }
-
-    ul {
-      list-style: none;
-      padding: 0;
-      margin: 0 0 1.25rem;
+    &__item {
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-left: 2px solid transparent;
+      padding: 0.95rem 0.9rem;
       display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-      flex: 1;
+      align-items: center;
+      gap: 0.85rem;
+      text-align: left;
+      cursor: pointer;
+      color: #8b949e;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 
-      li {
-        position: relative;
-        padding-left: 1.1rem;
-        font-size: 0.8rem;
-        line-height: 1.42;
-        color: #cbd5e1;
+      &:hover {
+        background: rgba(255, 255, 255, 0.025);
+        color: #e2e8f0;
+      }
 
-        &::before {
-          content: '✓';
-          position: absolute;
-          left: 0;
-          color: #34d399;
-          font-weight: 700;
+      &.is-active {
+        background: rgba(245, 166, 35, 0.06);
+        border-left-color: #f5a623;
+        color: #fff;
+
+        .rail-num {
+          color: #f5a623;
         }
       }
     }
   }
 
-  .lp-plan-top {
+  .rail-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #64748b;
+  }
+
+  .rail-text {
+    strong {
+      display: block;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    small {
+      display: block;
+      margin-top: 0.15rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: #7d8590;
+    }
+  }
+
+  .ent-stage-detail {
+    padding: 1.5rem;
+
+    h3 {
+      margin: 0.8rem 0 1.1rem;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.35rem;
+      color: #fff;
+    }
+  }
+
+  .detail-top {
     display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .detail-delta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    color: #34d399;
+    font-weight: 700;
+  }
+
+  .detail-compare {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.1rem;
+    padding: 1rem 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 1rem;
+
+    @media (min-width: 640px) {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    p {
+      margin: 0.35rem 0 0;
+      font-size: 0.87rem;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+  }
+
+  .cmp-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.67rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+
+    &--old {
+      color: #f87171;
+    }
+
+    &--new {
+      color: #34d399;
+    }
+  }
+
+  .detail-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.58rem 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 0.83rem;
+
+      span {
+        color: #94a3b8;
+      }
+
+      strong {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.78rem;
+      }
+    }
+  }
+
+  .tone-emerald {
+    color: #34d399;
+  }
+
+  .tone-amber {
+    color: #fbbf24;
+  }
+
+  .tone-crimson {
+    color: #f87171;
+  }
+
+  .tone-muted {
+    color: #cbd5e1;
+  }
+
+  /* DOWNLOAD STRIP */
+  .ent-dl-strip {
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+  }
+
+  .ent-dl-row {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.4rem;
-  }
+    gap: 1rem;
+    padding: 1.25rem 0.5rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    text-decoration: none;
+    color: #f8fafc;
+    transition: background 0.14s ease, padding-left 0.14s ease;
 
-  .lp-plan-tier {
-    font-family: $font-mono;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: #5eead4;
-    letter-spacing: 0.06em;
-  }
+    &:hover {
+      background: rgba(255, 255, 255, 0.025);
+      padding-left: 1rem;
 
-  .lp-plan-badge {
-    font-size: 0.66rem;
-    padding: 0.2rem 0.52rem;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #e2e8f0;
-  }
-
-  .lp-plan-price {
-    padding-bottom: 0.9rem;
-    margin-bottom: 0.9rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      .dl-arrow {
+        color: #f5a623;
+      }
+    }
 
     strong {
       display: block;
-      font-family: $font-display;
-      font-size: 1.85rem;
+      font-size: 1rem;
+      margin-top: 0.25rem;
+    }
+  }
+
+  .dl-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.69rem;
+    color: #7d8590;
+    letter-spacing: 0.04em;
+  }
+
+  .dl-arrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #cbd5e1;
+  }
+
+  /* PRICING */
+  .ent-plans {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 14px;
+    overflow: hidden;
+    background: #0c1017;
+  }
+
+  .ent-plan {
+    padding: 1.6rem 1.35rem;
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+    @media (min-width: 1020px) {
+      border-bottom: none;
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+
+      &:last-child {
+        border-right: none;
+      }
+    }
+
+    &.is-pro {
+      background: linear-gradient(180deg, rgba(245, 166, 35, 0.08), rgba(12, 16, 23, 0.96) 36%);
+      box-shadow: inset 0 2px 0 #f5a623;
+    }
+
+    h3 {
+      margin: 0.6rem 0 0.5rem;
+      font-size: 1.05rem;
+      color: #fff;
+    }
+  }
+
+  .plan-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .plan-tier {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #f5a623;
+    letter-spacing: 0.05em;
+  }
+
+  .plan-badge {
+    font-size: 0.7rem;
+    color: #94a3b8;
+  }
+
+  .plan-price {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    margin-bottom: 1.15rem;
+
+    strong {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 2rem;
       color: #fff;
     }
 
     span {
-      font-size: 0.76rem;
-      color: $rail-muted;
+      font-size: 0.78rem;
+      color: #8b949e;
     }
   }
 
-  .lp-plan-actions {
+  .plan-list {
+    list-style: none;
+    margin: 0 0 1.4rem;
+    padding: 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    text-align: center;
+    gap: 0.55rem;
+
+    li {
+      position: relative;
+      padding-left: 1.15rem;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: #cbd5e1;
+
+      &::before {
+        content: '✓';
+        position: absolute;
+        left: 0;
+        color: #10b981;
+        font-weight: 700;
+      }
+    }
   }
 
-  .lp-trial-req {
+  .plan-sub-link {
+    margin-top: 0.6rem;
+    background: none;
+    border: none;
+    color: #8b949e;
     font-size: 0.75rem;
-    color: #5eead4;
-    text-decoration: none;
+    cursor: pointer;
 
     &:hover {
+      color: #fde68a;
       text-decoration: underline;
     }
   }
 
-  /* FAQ (Native <details> + ::details-content) */
-  .lp-faq-narrow {
-    max-width: 840px;
+  /* NATIVE <details> ACCORDION (Modern Web Guidance) */
+  .ent-faq-title {
+    margin: 0.4rem 0 1.5rem;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: clamp(1.45rem, 2.5vw, 2rem);
+    color: #fff;
   }
 
-  .lp-accordion {
-    display: flex;
-    flex-direction: column;
-    gap: 0.68rem;
-    margin-top: 1.35rem;
+  .ent-accordion {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
   }
 
-  .lp-faq-item {
-    border-radius: 12px;
-    background: #111a29;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    overflow: hidden;
+  .ent-faq {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 
     summary {
       list-style: none;
       display: flex;
       align-items: center;
-      gap: 0.68rem;
-      padding: 1rem 1.15rem;
+      gap: 0.75rem;
+      padding: 1.1rem 0;
       cursor: pointer;
       font-weight: 600;
-      font-size: 0.92rem;
-      color: #fff;
+      font-size: 0.96rem;
+      color: #f8fafc;
 
       &::-webkit-details-marker {
         display: none;
@@ -1921,18 +1971,10 @@
 
       &::before {
         content: '▸';
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 1.15em;
-        height: 1.15em;
-        flex-shrink: 0;
-        color: #5eead4;
-        rotate: 0deg;
-      }
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.035);
+        color: #f5a623;
+        font-size: 0.9rem;
+        display: inline-block;
+        transition: rotate 0.2s ease;
       }
     }
 
@@ -1951,88 +1993,75 @@
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      summary::before {
-        transition: rotate 0.2s ease;
-      }
-
       &::details-content {
-        transition: block-size 0.26s ease, content-visibility 0.26s ease;
+        transition-property: block-size, content-visibility, display;
+        transition-duration: 0.28s;
+        transition-timing-function: ease-in-out;
         transition-behavior: allow-discrete;
       }
     }
-  }
 
-  .lp-faq-body {
-    padding: 0 1.15rem 1.05rem 2.45rem;
-
-    p {
-      margin: 0;
-      font-size: 0.86rem;
-      line-height: 1.6;
-      color: #cbd5e1;
-    }
-  }
-
-  /* FINAL CTA */
-  .lp-final-cta {
-    padding-block: clamp(2.2rem, 4.5vw, 3.2rem);
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    background: linear-gradient(135deg, rgba(185, 28, 28, 0.16), rgba(15, 118, 110, 0.22));
-
-    &__inner {
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-
-      @media (min-width: 860px) {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-      }
-
-      h2 {
-        font-family: $font-display;
-        font-size: clamp(1.25rem, 2.2vw, 1.65rem);
-        color: #fff;
-        margin: 0 0 0.35rem;
-      }
+    &__body {
+      padding: 0 0 1.15rem 1.45rem;
 
       p {
         margin: 0;
-        font-size: 0.88rem;
-        color: #e2e8f0;
+        font-size: 0.89rem;
+        line-height: 1.65;
+        color: #94a3b8;
       }
     }
   }
 
   /* FOOTER */
-  .lp-footer {
+  .ent-footer {
     border-top: 1px solid rgba(255, 255, 255, 0.08);
-    background: #0d1420;
-    padding-block: 1.35rem;
+    padding: 2rem 0 2.5rem;
+    background: #06080c;
 
-    &__inner {
+    &__seo {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.7rem 1.35rem;
+      padding-bottom: 1.25rem;
+      margin-bottom: 1.25rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+
+      a {
+        color: #7d8590;
+        font-size: 0.79rem;
+        font-weight: 500;
+        text-decoration: none;
+
+        &:hover {
+          color: #f5a623;
+        }
+      }
+    }
+
+    &__bottom {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.85rem;
-      font-size: 0.78rem;
-      color: $rail-muted;
+      gap: 1rem;
     }
 
     &__brand {
-      display: flex;
-      flex-direction: column;
-      gap: 0.18rem;
-
       strong {
-        color: #fff;
+        display: block;
+        font-size: 0.86rem;
+        color: #e2e8f0;
       }
 
-      a {
-        color: #5eead4;
-        text-decoration: none;
+      span {
+        font-size: 0.78rem;
+        color: #7d8590;
+
+        a {
+          color: #cbd5e1;
+          text-decoration: none;
+        }
       }
     }
 
@@ -2040,10 +2069,16 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.9rem;
+      gap: 1rem;
 
-      a {
-        color: #cbd5e1;
+      a,
+      button {
+        background: none;
+        border: none;
+        padding: 0;
+        color: #8b949e;
+        font-size: 0.79rem;
+        cursor: pointer;
         text-decoration: none;
 
         &:hover {
@@ -2053,130 +2088,87 @@
     }
   }
 
-  .lp-footer-link {
-    background: none;
-    border: none;
-    padding: 0;
-    color: #cbd5e1;
-    font-size: 0.78rem;
-    cursor: pointer;
-
-    &:hover {
-      color: #fff;
-      text-decoration: underline;
-    }
-  }
-
-  .lp-footer__seo-cluster {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem 1.2rem;
-    padding-bottom: 1rem;
-    margin-bottom: 1rem;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-
-    a {
-      color: #94a3b8;
-      font-size: 0.78rem;
-      font-weight: 600;
-      text-decoration: none;
-
-      &:hover {
-        color: #fde68a;
-        text-decoration: underline;
-      }
-    }
-  }
-
-  .lp-trial-req--btn {
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-family: inherit;
-    padding: 0.25rem 0;
-  }
-
-  .lp-wa-float {
+  /* WHATSAPP FLOATING PILL & MOBILE BAR */
+  .ent-wa-float {
     display: none;
 
     @media (min-width: 768px) {
       position: fixed;
-      right: 22px;
-      bottom: 22px;
-      z-index: 95;
+      right: 16px;
+      bottom: 14px;
+      z-index: 80;
       display: inline-flex;
       align-items: center;
-      gap: 0.55rem;
-      padding: 0.72rem 1.15rem;
+      gap: 0.45rem;
+      padding: 0.48rem 0.85rem;
       border-radius: 999px;
-      background: #0b1528;
-      border: 1.5px solid #10b981;
+      background: rgba(12, 16, 23, 0.92);
+      border: 1px solid rgba(16, 185, 129, 0.42);
       color: #f8fafc;
-      font-size: 0.84rem;
-      font-weight: 700;
+      font-size: 0.75rem;
+      font-weight: 600;
       text-decoration: none;
-      box-shadow: 0 14px 32px rgba(2, 6, 23, 0.45);
-      transition: transform 0.16s ease, background 0.16s ease;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+
+      i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #10b981;
+      }
 
       &:hover {
-        transform: translateY(-2px);
-        background: #064e3b;
+        border-color: #10b981;
+        background: rgba(6, 78, 59, 0.85);
       }
     }
   }
 
-  .lp-wa-dot {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: #10b981;
-    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.24);
-  }
-
-  .lp-mobile-bar {
+  .ent-mobile-bar {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 96;
+    z-index: 85;
     display: grid;
-    grid-template-columns: 0.9fr 1fr 1.35fr;
+    grid-template-columns: 0.85fr 1fr 1.35fr;
     gap: 0.45rem;
     padding: 0.55rem 0.65rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
-    background: rgba(11, 21, 40, 0.96);
-    border-top: 1px solid rgba(245, 158, 11, 0.35);
-    backdrop-filter: blur(10px);
+    background: rgba(7, 10, 15, 0.96);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(12px);
 
     @media (min-width: 768px) {
       display: none;
     }
   }
 
-  .lp-mbar-btn {
+  .mbar {
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
     border-radius: 8px;
     font-size: 0.82rem;
-    font-weight: 800;
+    font-weight: 700;
     text-decoration: none;
     border: none;
     cursor: pointer;
 
     &--call {
-      background: #1e293b;
+      background: #161b22;
       color: #f8fafc;
     }
 
     &--wa {
       background: #059669;
-      color: #ffffff;
+      color: #fff;
     }
 
     &--trial {
-      background: #f59e0b;
-      color: #0b1528;
+      background: #f5a623;
+      color: #06080c;
     }
   }
 </style>
