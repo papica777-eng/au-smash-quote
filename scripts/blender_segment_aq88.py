@@ -69,16 +69,21 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--grille-ht-min", type=float, default=0.43)
     p.add_argument("--grille-ht-max", type=float, default=0.60)
     p.add_argument("--grille-side-max", type=float, default=0.40)
-    p.add_argument("--guard-len-min", type=float, default=0.71)
+    p.add_argument("--guard-len-min", type=float, default=0.705)
     p.add_argument("--guard-len-max", type=float, default=0.905)
     p.add_argument("--guard-ht-min", type=float, default=0.39)
     p.add_argument("--guard-ht-max", type=float, default=0.635)
-    p.add_argument("--guard-side-max", type=float, default=-0.52)
+    p.add_argument("--guard-side-min", type=float, default=0.52)
+    p.add_argument("--door-len-min", type=float, default=0.495)
+    p.add_argument("--door-len-max", type=float, default=0.705)
+    p.add_argument("--door-ht-min", type=float, default=0.28)
+    p.add_argument("--door-ht-max", type=float, default=0.645)
+    p.add_argument("--door-side-min", type=float, default=0.55)
     p.add_argument("--sill-len-min", type=float, default=0.315)
     p.add_argument("--sill-len-max", type=float, default=0.715)
     p.add_argument("--sill-ht-min", type=float, default=0.13)
     p.add_argument("--sill-ht-max", type=float, default=0.275)
-    p.add_argument("--sill-side-max", type=float, default=-0.58)
+    p.add_argument("--sill-side-min", type=float, default=0.58)
     return p.parse_args(argv)
 
 
@@ -257,7 +262,7 @@ def classify_panel(centroid: Vector, bmin: Vector, bmax: Vector, args: argparse.
     if _in_wheel_cylinder(centroid, bmin, bmax):
         return "Chassis_MainBody"
 
-    # Priority order: Grille -> FrontBumper -> RH FrontGuard -> RH Sill -> MainBody
+    # Priority order: Grille -> FrontBumper -> FrontGuard (LH & RH) -> FrontDoor (LH & RH) -> Sill (LH & RH) -> MainBody
     if (
         u_len >= args.grille_len_min
         and args.grille_ht_min < u_ht <= args.grille_ht_max
@@ -274,16 +279,23 @@ def classify_panel(centroid: Vector, bmin: Vector, bmax: Vector, args: argparse.
     if (
         args.guard_len_min <= u_len <= args.guard_len_max
         and args.guard_ht_min <= u_ht <= args.guard_ht_max
-        and u_side <= args.guard_side_max
+        and abs(u_side) >= args.guard_side_min
     ):
-        return "Panel_RH_FrontGuard"
+        return "Panel_LH_FrontGuard" if u_side > 0 else "Panel_RH_FrontGuard"
+
+    if (
+        args.door_len_min <= u_len < args.door_len_max
+        and args.door_ht_min <= u_ht <= args.door_ht_max
+        and abs(u_side) >= args.door_side_min
+    ):
+        return "Panel_LH_FrontDoor" if u_side > 0 else "Panel_RH_FrontDoor"
 
     if (
         args.sill_len_min <= u_len <= args.sill_len_max
         and args.sill_ht_min <= u_ht <= args.sill_ht_max
-        and u_side <= args.sill_side_max
+        and abs(u_side) >= args.sill_side_min
     ):
-        return "Chassis_Sill_RH"
+        return "Chassis_Sill_LH" if u_side > 0 else "Chassis_Sill_RH"
 
     return "Chassis_MainBody"
 
@@ -316,6 +328,7 @@ def split_into_panels(base_obj: bpy.types.Object, args: argparse.Namespace) -> d
         (Vector((0.0, bmax.y - dy * args.grille_len_min, 0.0)), Vector((0.0, 1.0, 0.0))),
         (Vector((0.0, bmax.y - dy * args.guard_len_min, 0.0)), Vector((0.0, 1.0, 0.0))),
         (Vector((0.0, bmax.y - dy * args.guard_len_max, 0.0)), Vector((0.0, 1.0, 0.0))),
+        (Vector((0.0, bmax.y - dy * args.door_len_min, 0.0)), Vector((0.0, 1.0, 0.0))),
         (Vector((0.0, bmax.y - dy * args.sill_len_min, 0.0)), Vector((0.0, 1.0, 0.0))),
         (Vector((0.0, bmax.y - dy * args.sill_len_max, 0.0)), Vector((0.0, 1.0, 0.0))),
         # Height planes (Z = bmin.z + dz * u_ht)
@@ -324,6 +337,8 @@ def split_into_panels(base_obj: bpy.types.Object, args: argparse.Namespace) -> d
         (Vector((0.0, 0.0, bmin.z + dz * args.grille_ht_max)), Vector((0.0, 0.0, 1.0))),
         (Vector((0.0, 0.0, bmin.z + dz * args.guard_ht_min)), Vector((0.0, 0.0, 1.0))),
         (Vector((0.0, 0.0, bmin.z + dz * args.guard_ht_max)), Vector((0.0, 0.0, 1.0))),
+        (Vector((0.0, 0.0, bmin.z + dz * args.door_ht_min)), Vector((0.0, 0.0, 1.0))),
+        (Vector((0.0, 0.0, bmin.z + dz * args.door_ht_max)), Vector((0.0, 0.0, 1.0))),
         (Vector((0.0, 0.0, bmin.z + dz * args.sill_ht_max)), Vector((0.0, 0.0, 1.0))),
         # Width planes (X = bmin.x + dx * (u_side + 1) * 0.5)
         (Vector((bmin.x + dx * (args.grille_side_max + 1.0) * 0.5, 0.0, 0.0)), Vector((1.0, 0.0, 0.0))),
@@ -350,7 +365,11 @@ def split_into_panels(base_obj: bpy.types.Object, args: argparse.Namespace) -> d
         "Panel_FrontBumper": [],
         "Sensor_ADAS_Grille": [],
         "Panel_RH_FrontGuard": [],
+        "Panel_LH_FrontGuard": [],
+        "Panel_RH_FrontDoor": [],
+        "Panel_LH_FrontDoor": [],
         "Chassis_Sill_RH": [],
+        "Chassis_Sill_LH": [],
         "Chassis_MainBody": [],
     }
     for poly in mesh.polygons:
@@ -361,7 +380,16 @@ def split_into_panels(base_obj: bpy.types.Object, args: argparse.Namespace) -> d
         print(f"[SLICE] {k}: {len(idxs)} polys")
 
     # Ensure every interactive zone exists with meaningful geometry
-    for key in ("Panel_FrontBumper", "Sensor_ADAS_Grille", "Panel_RH_FrontGuard", "Chassis_Sill_RH"):
+    for key in (
+        "Panel_FrontBumper",
+        "Sensor_ADAS_Grille",
+        "Panel_RH_FrontGuard",
+        "Panel_LH_FrontGuard",
+        "Panel_RH_FrontDoor",
+        "Panel_LH_FrontDoor",
+        "Chassis_Sill_RH",
+        "Chassis_Sill_LH",
+    ):
         if len(buckets[key]) < 20:
             print(f"[WARN] {key} only has {len(buckets[key])} polygons — check thresholds!")
 
@@ -555,6 +583,84 @@ def attach_brand_props(objs: dict[str, bpy.types.Object]) -> None:
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         badge.data.materials.append(build_dark_anodized_material("Mat_Stealth_AQ_Badge"))
         print(f"[PROP] Badge_Stealth_AQ placed at {tuple(round(v, 3) for v in badge.location)}")
+
+    # Next-Gen C-Clamp Emissive LED DRL Headlight Tubes (Need for Speed Showroom Signature)
+    drl_mat = bpy.data.materials.new("Mat_LED_DRL")
+    drl_mat.use_nodes = True
+    drl_bsdf = drl_mat.node_tree.nodes.get("Principled BSDF")
+    if drl_bsdf:
+        drl_bsdf.inputs["Base Color"].default_value = (0.94, 0.97, 1.0, 1.0)
+        drl_bsdf.inputs["Roughness"].default_value = 0.08
+        if "Emission Color" in drl_bsdf.inputs:
+            drl_bsdf.inputs["Emission Color"].default_value = (0.90, 0.96, 1.0, 1.0)
+        if "Emission Strength" in drl_bsdf.inputs:
+            drl_bsdf.inputs["Emission Strength"].default_value = 4.5
+
+    bm_drl = bmesh.new()
+    max_x = max(abs(min(xs)), abs(max(xs)))
+    for side_sign in (-1.0, 1.0):
+        # Trace factory headlight LED DRL contour: inner lower brow -> outer corner -> upper outer hook
+        x_in = side_sign * (max_x * 0.415)
+        x_mid = side_sign * (max_x * 0.545)
+        x_out = side_sign * (max_x * 0.648)
+        z_top = min_z + dz * 0.584
+        z_mid = min_z + dz * 0.544
+        z_bot = min_z + dz * 0.506
+        ctrl_pts_2d = [
+            (x_in, z_bot + 0.006),
+            (x_mid, z_bot),
+            (x_out * 0.96, z_bot + 0.008),
+            (x_out, z_mid),
+            (x_out * 0.97, z_top),
+            (x_mid * 1.06, z_top + 0.003),
+        ]
+        pts_3d: list[Vector] = []
+        for px, pz in ctrl_pts_2d:
+            ro = Vector((px, min_y - 1.5, pz))
+            hit_l, loc_l, norm_l, *_ = scene.ray_cast(depsgraph, ro, Vector((0.0, 1.0, 0.0)))
+            if hit_l:
+                pts_3d.append(loc_l + Vector((side_sign * 0.002, -0.007, 0.0)))
+        if len(pts_3d) >= 4:
+            # Build sleek OEM optical LED lightpipe along pts_3d
+            r_tube = 0.0062
+            rings: list[list[bmesh.types.BMVert]] = []
+            for idx, pt in enumerate(pts_3d):
+                if idx == 0:
+                    tangent = (pts_3d[1] - pts_3d[0]).normalized()
+                elif idx == len(pts_3d) - 1:
+                    tangent = (pts_3d[-1] - pts_3d[-2]).normalized()
+                else:
+                    tangent = (pts_3d[idx + 1] - pts_3d[idx - 1]).normalized()
+                fwd = Vector((0.0, -1.0, 0.0))
+                perp = tangent.cross(fwd)
+                if perp.length < 1e-4:
+                    perp = Vector((1.0, 0.0, 0.0))
+                perp.normalize()
+                ring = [
+                    bm_drl.verts.new(pt + perp * r_tube + fwd * (r_tube * 0.75)),
+                    bm_drl.verts.new(pt - perp * r_tube + fwd * (r_tube * 0.75)),
+                    bm_drl.verts.new(pt - perp * r_tube - fwd * (r_tube * 0.45)),
+                    bm_drl.verts.new(pt + perp * r_tube - fwd * (r_tube * 0.45)),
+                ]
+                rings.append(ring)
+            for r_i in range(len(rings) - 1):
+                a, b = rings[r_i], rings[r_i + 1]
+                for k in range(4):
+                    kn = (k + 1) % 4
+                    bm_drl.faces.new((a[k], a[kn], b[kn], b[k]))
+            bm_drl.faces.new(tuple(reversed(rings[0])))
+            bm_drl.faces.new(tuple(rings[-1]))
+
+    if len(bm_drl.verts) > 0:
+        drl_mesh = bpy.data.meshes.new("Lights_DRL_Front")
+        bm_drl.to_mesh(drl_mesh)
+        for p in drl_mesh.polygons:
+            p.use_smooth = True
+        drl_mesh.materials.append(drl_mat)
+        drl_obj = bpy.data.objects.new("Lights_DRL_Front", drl_mesh)
+        scene.collection.objects.link(drl_obj)
+        print(f"[PROP] Lights_DRL_Front built ({len(drl_mesh.polygons)} polys)")
+    bm_drl.free()
 
 
 def render_segmentation_overlay(scene: bpy.types.Scene, objs: dict[str, bpy.types.Object], cam: bpy.types.Object, out_path: Path) -> None:

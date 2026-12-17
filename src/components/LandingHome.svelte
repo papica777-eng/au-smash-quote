@@ -188,41 +188,14 @@
   </header>
 
   <main id="top">
-    <!-- 2. HERO — AUSTERE OBSIDIAN COMMAND VIEW (amber ONLY on nav button) -->
+    <!-- 2. HERO — FULL-BLEED 100dvh NEED FOR SPEED AQ-88 CONCRETE SHOWROOM -->
     <section class="ob-hero" aria-labelledby="ob-hero-title">
-      <div class="ob-hero__wrap">
-        {#if resellerCode}
-          <div class="ob-ref-line" role="status">
-            <span>Partner Attribution Active: <strong>{resellerCode}</strong> — auto-applied to Trial &amp; Checkout</span>
-            <button type="button" onclick={() => onOpenAuth('trial')}>Launch Trial →</button>
-          </div>
-        {/if}
-
-        <div class="ob-hero__head">
-          <h1 id="ob-hero-title">88-Second Collision Intelligence.</h1>
-          <p class="ob-hero__sub">
-            AI visual triage, live AU wrecker feeds, and 1-click Capricorn PDF auditing.
-          </p>
-
-          <div class="ob-hero__ctas">
-            <button type="button" class="hero-glass-pill" onclick={() => onOpenAuth('trial')}>
-              <span aria-hidden="true">◎</span>
-              <span>Launch 2-Hr Free Trial (No Card)</span>
-            </button>
-            <a
-              href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"
-              target="_blank"
-              rel="noopener"
-              class="hero-glass-pill"
-            >
-              <span aria-hidden="true">↓</span>
-              <span>Download A4 Sample PDF</span>
-            </a>
-          </div>
-        </div>
-
-        <CollisionCockpit3D onJumpToProof={() => jumpTo('#proof')} />
-      </div>
+      <CollisionCockpit3D
+        {resellerCode}
+        onOpenTrial={() => onOpenAuth('trial')}
+        onJumpToProof={() => jumpTo('#proof')}
+        onJumpToMoments={() => jumpTo('#moments')}
+      />
     </section>
 
     <!-- 3. SECTION 01 — THE 5 MOMENTS (no STAGE box) -->
@@ -596,18 +569,20 @@
     overflow-x: clip;
   }
 
-  /* 1. HEADER */
+  /* 1. HEADER (overlays top of 100dvh concrete showroom) */
   .ob-header {
-    position: sticky;
+    position: fixed;
     top: 0;
+    left: 0;
+    right: 0;
     z-index: 60;
-    background: rgba(5, 6, 8, 0.82);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.065);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: linear-gradient(180deg, rgba(4, 6, 10, 0.84) 0%, rgba(4, 6, 10, 0.42) 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
 
     &__inner {
-      max-width: 1160px;
+      max-width: 1440px;
       margin: 0 auto;
       padding: 0 18px;
       height: 54px;
@@ -617,8 +592,8 @@
       gap: 12px;
 
       @media (min-width: 768px) {
-        padding: 0 24px;
-        height: 58px;
+        padding: 0 clamp(24px, 4vw, 60px);
+        height: 60px;
       }
     }
 
@@ -805,124 +780,11 @@
     }
   }
 
-  /* 2. HERO */
+  /* 2. HERO (Full-Bleed 100dvh Need for Speed AQ-88 Concrete Showroom) */
   .ob-hero {
     position: relative;
-    padding: 72px 0 96px;
-    background:
-      radial-gradient(ellipse 70% 45% at 50% 0%, rgba(148, 163, 184, 0.07), transparent 70%),
-      #050608;
-
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: 0;
-      left: 5%;
-      right: 5%;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07) 25%, rgba(255, 255, 255, 0.07) 75%, transparent);
-    }
-
-    &__wrap {
-      max-width: 1220px;
-      margin: 0 auto;
-      padding: 0 18px;
-
-      @media (min-width: 768px) {
-        padding: 0 24px;
-      }
-    }
-
-    &__head {
-      text-align: center;
-      max-width: 1040px;
-      margin: 0 auto 48px;
-
-      h1 {
-        margin: 0 0 14px;
-        font-size: clamp(2rem, 3.6vw, 3.25rem);
-        font-weight: 700;
-        letter-spacing: -0.03em;
-        line-height: 1.08;
-        color: #f8fafc;
-      }
-    }
-
-    &__sub {
-      margin: 0 auto 24px;
-      max-width: 620px;
-      font-size: 15px;
-      line-height: 1.55;
-      color: #8b95a5;
-    }
-
-    &__ctas {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 10px;
-
-      @media (min-width: 600px) {
-        flex-direction: row;
-        justify-content: center;
-        align-items: center;
-      }
-    }
-  }
-
-  .hero-glass-pill {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    height: 36px;
-    padding: 0 16px;
-    font-size: 12.5px;
-    font-weight: 500;
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    color: #e2e8f0;
-    border-radius: 8px;
-    text-decoration: none;
-    cursor: pointer;
-    transition: border-color 140ms ease, background 140ms ease;
-
-    &:hover {
-      border-color: rgba(255, 255, 255, 0.22);
-      background: rgba(255, 255, 255, 0.06);
-    }
-
-    @media (max-width: 599px) {
-      width: 100%;
-      height: 44px;
-    }
-  }
-
-  .ob-ref-line {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
-    margin: 0 auto 24px;
-    padding: 6px 14px;
-    max-width: fit-content;
-    border-radius: 999px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    background: rgba(255, 255, 255, 0.03);
-    font-size: 12px;
-    color: #cbd5e1;
-
-    strong { color: #10b981; }
-
-    button {
-      background: none;
-      border: none;
-      padding: 0;
-      color: #f8fafc;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    padding: 0;
+    background: #030406;
   }
 
   /* SHARED SECTION HEADERS & BUTTONS */

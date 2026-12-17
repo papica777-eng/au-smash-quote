@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /**
- * Full Production Visual & Functional Verification for AQ-88 3D Collision Cockpit:
- *   1. Starts real server/ebay-au-proxy.mjs serving dist/ and checks /models/aq88_ute_rhd_pbr.glb MIME
- *   2. Captures desktop studio locked, focused zone (row click), X-Ray mode, and mobile 390x844
- *   3. Asserts zero console/page errors, zero right-table overflow, single Trial CTA, and mobile scrollWidth === 390
+ * Full Production Visual & Functional Verification for AQ-88 Need for Speed 100dvh Concrete Showroom:
+ *   1. Starts real server/ebay-au-proxy.mjs on PORT 4323 and verifies /models/aq88_ute_rhd_pbr.glb
+ *   2. Captures full-bleed 100dvh desktop showroom (Guard active, Bumper inspect click, Door hover, X-Ray mode)
+ *   3. Bakes clean 0ms SSR WebP poster into public/media/aq88-nfs-garage-poster.webp if --bake-poster passed
+ *   4. Captures mobile 390x844 DPR 2 and verifies scrollWidth === 390, single Trial CTA, touch-action: pan-y, 0 errors
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,9 +12,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 const ROOT = path.resolve(import.meta.dir, '..');
-const OUT_DIR = process.argv[2] || path.join(ROOT, 'docs', 'screenshots');
+const args = process.argv.slice(2);
+const bakePoster = args.includes('--bake-poster');
+const outArg = args.find((a) => !a.startsWith('--'));
+const OUT_DIR = outArg || path.join(ROOT, 'docs', 'screenshots');
 const PORT = 4323;
-const CDP_PORT = 9339;
+const CDP_PORT = 9341;
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -76,7 +80,7 @@ class Cdp {
   }
 }
 
-const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aq88-cdp-'));
+const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aq88-nfs-'));
 const srv = spawn('node', ['server/ebay-au-proxy.mjs'], {
   cwd: ROOT,
   env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
@@ -88,7 +92,7 @@ let cdp;
 try {
   await waitForHttp(`http://127.0.0.1:${PORT}/api/health`);
 
-  const glbResp = await fetch(`http://127.0.0.1:${PORT}/models/aq88_ute_rhd_pbr.glb`, { method: 'GET' });
+  const glbResp = await fetch(`http://127.0.0.1:${PORT}/models/aq88_ute_rhd_pbr.glb`);
   const glbBytes = (await glbResp.arrayBuffer()).byteLength;
   console.log(
     '[GLB_CHECK]',
@@ -113,7 +117,7 @@ try {
       '--ignore-gpu-blocklist',
       '--no-first-run',
       '--no-default-browser-check',
-      '--window-size=1440,940',
+      '--window-size=1440,900',
       'about:blank',
     ],
     { stdio: 'ignore' }
@@ -129,85 +133,121 @@ try {
   await cdp.send('Log.enable');
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 1440,
-    height: 940,
+    height: 900,
     deviceScaleFactor: 1,
     mobile: false,
   });
 
   await cdp.send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
-  await Bun.sleep(1400);
-  await cdp.send('Runtime.evaluate', {
-    expression: `document.querySelector('#telemetry-stage')?.scrollIntoView({ behavior: 'instant', block: 'start' });`,
-  });
+  await Bun.sleep(1000);
 
   const deadline = Date.now() + 20000;
-  let state = { ready: false, badge: '' };
+  let state = { ready: false };
   while (Date.now() < deadline) {
     const evalRes = await cdp.send('Runtime.evaluate', {
       expression: `(() => {
-        const s = document.querySelector('.vehicle-stage');
-        const b = document.querySelector('.recall-pill')?.textContent?.trim() || '';
-        const rows = [...document.querySelectorAll('.col-status')].map(e => e.textContent.trim());
-        const posterOp = getComputedStyle(document.querySelector('.vehicle-img')).opacity;
-        const cardRect = document.querySelector('.cockpit-right')?.getBoundingClientRect();
-        const tblRect = document.querySelector('.feed-table')?.getBoundingClientRect();
+        const bay = document.querySelector('.nfs-bay');
+        const poster = document.querySelector('.nfs-poster');
+        const hudTitle = document.querySelector('.hover-hud__title')?.textContent?.trim() || '';
+        const posterOp = poster ? getComputedStyle(poster).opacity : '1';
         const trialBtns = [...document.querySelectorAll('.nav-trial-desktop, .mobile-trial-btn')]
           .filter(el => getComputedStyle(el).display !== 'none').length;
+        const poly = document.querySelector('.hud-svg polyline');
         return {
-          ready: !!s?.classList.contains('is-3d-ready'),
-          badge: b,
-          rows,
+          ready: !!bay?.classList.contains('is-3d-ready'),
+          hudTitle,
+          hasLeader: !!poly,
           posterOp,
-          tableOverflowPx: cardRect && tblRect ? Math.round(tblRect.right - cardRect.right) : -999,
           visibleHeaderTrialBtns: trialBtns,
           desktopScrollW: document.documentElement.scrollWidth,
         };
       })()`,
       returnByValue: true,
     });
-    state = evalRes.result.value;
-    if (state.ready && state.badge.includes('4/4') && Number(state.posterOp) === 0) break;
-    await Bun.sleep(400);
+    state = evalRes.result?.value || { ready: false };
+    if (state.ready && Number(state.posterOp) === 0 && state.hasLeader) break;
+    await Bun.sleep(350);
   }
   await Bun.sleep(600);
-  console.log('[STATE studio]', JSON.stringify(state));
+  console.log('[STATE nfs_desktop]', JSON.stringify(state));
+
+  // Optional: bake pure 3D WebGL canvas dataURL into public/media/aq88-nfs-garage-poster.webp
+  if (bakePoster) {
+    const canvasShot = await cdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        // Capture the raw WebGL frame via Page screenshot crop of .nfs-bay without HUD overlays
+        const overlays = document.querySelectorAll('.hover-hud, .draft-card--desktop, .hud-svg, .turntable-hint, .ob-header');
+        overlays.forEach(el => el.style.visibility = 'hidden');
+        const r = document.querySelector('.nfs-bay').getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      })()`,
+      returnByValue: true,
+    });
+    await Bun.sleep(120);
+    const clip = canvasShot.result.value;
+    const rawWebp = await cdp.send('Page.captureScreenshot', {
+      format: 'webp',
+      quality: 84,
+      clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height, scale: 1 },
+    });
+    const posterDest = path.join(ROOT, 'public', 'media', 'aq88-nfs-garage-poster.webp');
+    fs.writeFileSync(posterDest, Buffer.from(rawWebp.data, 'base64'));
+    console.log('[BAKED_POSTER]', posterDest, fs.statSync(posterDest).size);
+    await cdp.send('Runtime.evaluate', {
+      expression: `document.querySelectorAll('.hover-hud, .draft-card--desktop, .hud-svg, .turntable-hint, .ob-header').forEach(el => el.style.visibility = '');`,
+    });
+    await Bun.sleep(150);
+  }
+
+  // Hover Front Guard row cleanly so screenshot 1 shows R/H FRONT GUARD laser scan + leader line + right card
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      const rows = document.querySelectorAll('.draft-card--desktop .draft-row');
+      if (rows[1]) rows[1].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      return rows.length;
+    })()`,
+    returnByValue: true,
+  });
+  await Bun.sleep(750);
 
   const shot1 = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  const p1 = path.join(OUT_DIR, 'live_aq88_studio_locked.png');
+  const p1 = path.join(OUT_DIR, 'nfs_aq88_hero_guard.png');
   fs.writeFileSync(p1, Buffer.from(shot1.data, 'base64'));
   console.log('[SAVED]', p1);
 
-  // Click Front Bumper row -> bidirectional focus sync + topographic laser highlight
+  // Click Front Bumper row -> inspect zoom + crimson laser scan
   await cdp.send('Runtime.evaluate', {
     expression: `(() => {
-      const row = document.querySelector('.feed-row');
-      if (row) row.click();
-      return !!row;
+      const rows = document.querySelectorAll('.draft-card--desktop .draft-row');
+      if (rows[1]) rows[1].dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+      if (rows[0]) rows[0].click();
+      return true;
     })()`,
     returnByValue: true,
   });
-  await Bun.sleep(1000);
-  const shotFocus = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  const pFocus = path.join(OUT_DIR, 'live_aq88_focus_bumper.png');
-  fs.writeFileSync(pFocus, Buffer.from(shotFocus.data, 'base64'));
-  console.log('[SAVED]', pFocus);
-
-  // Reset camera & toggle X-Ray mode
-  await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const rst = [...document.querySelectorAll('.ctrl-btn')].find(b => b.textContent.trim() === 'Reset');
-      if (rst) rst.click();
-      const xray = [...document.querySelectorAll('.ctrl-btn')].find(b => b.textContent.trim() === 'X-Ray');
-      if (xray) xray.click();
-      return { rst: !!rst, xray: !!xray };
-    })()`,
-    returnByValue: true,
-  });
-  await Bun.sleep(900);
+  await Bun.sleep(950);
   const shot2 = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  const p2 = path.join(OUT_DIR, 'live_aq88_xray_mode.png');
+  const p2 = path.join(OUT_DIR, 'nfs_aq88_focus_bumper.png');
   fs.writeFileSync(p2, Buffer.from(shot2.data, 'base64'));
   console.log('[SAVED]', p2);
+
+  // Reset & toggle X-Ray mode
+  await cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      const tools = [...document.querySelectorAll('.draft-card--desktop .mini-tool')];
+      const rst = tools.find(b => b.textContent.trim() === '↺');
+      if (rst) rst.click();
+      const xr = tools.find(b => b.textContent.trim() === 'X-Ray');
+      if (xr) xr.click();
+      return true;
+    })()`,
+    returnByValue: true,
+  });
+  await Bun.sleep(850);
+  const shot3 = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const p3 = path.join(OUT_DIR, 'nfs_aq88_xray.png');
+  fs.writeFileSync(p3, Buffer.from(shot3.data, 'base64'));
+  console.log('[SAVED]', p3);
 
   // Mobile 390x844 DPR 2 touch-safe check
   await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -218,34 +258,31 @@ try {
   });
   await cdp.send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
   const mobDeadline = Date.now() + 18000;
-  let mobState = { ready: false, badge: '' };
+  let mobState = { ready: false };
   while (Date.now() < mobDeadline) {
     const res = await cdp.send('Runtime.evaluate', {
       expression: `(() => {
-        const s = document.querySelector('.vehicle-stage');
-        const b = document.querySelector('.recall-pill')?.textContent?.trim() || '';
+        const bay = document.querySelector('.nfs-bay');
         const m = document.querySelector('.webgl-mount');
         const trialBtns = [...document.querySelectorAll('.nav-trial-desktop, .mobile-trial-btn')]
           .filter(el => getComputedStyle(el).display !== 'none').length;
-        const touchAction = m ? getComputedStyle(m).touchAction : '';
         return {
-          ready: !!s?.classList.contains('is-3d-ready'),
-          badge: b,
+          ready: !!bay?.classList.contains('is-3d-ready'),
           mobileScrollW: document.documentElement.scrollWidth,
           visibleHeaderTrialBtns: trialBtns,
-          touchAction,
+          touchAction: m ? getComputedStyle(m).touchAction : '',
         };
       })()`,
       returnByValue: true,
     });
     mobState = res.result.value;
-    if (mobState.ready && mobState.badge.includes('4/4')) break;
-    await Bun.sleep(400);
+    if (mobState.ready) break;
+    await Bun.sleep(350);
   }
-  await Bun.sleep(500);
+  await Bun.sleep(600);
   console.log('[STATE mobile]', JSON.stringify(mobState));
   const shotMob = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  const pMob = path.join(OUT_DIR, 'live_aq88_mobile_390.png');
+  const pMob = path.join(OUT_DIR, 'nfs_aq88_mobile_390.png');
   fs.writeFileSync(pMob, Buffer.from(shotMob.data, 'base64'));
   console.log('[SAVED]', pMob);
 
