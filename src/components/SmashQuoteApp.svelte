@@ -143,6 +143,27 @@
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let deferredPwaPrompt = $state<{ prompt: () => Promise<void>; userChoice?: Promise<{ outcome: string }> } | null>(null);
   let isStandaloneApp = $state(false);
+  let installHelpOpen = $state(false);
+
+  function downloadWindowsShortcut() {
+    if (typeof window === 'undefined') return;
+    const content = [
+      '[InternetShortcut]',
+      'URL=https://autoquoteservice.com.au/?source=desktop_app',
+      'IconFile=https://autoquoteservice.com.au/icon-192.png',
+      'IconIndex=0',
+    ].join('\r\n');
+    const blob = new Blob([content], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'AutoQuote_AU_Desktop_App.url';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Downloaded AutoQuote_AU_Desktop_App.url — move it to your Desktop or pin from Chrome/Edge.');
+  }
 
   async function handleInstallDesktopApp() {
     if (deferredPwaPrompt) {
@@ -152,16 +173,15 @@
         if (choice?.outcome === 'accepted') {
           deferredPwaPrompt = null;
           isStandaloneApp = true;
+          installHelpOpen = false;
           showToast('AutoQuote AU Windows Desktop App installed!');
+          return;
         }
-        return;
       } catch {
-        // Fallback below
+        // Fallback to modal below
       }
     }
-    showToast(
-      'Windows Desktop App: click the Install App icon in your Edge/Chrome address bar (or Menu -> Apps -> Install AutoQuote AU) to pin to your Taskbar & Desktop.'
-    );
+    installHelpOpen = true;
   }
 
   const registry = new PartsProviderRegistry([], DEFAULT_REST_CONNECTORS, true);
@@ -1278,12 +1298,61 @@
     </form>
   </div>
 {/if}
+{/if}
+
+{#if installHelpOpen}
+  <div
+    class="fb-backdrop no-print"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Install AutoQuote AU Windows Desktop App"
+  >
+    <div class="fb-modal">
+      <div class="fb-modal__head">
+        <div>
+          <h3 style="margin:0;font-size:1.02rem;color:#0f172a;">Install AutoQuote AU on Windows 10 / 11</h3>
+          <small style="color:#64748b;">
+            Zero SmartScreen warnings · Always up-to-date · Runs in its own standalone desktop window
+          </small>
+        </div>
+        <button type="button" class="btn btn--sm" onclick={() => (installHelpOpen = false)}>✕</button>
+      </div>
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:0.85rem;font-size:0.84rem;line-height:1.5;color:#1e293b;">
+        <strong style="display:block;margin-bottom:0.35rem;color:#0f172a;">Option 1 — Native Standalone App (Recommended, 2 seconds):</strong>
+        <div>1. In <strong>Chrome</strong> or <strong>Microsoft Edge</strong>, click the <strong>Install icon (computer with arrow ↓)</strong> on the right side of the address bar.</div>
+        <div>2. Or open browser menu <strong>⋮</strong> → <strong>Cast, save, and share</strong> / <strong>Apps</strong> → <strong>Install AutoQuote AU</strong>.</div>
+        <div style="margin-top:0.35rem;color:#0f766e;font-weight:600;">Pins AutoQuote AU directly to your Windows Start Menu, Desktop &amp; Taskbar.</div>
+      </div>
+
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;justify-content:space-between;align-items:center;">
+        <button type="button" class="btn btn--sm btn--teal" onclick={downloadWindowsShortcut}>
+          ⬇ Download Desktop Shortcut (.url)
+        </button>
+        <div style="display:flex;gap:0.45rem;">
+          {#if !licenseSession}
+            <button
+              type="button"
+              class="btn btn--sm btn--primary"
+              onclick={() => {
+                installHelpOpen = false;
+                openAuthGate('trial');
+              }}
+            >
+              Launch 14-Day Free Trial →
+            </button>
+          {/if}
+          <button type="button" class="btn btn--sm" onclick={() => (installHelpOpen = false)}>Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if toastMessage}
   <div class="toast-banner no-print" role="status" aria-live="polite">
     <span>{toastMessage}</span>
   </div>
-{/if}
 {/if}
 
 <style lang="scss">

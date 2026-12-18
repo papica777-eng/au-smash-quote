@@ -1,6 +1,6 @@
 // AutoQuote AU — Workshop Desktop Standalone Service Worker (Zero-Stale Network-First Shell)
-const CACHE_NAME = 'autoquote-au-desk-v5';
-const STATIC_ASSETS = ['/favicon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'autoquote-au-desk-v6';
+const STATIC_ASSETS = ['/favicon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -255,6 +255,9 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
       '/downloads/AutoQuote_AU_Client_Sample_Pack.pdf',
       '/downloads/AutoQuote_AU_BMW_3Series_Proof.pdf',
       '/downloads/AutoQuote_AU_Platform_Specifications.pdf',
+      '/manifest.webmanifest',
+      '/icon-192.png',
+      '/icon-512.png',
     ];
 
     for (const route of publicRoutes) {
@@ -285,6 +288,25 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     assert.equal(desktopCheck.hasH1Space, true, 'H1 must have proper space between Repair and with');
     assert.equal(desktopCheck.hasCallLink, true, 'Footer must include Call Desk link');
     assert.equal(desktopCheck.hasWaLink, true, 'Footer must include WhatsApp link');
+
+    // Regression guard: Clicking "Download Windows App" on public landing MUST open visible install modal + shortcut button (never silent!)
+    const winInstallModal = await cdp.evalJs(`
+      const dlBtn = Array.from(document.querySelectorAll('button')).find(b => /Download Windows App/i.test(b.textContent || ''));
+      dlBtn?.click();
+      await new Promise(r => setTimeout(r, 200));
+      const modal = document.querySelector('[aria-label="Install AutoQuote AU Windows Desktop App"]');
+      const modalTxt = modal?.innerText || '';
+      const closeBtn = modal?.querySelector('button[type="button"]');
+      closeBtn?.click();
+      return {
+        clicked: Boolean(dlBtn),
+        openedModal: Boolean(modal),
+        hasShortcutBtn: /Download Desktop Shortcut/i.test(modalTxt),
+      };
+    `);
+    assert.equal(winInstallModal.openedModal, true, 'Download Windows App must open visible install dialog on LandingHome');
+    assert.equal(winInstallModal.hasShortcutBtn, true, 'Install dialog must offer 1-click Desktop Shortcut (.url) download');
+
     assert.equal(cdp.runtimeErrors.length, 0, `Desktop landing errors: ${cdp.runtimeErrors.join('; ')}`);
     assert.equal(cdp.failedRequests.length, 0, `Desktop failed requests: ${JSON.stringify(cdp.failedRequests)}`);
 
