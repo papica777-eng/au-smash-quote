@@ -1154,3 +1154,57 @@ export async function submitPartnerFeedbackWithServer(payload: {
     return { ok: false, error: 'Network error while sending feedback.' };
   }
 }
+
+// ── Grounded AI Navigation Assistant ("AQ Guide") ───────────────────────────
+
+export interface AssistantAction {
+  label: string;
+  type: 'tab' | 'auth' | 'url' | 'feedback';
+  target: string;
+}
+
+export interface AssistantAskResponse {
+  ok: boolean;
+  reply: string;
+  actions: AssistantAction[];
+  source: string;
+  intent: string;
+  grounded: boolean;
+  guardrailTriggered?: boolean;
+  error?: string;
+}
+
+export async function askAssistantWithServer(payload: {
+  question: string;
+  context: 'landing' | 'app';
+  activeTab?: string;
+}): Promise<AssistantAskResponse> {
+  try {
+    const res = await apiFetch('/api/assistant/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as AssistantAskResponse;
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        reply: data.error || 'AQ Guide is temporarily unavailable. Please try again in a moment.',
+        actions: [],
+        source: 'client-error',
+        intent: 'ERROR',
+        grounded: true,
+      };
+    }
+    return data;
+  } catch {
+    return {
+      ok: false,
+      reply: 'Cannot reach AQ Guide right now. Check your connection or contact Melbourne Desk on +61 423 269 586.',
+      actions: [],
+      source: 'client-error',
+      intent: 'ERROR',
+      grounded: true,
+    };
+  }
+}

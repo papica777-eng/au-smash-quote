@@ -45,6 +45,8 @@ services:
       - "STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}"
       - "ADMIN_EMAIL=${ADMIN_EMAIL}"
       - "ADMIN_PASSWORD=${ADMIN_PASSWORD}"
+      - "GEMINI_API_KEY=${GEMINI_API_KEY}"
+      - "GEMINI_MODEL=${GEMINI_MODEL}"
     params:
       storage:
         data:

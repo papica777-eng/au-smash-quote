@@ -66,6 +66,7 @@ import {
 } from './stripe.mjs';
 import { parseAustralianQuotePdf } from './pdf-parser.mjs';
 import { analyzeDamagePayloadOnServer, analyzeNeuralVisionOnServer } from './vision-engine.mjs';
+import { askAutoQuoteAssistant } from './assistant-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -91,6 +92,26 @@ loadDotEnv(ENV_PATH);
 
 const PORT = Number(process.env.PORT || process.env.PROXY_PORT || 4323);
 const HOST = process.env.HOST || '0.0.0.0';
+const assistantIpBuckets = new Map();
+
+function allowAssistantRequest(req) {
+  const ip =
+    String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon')
+      .split(',')[0]
+      .trim() || 'anon';
+  const now = Date.now();
+  const prev = assistantIpBuckets.get(ip) || [];
+  const fresh = prev.filter((t) => now - t < 60_000);
+  if (fresh.length >= 20) return false;
+  fresh.push(now);
+  assistantIpBuckets.set(ip, fresh);
+  if (assistantIpBuckets.size > 2000) {
+    for (const [k, arr] of assistantIpBuckets.entries()) {
+      if (!arr.length || now - arr[arr.length - 1] > 60_000) assistantIpBuckets.delete(k);
+    }
+  }
+  return true;
+}
 const EBAY_ENV = (process.env.EBAY_ENV || 'production').toLowerCase();
 const APP_ID = process.env.EBAY_PRD_APP_ID || '';
 const CERT_ID = process.env.EBAY_PRD_CERT_ID || '';
@@ -649,6 +670,35 @@ export function startServer() {
         plans: listPublicPaidPlans(),
         allTiers: SAAS_PLANS,
       });
+      return;
+    }
+
+    // Public & Authenticated Grounded AI Navigation Assistant ("AQ Guide")
+    if (reqUrl.pathname === '/api/assistant/ask' && req.method === 'POST') {
+      if (!allowAssistantRequest(req)) {
+        sendJson(res, 429, {
+          ok: false,
+          error: 'Too many assistant requests. Please wait a minute and try again.',
+        });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req, 16 * 1024);
+        const actor = resolveRequestActor(req);
+        const isLoggedIn = Boolean(actor.licCheck?.valid || actor.userRow);
+        const result = await askAutoQuoteAssistant({
+          question: body.question || '',
+          context: isLoggedIn && body.context === 'app' ? 'app' : 'landing',
+          activeTab: String(body.activeTab || 'editor'),
+          tier: isLoggedIn ? String(actor.licCheck?.tier || '') : '',
+        });
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 400, {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Assistant request failed.',
+        });
+      }
       return;
     }
 

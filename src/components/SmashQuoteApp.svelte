@@ -49,6 +49,7 @@
   } from '../lib/wasmEngine';
   import type { SmashWasmEngine } from '../lib/wasmEngine';
   import AqBrandMark from './AqBrandMark.svelte';
+  import AqAssistantWidget from './AqAssistantWidget.svelte';
   import AdminPanel from './AdminPanel.svelte';
   import BillingPanel from './BillingPanel.svelte';
   import DamagePhotosPanel from './DamagePhotosPanel.svelte';
@@ -1194,6 +1195,15 @@
   open={legalOpen}
   initialSection={legalSection}
   onClose={() => (legalOpen = false)}
+/>
+
+<AqAssistantWidget
+  variant="workbench"
+  context="app"
+  {activeTab}
+  tier={licenseSession?.tier || ''}
+  onNavigateTab={(t) => (activeTab = t as TabId)}
+  onOpenFeedback={() => (feedbackOpen = true)}
 />
 
 {#if feedbackOpen}

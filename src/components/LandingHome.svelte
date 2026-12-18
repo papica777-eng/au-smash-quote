@@ -1,5 +1,6 @@
 <script lang="ts">
   import AqBrandMark from './AqBrandMark.svelte';
+  import AqAssistantWidget from './AqAssistantWidget.svelte';
   import CollisionCockpit3D from './CollisionCockpit3D.svelte';
   import LegalComplianceModal from './LegalComplianceModal.svelte';
   import { trackAutoQuoteEvent } from '../lib/analytics';
@@ -634,6 +635,12 @@
   open={legalOpen}
   initialSection={legalSection}
   onClose={() => (legalOpen = false)}
+/>
+
+<AqAssistantWidget
+  variant="obsidian"
+  context="landing"
+  onOpenAuth={(tab) => onOpenAuth(tab)}
 />
 
 <style lang="scss">

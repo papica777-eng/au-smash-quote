@@ -84,6 +84,8 @@ async function main() {
     'STRIPE_WEBHOOK_SECRET',
     'ADMIN_EMAIL',
     'ADMIN_PASSWORD',
+    'GEMINI_API_KEY',
+    'GEMINI_MODEL',
   ]) {
     sdl = sdl.replaceAll(`\${${k}}`, process.env[k] || '');
   }
