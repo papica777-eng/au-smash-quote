@@ -538,12 +538,14 @@ function boxSpecularGlareRatio(rgbBuf, origW, origH, b) {
  * Calibrated against CarDD glass_shatter corpus (96.4% true recall, 0% foliage FP).
  */
 function isWindscreenSkyFoliageReflection(rgbBuf, origW, origH, b) {
-  const x0 = Math.max(0, Math.min(origW - 3, Math.floor(b[0] * origW)));
-  const y0 = Math.max(0, Math.min(origH - 3, Math.floor(b[1] * origH)));
-  const x1 = Math.max(x0 + 3, Math.min(origW - 2, Math.ceil(b[2] * origW)));
-  const y1 = Math.max(y0 + 3, Math.min(origH - 2, Math.ceil(b[3] * origH)));
-  const stepX = Math.max(2, Math.floor((x1 - x0) / 96));
-  const stepY = Math.max(2, Math.floor((y1 - y0) / 64));
+  // Scale-invariant gradient stride: 1px at <= 900px width (browser 960px canvas), 2px at ~1800px+
+  const dpx = Math.max(1, Math.round(origW / 900));
+  const x0 = Math.max(0, Math.min(origW - dpx - 1, Math.floor(b[0] * origW)));
+  const y0 = Math.max(0, Math.min(origH - dpx - 1, Math.floor(b[1] * origH)));
+  const x1 = Math.max(x0 + dpx + 1, Math.min(origW - dpx, Math.ceil(b[2] * origW)));
+  const y1 = Math.max(y0 + dpx + 1, Math.min(origH - dpx, Math.ceil(b[3] * origH)));
+  const stepX = Math.max(1, Math.floor((x1 - x0) / 96));
+  const stepY = Math.max(1, Math.floor((y1 - y0) / 64));
   let tot = 0;
   let skyLike = 0;
   let dark = 0;
@@ -561,8 +563,8 @@ function isWindscreenSkyFoliageReflection(rgbBuf, origW, origH, b) {
       const sat = cmax > 0.001 ? (cmax - cmin) / cmax : 0;
       if (lum > 0.72 && sat < 0.16) skyLike++;
       if (lum < 0.25) dark++;
-      const ix = (y * origW + x + 2) * 3;
-      const iy = ((y + 2) * origW + x) * 3;
+      const ix = (y * origW + x + dpx) * 3;
+      const iy = ((y + dpx) * origW + x) * 3;
       const lx = (0.2126 * rgbBuf[ix] + 0.7152 * rgbBuf[ix + 1] + 0.0722 * rgbBuf[ix + 2]) / 255;
       const ly = (0.2126 * rgbBuf[iy] + 0.7152 * rgbBuf[iy + 1] + 0.0722 * rgbBuf[iy + 2]) / 255;
       const grad = Math.abs(lum - lx) + Math.abs(lum - ly);
@@ -841,12 +843,12 @@ export async function analyzeImageOnServerNeural(imageInput, zoneHint = '') {
     });
   }
 
-  // Front-corner convergence impact: when Bonnet + Front Guard + Front Bumper all sustain
-  // impact damage on the front corner, the Headlamp Assembly sitting at their junction is compromised.
+  // Front-corner convergence impact: when Bonnet + Front Guard both sustain impact damage
+  // in a front collision, the Headlamp Assembly wedged between them is compromised.
   if (
+    inferredZone === 'Front' &&
     panelMap.has('FR-BONNET') &&
     panelMap.has('FR-GUARD') &&
-    panelMap.has('FR-BUMP') &&
     !panelMap.has('FR-HEADL')
   ) {
     const cornerPeak = Math.max(

@@ -236,12 +236,12 @@ export interface IssuedLicenseResponse {
 /**
  * Resolves the API origin automatically:
  * - In local `astro dev` (port 4325 / 4322 / 4321), targets `http://127.0.0.1:4323`.
- * - In unified production (`https://autoquote.digitalworldau.com` or `http://127.0.0.1:4323`), uses same-origin `''`.
+ * - In unified production (`https://autoquoteservice.com.au` or any unified Node server port), uses same-origin `''`.
  */
 export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return 'http://127.0.0.1:4323';
   const { hostname, port } = window.location;
-  if ((hostname === 'localhost' || hostname === '127.0.0.1') && port !== '4323' && port !== '') {
+  if ((hostname === 'localhost' || hostname === '127.0.0.1') && (port === '4325' || port === '4322' || port === '4321')) {
     return 'http://127.0.0.1:4323';
   }
   return '';

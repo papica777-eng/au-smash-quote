@@ -80,6 +80,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const EBAY_ENV = (process.env.EBAY_ENV || 'production').toLowerCase();
 const APP_ID = process.env.EBAY_PRD_APP_ID || '';
 const CERT_ID = process.env.EBAY_PRD_CERT_ID || '';
+const isEbayConfigured = () => Boolean(APP_ID && CERT_ID);
 
 const EBAY_TOKEN_URL =
   EBAY_ENV === 'sandbox'

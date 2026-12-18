@@ -19,6 +19,7 @@
     "preview": "astro preview --port 4325",
     "check": "astro check",
     "test": "node --test tests/engine.test.mjs",
+    "test:e2e": "node --test tests/e2e.brutal.test.mjs",
     "benchmark:vision": "node server/vision-benchmark.mjs",
     "capture:ui": "bun server/cdp-capture.mjs",
     "export:client-pdf": "bun server/export-client-pdf.mjs",

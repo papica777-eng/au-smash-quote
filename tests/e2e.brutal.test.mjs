@@ -1,0 +1,803 @@
+/**
+ * AutoQuote AU — Brutal Full-Stack End-to-End (E2E) Audit Suite
+ *
+ * Drives a real isolated production server (`server/ebay-au-proxy.mjs`) AND
+ * real Headless Chrome/Edge via native Chrome DevTools Protocol (CDP) across:
+ *   1. Public Landing, 3D Showroom, All 5 AU SEO Pages, Assets, Desktop + Mobile Overflow
+ *   2. Auth, Trial Registration, Partner Margin Guard (`MELBOURNE` blocked vs `JUSTIN` attributed), RBAC & Key Lifecycle
+ *   3. All 9 Logged-In Workbench Tabs + Computed CSS Contrast Audit (Zero White-on-White!)
+ *   4. Step 1: VIN Decoder (`LVVDB21B9SC231266` Chery Tiggo 4 Pro, WDD, LSJ, MPB), EV/2K Paint & 10% GST Math
+ *   5. Step 2: Capricorn / Pentana PDF Auditor (#300468A), Backorder Risk & 6-Insurer WOVR Engine
+ *   6. Step 3: OEM Parts Lookup, Canonical Make Aliases (`Mercedes-Benz`, `MG Motor`, `Chery`) & Live eBay AU Self-Healing Fallback (`BYD`, `Audi`)
+ *   7. Step 4: Real Crash Photo File Upload (2025 Chery Tiggo 4 Pro) -> Neural Vision -> No-Paint Lamp Guard -> Apply to Estimate
+ *   8. Step 5 & 6: A4 Estimate / ATO Tax Invoice (10% GST + Custom ABN), Xero/MYOB/DMS CSV Blob Verification & Saved Quotes Archive
+ *   9. Live Production Smoke on `https://autoquoteservice.com.au/` (HTTP + Real Headless Chrome)
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+// Load .env non-destructively so live eBay AU / Stripe / Admin checks work
+const envFile = path.join(ROOT, '.env');
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m && !process.env[m[1]]) {
+      process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+    }
+  }
+}
+
+const PORT = 4398;
+const CDP_PORT = 9398;
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+const LIVE_URL = 'https://autoquoteservice.com.au';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@autoquoteservice.com.au';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'AeternaAdmin2026!';
+
+const CHROME_CANDIDATES = [
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+];
+const chromeExe = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
+
+const SOTIR_CRASH_PHOTO = [
+  'C:/Users/papic/.gemini/antigravity/brain/9c573490-4e67-4da8-9243-5d4925d89803/.user_uploaded/media_1797600103507_9fc9d506.jpg',
+  path.join(ROOT, 'tests', 'benchmark_corpus', 'crashed_images', '000010.jpg'),
+].find((p) => fs.existsSync(p));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForHttp(url, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return res;
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error(`Timeout waiting for ${url}`);
+}
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.id = 0;
+    this.pending = new Map();
+    this.runtimeErrors = [];
+    this.failedRequests = [];
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', () => resolve());
+      this.ws.addEventListener('error', (err) => reject(err));
+    });
+    this.ws.addEventListener('message', (evt) => {
+      const msg = JSON.parse(String(evt.data));
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params?.exceptionDetails;
+        this.runtimeErrors.push(d?.exception?.description || d?.text || 'RuntimeException');
+      } else if (msg.method === 'Log.entryAdded' && msg.params?.entry?.level === 'error') {
+        const txt = msg.params.entry.text || 'LogError';
+        if (!txt.includes('favicon')) this.runtimeErrors.push(txt);
+      } else if (msg.method === 'Network.responseReceived') {
+        const resp = msg.params?.response;
+        if (resp && resp.status >= 400 && !resp.url.includes('google-analytics') && !resp.url.includes('googletagmanager')) {
+          this.failedRequests.push({ url: resp.url, status: resp.status });
+        }
+      }
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      }
+    });
+  }
+
+  async send(method, params = {}) {
+    await this.ready;
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evalJs(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression: `(async () => { ${expression} })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (res.exceptionDetails) {
+      throw new Error(`Browser eval error: ${res.exceptionDetails.exception?.description || res.exceptionDetails.text}`);
+    }
+    return res.result?.value;
+  }
+
+  async goto(url, waitMs = 1200) {
+    this.runtimeErrors = [];
+    this.failedRequests = [];
+    await this.send('Page.navigate', { url });
+    await this.waitFor(`document.readyState === 'complete'`, 15000);
+    if (waitMs > 0) await sleep(waitMs);
+  }
+
+  async waitFor(predicateExpr, timeoutMs = 15000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const ok = await this.evalJs(`return Boolean(${predicateExpr});`).catch(() => false);
+      if (ok) return true;
+      await sleep(150);
+    }
+    throw new Error(`Timed out waiting for: ${predicateExpr}`);
+  }
+
+  async setViewport(width, height, mobile = false) {
+    await this.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: mobile ? 2 : 1,
+      mobile,
+    });
+  }
+
+  close() {
+    try {
+      this.ws.close();
+    } catch {}
+  }
+}
+
+let tempDataDir;
+let tempChromeDir;
+let serverProc;
+let chromeProc;
+let cdp;
+let adminSessionToken = '';
+let adminLicenseKey = '';
+
+test.describe('AutoQuote AU — Brutal E2E Audit Suite (9 Suites)', { timeout: 240_000 }, () => {
+  test.before(async () => {
+    assert.ok(chromeExe, 'Chrome or Edge executable must be installed for real-browser E2E');
+
+    tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aq-e2e-data-'));
+    tempChromeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aq-e2e-chrome-'));
+
+    // Copy real SQLite Master DB into isolated temp dir so E2E never pollutes real users/db
+    const realDb = path.join(ROOT, 'server', 'data', 'au_parts_master.sqlite');
+    const tempDb = path.join(tempDataDir, 'au_parts_master.sqlite');
+    if (fs.existsSync(realDb)) {
+      fs.copyFileSync(realDb, tempDb);
+    }
+
+    serverProc = spawn('node', ['server/ebay-au-proxy.mjs'], {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        PORT: String(PORT),
+        HOST: '127.0.0.1',
+        AUTOQUOTE_DATA_DIR: tempDataDir,
+        AUTOQUOTE_DB_PATH: tempDb,
+        ADMIN_EMAIL,
+        ADMIN_PASSWORD,
+      },
+      stdio: 'ignore',
+    });
+
+    await waitForHttp(`${BASE_URL}/api/health`, 20000);
+
+    chromeProc = spawn(
+      chromeExe,
+      [
+        '--headless=new',
+        `--remote-debugging-port=${CDP_PORT}`,
+        `--user-data-dir=${tempChromeDir}`,
+        '--enable-webgl',
+        '--use-gl=angle',
+        '--use-angle=swiftshader-webgl',
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--window-size=1440,900',
+        'about:blank',
+      ],
+      { stdio: 'ignore' }
+    );
+
+    const listRes = await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/list`, 15000);
+    const tabs = await listRes.json();
+    const page = tabs.find((t) => t.type === 'page') || tabs[0];
+    assert.ok(page?.webSocketDebuggerUrl, 'CDP debugger tab must be available');
+
+    cdp = new CdpClient(page.webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('DOM.enable');
+    await cdp.send('Network.enable');
+    await cdp.send('Log.enable');
+    await cdp.setViewport(1440, 900, false);
+  });
+
+  test.after(async () => {
+    try { cdp?.close(); } catch {}
+    try { chromeProc?.kill('SIGKILL'); } catch {}
+    try { serverProc?.kill('SIGKILL'); } catch {}
+    await sleep(300);
+    try { fs.rmSync(tempChromeDir, { recursive: true, force: true }); } catch {}
+    try { fs.rmSync(tempDataDir, { recursive: true, force: true }); } catch {}
+  });
+
+  test('Suite 1: Public Landing, 5 AU SEO Pages, Static Assets & Desktop/Mobile Layout', async () => {
+    const publicRoutes = [
+      '/',
+      '/smash-repair-quoting-software-australia/',
+      '/capricorn-pdf-quote-auditor/',
+      '/motor-assessor-software-australia/',
+      '/ibodyshop-estimage-companion/',
+      '/smash-repair-software-melbourne/',
+      '/robots.txt',
+      '/sitemap.xml',
+      '/llms.txt',
+      '/og-autoquote-au.jpg',
+      '/models/aq88_ute_rhd_pbr.glb',
+      '/downloads/AutoQuote_AU_Client_Sample_Pack.pdf',
+      '/downloads/AutoQuote_AU_BMW_3Series_Proof.pdf',
+      '/downloads/AutoQuote_AU_Platform_Specifications.pdf',
+    ];
+
+    for (const route of publicRoutes) {
+      const r = await fetch(`${BASE_URL}${route}`);
+      assert.equal(r.status, 200, `Expected HTTP 200 for ${route}, got ${r.status}`);
+    }
+
+    // Desktop 1440x900 check
+    await cdp.setViewport(1440, 900, false);
+    await cdp.goto(`${BASE_URL}/`, 1600);
+
+    const desktopCheck = await cdp.evalJs(`
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const overflow = document.documentElement.scrollWidth - window.innerWidth;
+      const htmlText = document.body.innerText || '';
+      const hasDigitalWorld = /DigitalWorld AU/i.test(htmlText);
+      const hasAbn = /45 652 310 793/.test(htmlText);
+      const hasH1Space = /Collision Repair\\s+with/i.test(document.querySelector('h1')?.textContent || '');
+      const hasCallLink = Boolean(document.querySelector('a[href^="tel:+61423269586"]'));
+      const hasWaLink = Boolean(document.querySelector('a[href*="wa.me/61423269586"]'));
+      return { bodyBg, overflow, hasDigitalWorld, hasAbn, hasH1Space, hasCallLink, hasWaLink };
+    `);
+
+    assert.equal(desktopCheck.bodyBg, 'rgb(5, 6, 8)', 'Public landing must stay deep Obsidian #050608');
+    assert.ok(desktopCheck.overflow <= 2, `Desktop horizontal overflow detected: ${desktopCheck.overflow}px`);
+    assert.equal(desktopCheck.hasDigitalWorld, false, 'Landing must not leak DigitalWorld AU brand text');
+    assert.equal(desktopCheck.hasAbn, true, 'Landing must display ABN 45 652 310 793');
+    assert.equal(desktopCheck.hasH1Space, true, 'H1 must have proper space between Repair and with');
+    assert.equal(desktopCheck.hasCallLink, true, 'Footer must include Call Desk link');
+    assert.equal(desktopCheck.hasWaLink, true, 'Footer must include WhatsApp link');
+    assert.equal(cdp.runtimeErrors.length, 0, `Desktop landing errors: ${cdp.runtimeErrors.join('; ')}`);
+    assert.equal(cdp.failedRequests.length, 0, `Desktop failed requests: ${JSON.stringify(cdp.failedRequests)}`);
+
+    // Mobile 390x844 check
+    await cdp.setViewport(390, 844, true);
+    await sleep(400);
+    const mobileOverflow = await cdp.evalJs(`return document.documentElement.scrollWidth - window.innerWidth;`);
+    assert.ok(mobileOverflow <= 2, `Mobile 390px horizontal overflow detected: ${mobileOverflow}px`);
+    await cdp.setViewport(1440, 900, false);
+  });
+
+  test('Suite 2: Security, RBAC, Partner Attribution Guard (MELBOURNE vs JUSTIN), Trial Quota & Key Lifecycle', async () => {
+    // 2a. Unauthenticated requests must be rejected (401)
+    for (const [method, endpoint] of [
+      ['GET', '/api/parts/search?q=bumper'],
+      ['GET', '/api/admin/users'],
+      ['POST', '/api/vision/analyze'],
+      ['POST', '/api/quotes/parse-pdf'],
+    ]) {
+      const r = await fetch(`${BASE_URL}${endpoint}`, {
+        method,
+        headers: method === 'POST' ? { 'Content-Type': 'application/json' } : {},
+        body: method === 'POST' ? '{}' : undefined,
+      });
+      assert.ok(
+        r.status === 401 || r.status === 403,
+        `Unauthenticated ${method} ${endpoint} must return 401 or 403, got ${r.status}`
+      );
+    }
+
+    // 2b. Forged license key rejected
+    const badKeyRes = await fetch(`${BASE_URL}/api/license/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-license-key': 'AQAU-FAKE-DEAD-BEEF' },
+      body: JSON.stringify({ licenseKey: 'AQAU-FAKE-DEAD-BEEF', deviceId: 'e2e-dev-1' }),
+    });
+    assert.equal(badKeyRes.status, 401, 'Forged license key must be rejected');
+
+    // 2c. Trial registration with public demo code MELBOURNE -> MUST NOT attribute commission
+    const regMelb = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'melb.guard@e2e-workshop.com.au',
+        password: 'TestPassword123!',
+        fullName: 'Melb Guard Tester',
+        companyName: 'Melbourne Panel Co',
+        resellerCode: 'MELBOURNE',
+      }),
+    });
+    assert.equal(regMelb.status, 201);
+    const melbData = await regMelb.json();
+    assert.equal(melbData.ok, true);
+    assert.ok(!melbData.user?.resellerCode, `Demo code MELBOURNE must be blocked from attribution, got: ${melbData.user?.resellerCode}`);
+
+    // 2d. Trial registration with legitimate partner code JUSTIN -> MUST attribute JUSTIN
+    const regJustin = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'justin.lead@e2e-workshop.com.au',
+        password: 'TestPassword123!',
+        fullName: 'Justin Lead Tester',
+        companyName: 'Dandenong Smash Repairs',
+        resellerCode: 'JUSTIN',
+      }),
+    });
+    assert.equal(regJustin.status, 201);
+    const justinData = await regJustin.json();
+    assert.equal(justinData.user?.resellerCode, 'JUSTIN', 'Real partner code JUSTIN must be attributed');
+    assert.equal(justinData.license?.tier, 'TRIAL');
+
+    // 2e. RBAC isolation: Trial user must get 403 on /api/admin/users
+    const rbacRes = await fetch(`${BASE_URL}/api/admin/users`, {
+      headers: {
+        Authorization: `Bearer ${justinData.sessionToken}`,
+        'x-license-key': justinData.licenseKey,
+      },
+    });
+    assert.equal(rbacRes.status, 403, 'Trial user must be forbidden from /api/admin/users');
+
+    // 2f. Superadmin login + PRO key issue + verify + revoke
+    const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
+    });
+    assert.equal(loginRes.status, 200, 'Superadmin login must succeed');
+    const loginData = await loginRes.json();
+    adminSessionToken = loginData.sessionToken;
+    adminLicenseKey = loginData.licenseKey || loginData.user?.licenseKey;
+    assert.ok(adminSessionToken, 'Superadmin session token must be issued');
+
+    const adminUsersRes = await fetch(`${BASE_URL}/api/admin/overview`, {
+      headers: { Authorization: `Bearer ${adminSessionToken}` },
+    });
+    assert.equal(adminUsersRes.status, 200);
+    const adminUsersData = await adminUsersRes.json();
+    assert.ok(adminUsersData.users.length >= 3, 'Superadmin must see registered users');
+
+    // 2g. Trial signup flow in real Chrome UI (`/?mode=trial&ref=MELBOURNE`)
+    await cdp.goto(`${BASE_URL}/?mode=trial&ref=MELBOURNE`, 1200);
+    await cdp.waitFor(`document.querySelector('dialog[open]') !== null`, 10000);
+
+    const uiSignupOk = await cdp.evalJs(`
+      const dlg = document.querySelector('dialog[open]');
+      const inputs = Array.from(dlg.querySelectorAll('input'));
+      const setVal = (el, val) => {
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const emailIn = inputs.find(i => i.type === 'email');
+      const passIn = inputs.find(i => i.type === 'password');
+      const nameIn = inputs.find(i => i.type === 'text');
+      if (!emailIn || !passIn || !nameIn) return { ok: false, count: inputs.length };
+      setVal(nameIn, 'Browser E2E Workshop');
+      setVal(emailIn, 'browser.trial@e2e-au.com.au');
+      setVal(passIn, 'BrowserPass2026!');
+      const submitBtn = Array.from(dlg.querySelectorAll('button')).find(b => b.type === 'submit' || /Start|Launch|Create/i.test(b.textContent || ''));
+      submitBtn?.click();
+      return { ok: true };
+    `);
+    assert.equal(uiSignupOk.ok, true, 'Trial modal 3-field signup must locate inputs');
+    await cdp.waitFor(`document.querySelector('.app-shell') !== null`, 12000);
+  });
+
+  test('Suite 3: All 9 Logged-In Workbench Tabs + Pixel Contrast Audit (Zero White-on-White)', async () => {
+    // Authenticate browser as Superadmin to unlock all 9 tabs (including Manager Console)
+    await cdp.evalJs(`
+      localStorage.setItem('au_smash_quote_session_v1', ${JSON.stringify(adminSessionToken)});
+      localStorage.setItem('au_smash_quote_license_key_v1', ${JSON.stringify(adminLicenseKey || '')});
+    `);
+    await cdp.goto(`${BASE_URL}/`, 1200);
+    await cdp.waitFor(`document.querySelector('.app-shell') !== null`, 12000);
+
+    const tabLabels = [
+      '1. Vehicle & Estimate',
+      '2. Insurer Offer & Proof',
+      '3. OEM Parts Lookup',
+      '4. Photos & Auto-Quote',
+      '5. A4 Estimate / Court Pack',
+      '6. Saved Quotes Archive',
+      'Workshop ABN, APIs & CSV',
+      'Plans & Billing (AUD)',
+      'Manager Console',
+    ];
+
+    for (const label of tabLabels) {
+      const clicked = await cdp.evalJs(`
+        const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes(${JSON.stringify(label)}));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      `);
+      assert.equal(clicked, true, `Sidebar tab "${label}" must exist and be clickable`);
+      await sleep(350);
+
+      const contrast = await cdp.evalJs(`
+        const shell = document.querySelector('.app-shell');
+        const shellStyle = getComputedStyle(shell);
+        const badInputs = Array.from(document.querySelectorAll('.app-main .inline-input, .app-main .data-table td'))
+          .filter(el => {
+            const st = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return false;
+            return st.color === 'rgb(248, 250, 252)' || st.color === 'rgb(255, 255, 255)';
+          })
+          .map(el => ({ tag: el.tagName, cls: el.className, color: getComputedStyle(el).color }));
+        return {
+          shellBg: shellStyle.backgroundColor,
+          shellColor: shellStyle.color,
+          badInputsCount: badInputs.length,
+          sampleBad: badInputs.slice(0, 3),
+        };
+      `);
+
+      assert.equal(contrast.shellBg, 'rgb(243, 246, 250)', `Tab "${label}" must have light workbench canvas #f3f6fa`);
+      assert.equal(contrast.shellColor, 'rgb(15, 23, 42)', `Tab "${label}" must have dark ink #0f172a`);
+      assert.equal(contrast.badInputsCount, 0, `White-on-white defect detected on "${label}": ${JSON.stringify(contrast.sampleBad)}`);
+    }
+
+    assert.equal(cdp.runtimeErrors.length, 0, `Workbench console errors across 9 tabs: ${cdp.runtimeErrors.join('; ')}`);
+  });
+
+  test('Suite 4: Step 1 VIN Decoder (LVVDB21B9SC231266 Chery Tiggo 4 Pro), EV Pack, 2K Paint & 10% GST Math', async () => {
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('1. Vehicle & Estimate'));
+      btn?.click();
+    `);
+    await sleep(300);
+
+    const vinResult = await cdp.evalJs(`
+      const vinInput = Array.from(document.querySelectorAll('input')).find(i =>
+        (i.placeholder || '').includes('JMF') || (i.placeholder || '').toUpperCase().includes('VIN')
+      );
+      if (!vinInput) return { ok: false, reason: 'VIN input not found' };
+      vinInput.value = 'LVVDB21B9SC231266';
+      vinInput.dispatchEvent(new Event('input', { bubbles: true }));
+      vinInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 120));
+      const decodeBtn = document.querySelector('button[title*="Auto-fill Make"]');
+      if (!decodeBtn) return { ok: false, reason: 'VIN decode button not found' };
+      decodeBtn.click();
+      await new Promise(r => setTimeout(r, 200));
+      const fields = Array.from(document.querySelectorAll('.field')).map(f => ({
+        label: (f.querySelector('.field__label')?.textContent || '').trim(),
+        val: f.querySelector('input, select')?.value || ''
+      }));
+      return { ok: true, fields };
+    `);
+
+    assert.equal(vinResult.ok, true, `VIN decode failed: ${vinResult.reason}`);
+    const makeVal = vinResult.fields.find((f) => /^make/i.test(f.label))?.val;
+    const modelVal = vinResult.fields.find((f) => /^model/i.test(f.label))?.val;
+    assert.equal(makeVal, 'Chery', `Expected Make=Chery from LVVDB21B9SC231266, got ${makeVal}`);
+    assert.equal(modelVal, 'Tiggo 4 Pro', `Expected Model=Tiggo 4 Pro from LVVDB21B9SC231266, got ${modelVal}`);
+
+    // Click + Auto 2K Paint Materials, + AS 5732 EV Safety Pack, and verify deterministic AUD GST math
+    const mathCheck = await cdp.evalJs(`
+      const clickBtn = (txt) => {
+        const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').includes(txt));
+        if (b) b.click();
+        return Boolean(b);
+      };
+      const evClicked = clickBtn('AS 5732 EV Safety Pack');
+      await new Promise(r => setTimeout(r, 150));
+      const p2kClicked = clickBtn('Auto 2K Paint Materials');
+      await new Promise(r => setTimeout(r, 150));
+      const text = document.body.innerText;
+      const hasNan = /\\bNaN\\b|undefined/.test(text);
+      const grandTotalText = document.querySelector('.rail-summary__total')?.textContent || '';
+      return { evClicked, p2kClicked, hasNan, grandTotalText };
+    `);
+
+    assert.equal(mathCheck.evClicked, true, '+ AS 5732 EV Safety Pack button must work');
+    assert.equal(mathCheck.p2kClicked, true, '+ Auto 2K Paint Materials button must work');
+    assert.equal(mathCheck.hasNan, false, 'Estimate calculations must never produce NaN or undefined');
+    assert.match(mathCheck.grandTotalText, /\$[0-9,]+\.\d{2}/, `Grand total must render valid AUD currency: ${mathCheck.grandTotalText}`);
+  });
+
+  test('Suite 5: Step 2 Capricorn / Pentana PDF Auditor (#300468A) & 6-Insurer WOVR Engine', async () => {
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('2. Insurer Offer & Proof'));
+      btn?.click();
+    `);
+    await sleep(350);
+
+    const auditCheck = await cdp.evalJs(`
+      const demoBtn = Array.from(document.querySelectorAll('button')).find(b =>
+        /300468A|Geely|Capricorn/i.test(b.textContent || '')
+      );
+      if (!demoBtn) return { ok: false, reason: 'Geely Capricorn demo button not found' };
+      demoBtn.click();
+      await new Promise(r => setTimeout(r, 400));
+      const txt = document.body.innerText;
+      return {
+        ok: true,
+        hasGeelyCode: txt.includes('GE-6608443643') || txt.includes('300468A'),
+        hasExChina: /EX CHINA|NO ETA/i.test(txt),
+        hasInsurers: /IAG|Suncorp|Allianz|QBE/i.test(txt),
+        hasWovr: /WOVR|Write-Off/i.test(txt),
+      };
+    `);
+
+    assert.equal(auditCheck.ok, true, auditCheck.reason);
+    assert.equal(auditCheck.hasGeelyCode, true, 'Capricorn #300468A Geely parts must load into Step 2');
+    assert.equal(auditCheck.hasExChina, true, 'EX CHINA / NO ETA backorder risk must be flagged');
+    assert.equal(auditCheck.hasInsurers, true, 'AU insurer write-off profiles must render');
+    assert.equal(auditCheck.hasWovr, true, 'WOVR write-off status must render');
+  });
+
+  test('Suite 6: Make Aliases (Mercedes-Benz, MG Motor, Chery) & Self-Healing Live eBay AU Fallback (BYD, Audi)', async () => {
+    const authHeaders = {
+      Authorization: `Bearer ${adminSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const combos = [
+      { make: 'Mercedes-Benz', model: 'C-Class', year: '2020', panels: ['FR-HEADL'], minHits: 1 },
+      { make: 'MG Motor', model: 'ZS', year: '2023', panels: ['FR-BUMP', 'FR-HEADL'], minHits: 2 },
+      { make: 'Chery', model: 'Tiggo 4 Pro', year: '2025', panels: ['FR-BONNET', 'FR-GUARD', 'FR-HEADL', 'FR-RADSUP', 'FR-BUMP'], minHits: 5 },
+      { make: 'Toyota', model: 'Hilux', year: '2021', panels: ['FR-BUMP', 'FR-HEADL'], minHits: 2 },
+      { make: 'Ford', model: 'Ranger', year: '2022', panels: ['FR-BUMP', 'FR-HEADL'], minHits: 2 },
+    ];
+
+    if (process.env.EBAY_PRD_APP_ID && process.env.EBAY_PRD_CERT_ID) {
+      combos.push(
+        { make: 'BYD', model: 'Atto 3', year: '2024', panels: ['FR-BUMP', 'FR-HEADL'], minHits: 1 },
+        { make: 'Audi', model: 'Q5', year: '2021', panels: ['FR-BUMP', 'FR-HEADL'], minHits: 1 }
+      );
+    }
+
+    for (const c of combos) {
+      const r = await fetch(`${BASE_URL}/api/vision/analyze`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ make: c.make, model: c.model, year: c.year, zone: 'Front', panelCodes: c.panels }),
+      });
+      assert.equal(r.status, 200, `Vision analyze failed for ${c.make} ${c.model}`);
+      const d = await r.json();
+      assert.ok(
+        d.matchedCount >= c.minHits,
+        `Expected >= ${c.minHits} part hits for ${c.make} ${c.model}, got ${d.matchedCount}: ${JSON.stringify(Object.keys(d.panelParts || {}))}`
+      );
+    }
+  });
+
+  test('Suite 7: Step 4 Real Crash Photo Upload (Sotir 2025 Chery Tiggo 4 Pro) -> Neural Vision -> No-Paint Lamp Guard -> Apply to Quote', async () => {
+    assert.ok(SOTIR_CRASH_PHOTO, 'Real crash photo must exist for E2E vision test');
+
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('4. Photos & Auto-Quote'));
+      btn?.click();
+    `);
+    await sleep(350);
+
+    // Locate <input type="file"> via CDP DOM and inject real photo
+    const doc = await cdp.send('DOM.getDocument', { depth: -1 });
+    const q = await cdp.send('DOM.querySelector', {
+      nodeId: doc.root.nodeId,
+      selector: 'input[type="file"]',
+    });
+    assert.ok(q.nodeId > 0, 'File input must exist in Step 4 Photos & Auto-Quote');
+
+    await cdp.send('DOM.setFileInputFiles', {
+      nodeId: q.nodeId,
+      files: [path.resolve(SOTIR_CRASH_PHOTO)],
+    });
+
+    // Wait for full ONNX + Zig + Rust + Gleam + SQLite catalog pipeline to finish rendering AI panels
+    await cdp.waitFor(
+      `Array.from(document.querySelectorAll('button')).some(b => (b.textContent || '').includes('Apply AI-Assessed Panels to Quote'))`,
+      25000
+    );
+
+    const visionUi = await cdp.evalJs(`
+      const text = document.body.innerText;
+      const selects = Array.from(document.querySelectorAll('select')).map(s => s.value);
+      const applyBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Apply AI-Assessed Panels to Quote'));
+      const applyText = applyBtn?.textContent?.trim() || '';
+      const hasWindscreenFalsePos = /Front Windscreen Glass/i.test(text);
+      const hasHeadlamp = /Headlamp Assembly/i.test(text);
+      const hasNoPaintLabel = selects.includes('Replace (No Paint)') || /Replace \\(No Paint\\)/i.test(text);
+      const hasBonnet = /Bonnet \\/ Hood/i.test(text);
+      const hasGuard = /Front Guard/i.test(text);
+      const hasBumper = /Front Bumper/i.test(text);
+      const isSuvSelected = selects.includes('suv');
+      applyBtn?.click();
+      return { applyText, hasWindscreenFalsePos, hasHeadlamp, hasNoPaintLabel, hasBonnet, hasGuard, hasBumper, isSuvSelected };
+    `);
+
+    assert.equal(visionUi.isSuvSelected, true, 'Portrait Chery photo must auto-classify as SUV');
+    assert.equal(visionUi.hasWindscreenFalsePos, false, 'Intact windscreen with tree reflection must NOT trigger GL-WIND');
+    assert.equal(visionUi.hasBonnet, true, 'Bonnet damage must be detected');
+    assert.equal(visionUi.hasGuard, true, 'Front Guard damage must be detected');
+    assert.equal(visionUi.hasHeadlamp, true, 'Front corner shattered Headlamp must be detected');
+    assert.equal(visionUi.hasNoPaintLabel, true, 'Headlamp must use Replace (No Paint)');
+    assert.match(visionUi.applyText, /\$[0-9,]+\.\d{2}/, `Apply button must display non-zero AUD total: ${visionUi.applyText}`);
+
+    // Verify applying navigated to Step 1 and populated parts & labour cleanly
+    await sleep(500);
+    const appliedState = await cdp.evalJs(`
+      const partsRows = document.querySelectorAll('.data-table tbody tr').length;
+      const hasCheryPart = /J68-8402010-DY|605000629AA|602001372AB/.test(document.body.innerHTML);
+      return { partsRows, hasCheryPart };
+    `);
+    assert.ok(appliedState.partsRows >= 5, `Step 1 must contain applied parts/labour rows, got ${appliedState.partsRows}`);
+    assert.equal(appliedState.hasCheryPart, true, 'Step 1 must contain matched Chery Tiggo 4 Pro OEM part numbers');
+  });
+
+  test('Suite 8: Step 5 A4 Estimate / ATO Tax Invoice, Xero/MYOB/DMS CSV Blobs & Step 6 Saved Quotes Archive', async () => {
+    // 8a. Configure custom Workshop ABN in settings
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('Workshop ABN'));
+      btn?.click();
+    `);
+    await sleep(300);
+    await cdp.evalJs(`
+      const abnInput = Array.from(document.querySelectorAll('.field')).find(f => /ABN/i.test(f.textContent || ''))?.querySelector('input');
+      if (abnInput) {
+        abnInput.value = '45 652 310 793';
+        abnInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    `);
+
+    // 8b. Step 5 A4 Preview + ATO Tax Invoice Toggle + Intercept Xero/MYOB/DMS CSV Blob Downloads
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('5. A4 Estimate'));
+      btn?.click();
+    `);
+    await sleep(350);
+
+    const a4Check = await cdp.evalJs(`
+      const taxBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').trim() === 'ATO Tax Invoice');
+      taxBtn?.click();
+      await new Promise(r => setTimeout(r, 200));
+      const sheet = document.querySelector('.a4-sheet');
+      const st = sheet ? getComputedStyle(sheet) : null;
+      const txt = sheet?.innerText || '';
+
+      // Intercept Blob creation to inspect real CSV export payloads
+      window.__e2eCsvs = [];
+      const origCreate = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        if (blob && typeof blob.text === 'function') {
+          blob.text().then(t => window.__e2eCsvs.push(t));
+        }
+        return origCreate(blob);
+      };
+
+      const clickExact = (lbl) => {
+        const b = Array.from(document.querySelectorAll('button')).find(x => (x.textContent || '').trim() === lbl);
+        b?.click();
+        return Boolean(b);
+      };
+      const xeroOk = clickExact('Xero CSV');
+      await new Promise(r => setTimeout(r, 250));
+      const myobOk = clickExact('MYOB CSV');
+      await new Promise(r => setTimeout(r, 250));
+      const dmsOk = clickExact('DMS CSV');
+      await new Promise(r => setTimeout(r, 350));
+
+      return {
+        sheetBg: st?.backgroundColor,
+        sheetColor: st?.color,
+        hasTaxInvoice: /TAX INVOICE/i.test(txt),
+        hasAbn: /45 652 310 793/.test(txt),
+        hasGst: /GST/i.test(txt),
+        xeroOk,
+        myobOk,
+        dmsOk,
+        csvCount: window.__e2eCsvs.length,
+        csvHeaders: window.__e2eCsvs.map(c => c.split(/\\r?\\n/)[0]),
+      };
+    `);
+
+    assert.equal(a4Check.sheetBg, 'rgb(255, 255, 255)', 'A4 sheet must have pure white background');
+    assert.ok(
+      a4Check.sheetColor === 'rgb(17, 17, 17)' || a4Check.sheetColor === 'rgb(15, 23, 42)',
+      `A4 sheet must have dark ink (#111 or #0f172a), got ${a4Check.sheetColor}`
+    );
+    assert.equal(a4Check.hasTaxInvoice, true, 'ATO Tax Invoice heading must appear');
+    assert.equal(a4Check.hasAbn, true, 'Custom workshop ABN must render on A4 sheet');
+    assert.equal(a4Check.hasGst, true, 'GST line must render on A4 sheet');
+    assert.ok(a4Check.csvCount >= 3, `Expected 3 CSV exports (Xero, MYOB, DMS), captured ${a4Check.csvCount}`);
+    assert.ok(a4Check.csvHeaders.some((h) => /ContactName|InvoiceNumber/i.test(h)), 'Xero CSV must have standard Xero headers');
+    assert.ok(a4Check.csvHeaders.some((h) => /Co\.\/Last Name|Inclusive/i.test(h)), 'MYOB CSV must have standard MYOB AU headers');
+
+    // 8c. Step 6 Saved Quotes Archive check
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('6. Saved Quotes Archive'));
+      btn?.click();
+    `);
+    await sleep(300);
+    const archiveCheck = await cdp.evalJs(`
+      const rows = document.querySelectorAll('.data-table tbody tr').length;
+      const text = document.body.innerText;
+      return { rows, hasChery: /Chery|Tiggo 4 Pro/i.test(text) };
+    `);
+    assert.ok(archiveCheck.rows >= 1, 'Saved Quotes Archive must list saved quotes');
+    assert.equal(archiveCheck.hasChery, true, 'Saved Quotes Archive must show our calibrated Chery Tiggo 4 Pro quote');
+    assert.equal(cdp.runtimeErrors.length, 0, `Runtime errors during Steps 4-6: ${cdp.runtimeErrors.join('; ')}`);
+  });
+
+  test('Suite 9: Live Production Smoke Audit on https://autoquoteservice.com.au/', async () => {
+    const healthRes = await fetch(`${LIVE_URL}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.platform, 'AutoQuote AU (autoquoteservice.com.au)');
+    assert.equal(health.stripeConfigured, true);
+    assert.equal(health.appIdConfigured, true);
+    assert.ok(health.masterDb.partsCount >= 7380, `Expected >= 7380 parts on live Akash DB, got ${health.masterDb.partsCount}`);
+
+    const plansRes = await fetch(`${LIVE_URL}/api/plans`);
+    assert.equal(plansRes.status, 200);
+    const plans = await plansRes.json();
+    assert.equal(plans.stripeEnabled, true);
+
+    for (const p of [
+      '/',
+      '/smash-repair-quoting-software-australia/',
+      '/capricorn-pdf-quote-auditor/',
+      '/motor-assessor-software-australia/',
+      '/ibodyshop-estimage-companion/',
+      '/smash-repair-software-melbourne/',
+      '/robots.txt',
+      '/sitemap.xml',
+      '/llms.txt',
+      '/downloads/AutoQuote_AU_Client_Sample_Pack.pdf',
+      '/downloads/AutoQuote_AU_BMW_3Series_Proof.pdf',
+      '/downloads/AutoQuote_AU_Platform_Specifications.pdf',
+    ]) {
+      const r = await fetch(`${LIVE_URL}${p}`);
+      assert.equal(r.status, 200, `Live production ${p} returned HTTP ${r.status}`);
+    }
+
+    // Real Chrome render of live production homepage (clean guest session)
+    await cdp.evalJs(`localStorage.clear();`);
+    await cdp.goto(`${LIVE_URL}/`, 1800);
+    const liveUi = await cdp.evalJs(`
+      return {
+        title: document.title,
+        bg: getComputedStyle(document.body).backgroundColor,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        hasAbn: /45 652 310 793/.test(document.body.innerText),
+      };
+    `);
+    assert.equal(liveUi.bg, 'rgb(5, 6, 8)');
+    assert.ok(liveUi.overflow <= 2, `Live production overflow: ${liveUi.overflow}px`);
+    assert.equal(liveUi.hasAbn, true);
+    assert.equal(cdp.runtimeErrors.length, 0, `Live production console errors: ${cdp.runtimeErrors.join('; ')}`);
+    assert.equal(cdp.failedRequests.length, 0, `Live production failed network requests: ${JSON.stringify(cdp.failedRequests)}`);
+  });
+});

@@ -316,8 +316,11 @@
     if (vinInfo.modelYearGuess) {
       estimate.header.year = vinInfo.modelYearGuess;
     }
-    if (vinInfo.makeGuess && vinInfo.modelGuess && !estimate.header.vehicleDesc) {
-      estimate.header.vehicleDesc = `${vinInfo.modelYearGuess} ${vinInfo.makeGuess} ${vinInfo.modelGuess}`.trim();
+    if (vinInfo.makeGuess && vinInfo.modelGuess) {
+      const curVeh = (estimate.header.vehicle || '').toLowerCase();
+      if (!curVeh || !curVeh.includes(vinInfo.makeGuess.toLowerCase())) {
+        estimate.header.vehicle = `${vinInfo.modelYearGuess} ${vinInfo.makeGuess} ${vinInfo.modelGuess}`.trim().toUpperCase();
+      }
     }
     onMutate();
     onToast(
