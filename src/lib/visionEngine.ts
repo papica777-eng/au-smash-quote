@@ -1045,6 +1045,48 @@ export async function runPolyglotDamageAssessment(
               panel.action = 'Replace + Paint';
             }
           }
+
+          // Apply per-workshop isolated Bayesian assessor priors when >= 2 recorded decisions exist
+          const prior = srv.assessorPriors?.[panel.code];
+          if (prior && prior.samplesCount >= 2) {
+            const spec = AU_PANEL_CATALOG.find((s) => s.code === panel.code);
+            const actionVotes = prior.replaceVotes + prior.repairVotes;
+            const selTotal = prior.selectVotes + prior.deselectVotes;
+            let priorApplied = false;
+
+            if (actionVotes >= 2 && prior.replaceVotes / actionVotes >= 0.7 && panel.actionCode < 3) {
+              panel.actionCode = 3;
+              const noPaint = Boolean(spec?.isGlassOrLamp || panel.code === 'FR-GRILLE');
+              panel.action =
+                panel.code === 'GL-WIND'
+                  ? 'Replace & Calibrate ADAS'
+                  : noPaint
+                    ? 'Replace (No Paint)'
+                    : 'Replace + Paint';
+              if (spec) {
+                const hrs = computePanelHours(spec, 3, panel.labourMultiplierBps, vehClassOpt.multiplier);
+                panel.estimatedRrHours = hrs.rrHours;
+                panel.estimatedRepairHours = hrs.repairHours;
+                panel.estimatedPaintHours = noPaint ? 0 : hrs.paintHours;
+              }
+              priorApplied = true;
+            }
+
+            if (selTotal >= 2 && prior.deselectVotes / selTotal >= 0.75 && panel.confidencePct < 70) {
+              panel.selected = false;
+              priorApplied = true;
+            }
+
+            if (Math.abs(prior.emaRrMultBps - 10000) >= 500 && panel.estimatedRrHours > 0) {
+              panel.estimatedRrHours =
+                Math.round(panel.estimatedRrHours * (prior.emaRrMultBps / 10000) * 20) / 20;
+              priorApplied = true;
+            }
+
+            if (priorApplied && !panel.sources.includes('Workshop-Learned')) {
+              panel.sources.push('Workshop-Learned');
+            }
+          }
         }
       }
     } catch {

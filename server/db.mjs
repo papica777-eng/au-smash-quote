@@ -208,6 +208,41 @@ export function getMasterDb() {
 
     CREATE INDEX IF NOT EXISTS idx_yard_photos_token
       ON yard_capture_photos(token, delivered, id);
+
+    CREATE TABLE IF NOT EXISTS private_workshop_parts (
+      owner_key TEXT NOT NULL,
+      normalized_part_no TEXT NOT NULL,
+      part_no TEXT NOT NULL,
+      description TEXT NOT NULL,
+      make TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      supply_type TEXT NOT NULL DEFAULT 'OEM',
+      supplier TEXT NOT NULL DEFAULT '',
+      unit_price_ex_gst_cents INTEGER NOT NULL DEFAULT 0,
+      list_rrp_ex_gst_cents INTEGER NOT NULL DEFAULT 0,
+      source_kind TEXT NOT NULL DEFAULT 'capricorn-pdf',
+      uses_count INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (owner_key, normalized_part_no)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_priv_parts_owner_make
+      ON private_workshop_parts(owner_key, make);
+
+    CREATE TABLE IF NOT EXISTS assessor_panel_priors (
+      owner_key TEXT NOT NULL,
+      panel_code TEXT NOT NULL,
+      replace_votes INTEGER NOT NULL DEFAULT 0,
+      repair_votes INTEGER NOT NULL DEFAULT 0,
+      deselect_votes INTEGER NOT NULL DEFAULT 0,
+      select_votes INTEGER NOT NULL DEFAULT 0,
+      preferred_action TEXT NOT NULL DEFAULT '',
+      ema_rr_mult_bps INTEGER NOT NULL DEFAULT 10000,
+      ema_repair_mult_bps INTEGER NOT NULL DEFAULT 10000,
+      samples_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (owner_key, panel_code)
+    );
   `);
   // Safe additive migration for existing SQLite files
   try { db.exec(`ALTER TABLE licenses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
@@ -711,4 +746,253 @@ export function pollYardCapturePhotos(token, ownerKey) {
       capturedAt: r.created_at,
     })),
   };
+}
+
+// ── Per-Workshop Isolated Self-Learning Engine (100% APP-Compliant) ─────────
+// Strictly scoped by `owner_key` — one workshop's Capricorn prices or assessor
+// corrections NEVER leak to any other customer account.
+
+export function learnPrivateWorkshopParts(ownerKey, parts = [], sourceKind = 'workshop-edit') {
+  const cleanOwner = String(ownerKey || '').trim();
+  if (!cleanOwner || !Array.isArray(parts) || parts.length === 0) return 0;
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  const stmt = db.prepare(`
+    INSERT INTO private_workshop_parts (
+      owner_key, normalized_part_no, part_no, description, make, model,
+      supply_type, supplier, unit_price_ex_gst_cents, list_rrp_ex_gst_cents,
+      source_kind, uses_count, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    ON CONFLICT(owner_key, normalized_part_no) DO UPDATE SET
+      part_no = excluded.part_no,
+      description = CASE WHEN length(excluded.description) >= length(private_workshop_parts.description) THEN excluded.description ELSE private_workshop_parts.description END,
+      make = CASE WHEN excluded.make != '' THEN excluded.make ELSE private_workshop_parts.make END,
+      model = CASE WHEN excluded.model != '' THEN excluded.model ELSE private_workshop_parts.model END,
+      supply_type = excluded.supply_type,
+      supplier = CASE WHEN excluded.supplier != '' THEN excluded.supplier ELSE private_workshop_parts.supplier END,
+      unit_price_ex_gst_cents = excluded.unit_price_ex_gst_cents,
+      list_rrp_ex_gst_cents = CASE WHEN excluded.list_rrp_ex_gst_cents > 0 THEN excluded.list_rrp_ex_gst_cents ELSE private_workshop_parts.list_rrp_ex_gst_cents END,
+      source_kind = excluded.source_kind,
+      uses_count = private_workshop_parts.uses_count + 1,
+      updated_at = excluded.updated_at
+  `);
+
+  let learned = 0;
+  db.exec('BEGIN');
+  try {
+    for (const p of parts.slice(0, 100)) {
+      if (!p) continue;
+      const partNo = String(p.partNo || '').trim().toUpperCase();
+      const norm = partNo.replace(/[^A-Z0-9]/g, '');
+      if (!norm || norm.length < 4 || norm === 'STOCK' || norm.startsWith('OEMFR') || norm.startsWith('OEMRR')) {
+        continue;
+      }
+      const priceCents = Number.isFinite(Number(p.unitPriceCents))
+        ? Math.round(Number(p.unitPriceCents))
+        : Math.round(Number(p.priceAudExGst || 0) * 100);
+      if (priceCents <= 0) continue;
+
+      const listCents = Number.isFinite(Number(p.listRrpCents))
+        ? Math.round(Number(p.listRrpCents))
+        : Math.round(Number(p.listRrpAudExGst || 0) * 100);
+      const desc = String(p.description || '').trim();
+      if (!desc) continue;
+
+      stmt.run(
+        cleanOwner,
+        norm,
+        partNo,
+        desc.slice(0, 220),
+        String(p.make || '').trim().slice(0, 60),
+        String(p.model || '').trim().slice(0, 80),
+        String(p.supplyType || 'OEM').trim().slice(0, 32),
+        String(p.supplier || 'Private Workshop Pricebook').trim().slice(0, 120),
+        priceCents,
+        Math.max(0, listCents),
+        String(sourceKind || 'workshop-edit').slice(0, 40),
+        now
+      );
+      learned++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return learned;
+}
+
+export function searchPrivateWorkshopParts(ownerKey, { q = '', make = '', model = '', limit = 20 } = {}) {
+  const cleanOwner = String(ownerKey || '').trim();
+  if (!cleanOwner) return [];
+  const db = getMasterDb();
+  const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
+  const normQ = String(q || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const likeQ = `%${String(q || '').trim()}%`;
+
+  const clauses = [`owner_key = ?`];
+  const params = [cleanOwner];
+
+  if (q.trim()) {
+    clauses.push(`(normalized_part_no LIKE ? OR part_no LIKE ? OR description LIKE ?)`);
+    params.push(`%${normQ}%`, likeQ, likeQ);
+  }
+  if (make.trim()) {
+    const aliases = getMakeSearchAliases(make);
+    const placeholders = aliases.map(() => 'lower(?)').join(', ');
+    clauses.push(`(lower(make) IN (${placeholders}) OR make = '')`);
+    params.push(...aliases);
+  }
+  if (model.trim()) {
+    clauses.push(`(lower(model) LIKE lower(?) OR model = '')`);
+    params.push(`%${model.trim()}%`);
+  }
+
+  const rows = db
+    .prepare(`
+      SELECT * FROM private_workshop_parts
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY uses_count DESC, updated_at DESC
+      LIMIT ?
+    `)
+    .all(...params, safeLimit);
+
+  return rows.map((r) => ({
+    itemId: `priv-${r.normalized_part_no}`,
+    partNo: r.part_no,
+    description: r.description,
+    make: r.make || make || 'Private Workshop',
+    model: r.model || model || '',
+    year: '',
+    supplyType: r.supply_type || 'OEM',
+    condition: 'Private Workshop Memory',
+    supplier: `${r.supplier || 'Workshop Pricebook'} [Your Workshop Memory]`,
+    priceAudExGst: Number((r.unit_price_ex_gst_cents / 100).toFixed(2)),
+    priceAudIncGst: Number(((r.unit_price_ex_gst_cents * 1.1) / 100).toFixed(2)),
+    listRrpAudExGst: r.list_rrp_ex_gst_cents ? Number((r.list_rrp_ex_gst_cents / 100).toFixed(2)) : 0,
+    inStock: true,
+    itemWebUrl: '',
+    imageUrl: '',
+    source: 'private-workshop-memory',
+    isPrivateMemory: true,
+    usesCount: r.uses_count,
+  }));
+}
+
+export function recordAssessorPanelFeedback(ownerKey, panels = []) {
+  const cleanOwner = String(ownerKey || '').trim();
+  if (!cleanOwner || !Array.isArray(panels) || panels.length === 0) return { ok: false, updated: 0 };
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  let updated = 0;
+
+  db.exec('BEGIN');
+  try {
+    for (const p of panels.slice(0, 20)) {
+      const code = String(p?.code || '').trim().toUpperCase();
+      if (!code) continue;
+      const selected = Boolean(p.selected);
+      const actionCode = Number(p.actionCode || 0);
+      const actionLabel = String(p.action || '').trim().slice(0, 48);
+      const isReplace = actionCode >= 3 || /replace/i.test(actionLabel);
+      const isRepair = !isReplace && (actionCode === 1 || actionCode === 2 || /repair|blend/i.test(actionLabel));
+
+      const existing = db
+        .prepare(`SELECT * FROM assessor_panel_priors WHERE owner_key = ? AND panel_code = ?`)
+        .get(cleanOwner, code);
+
+      const repVotes = (existing?.replace_votes || 0) + (selected && isReplace ? 1 : 0);
+      const rprVotes = (existing?.repair_votes || 0) + (selected && isRepair ? 1 : 0);
+      const selVotes = (existing?.select_votes || 0) + (selected ? 1 : 0);
+      const deselVotes = (existing?.deselect_votes || 0) + (!selected ? 1 : 0);
+      const samples = (existing?.samples_count || 0) + 1;
+
+      const rrRatio = Number(p.rrRatioBps || 10000);
+      const clampedRr = Math.max(6000, Math.min(18000, Math.round(rrRatio)));
+      const prevRr = existing?.ema_rr_mult_bps || 10000;
+      const nextRr = existing ? Math.round(prevRr * 0.7 + clampedRr * 0.3) : clampedRr;
+
+      const prefAction =
+        repVotes > rprVotes
+          ? actionLabel && isReplace
+            ? actionLabel
+            : existing?.preferred_action || 'Replace + Paint'
+          : rprVotes > repVotes
+            ? actionLabel && isRepair
+              ? actionLabel
+              : existing?.preferred_action || 'Panel Repair + Paint'
+            : actionLabel || existing?.preferred_action || '';
+
+      db.prepare(`
+        INSERT INTO assessor_panel_priors (
+          owner_key, panel_code, replace_votes, repair_votes, deselect_votes, select_votes,
+          preferred_action, ema_rr_mult_bps, ema_repair_mult_bps, samples_count, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 10000, ?, ?)
+        ON CONFLICT(owner_key, panel_code) DO UPDATE SET
+          replace_votes = excluded.replace_votes,
+          repair_votes = excluded.repair_votes,
+          deselect_votes = excluded.deselect_votes,
+          select_votes = excluded.select_votes,
+          preferred_action = excluded.preferred_action,
+          ema_rr_mult_bps = excluded.ema_rr_mult_bps,
+          samples_count = excluded.samples_count,
+          updated_at = excluded.updated_at
+      `).run(cleanOwner, code, repVotes, rprVotes, deselVotes, selVotes, prefAction, nextRr, samples, now);
+      updated++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { ok: true, updated };
+}
+
+export function getAssessorLearningProfile(ownerKey) {
+  const cleanOwner = String(ownerKey || '').trim();
+  if (!cleanOwner) return { privatePartsCount: 0, panelPriors: {}, totalSamples: 0 };
+  const db = getMasterDb();
+  const privatePartsCount = db
+    .prepare(`SELECT COUNT(*) AS c FROM private_workshop_parts WHERE owner_key = ?`)
+    .get(cleanOwner).c;
+  const rows = db
+    .prepare(`SELECT * FROM assessor_panel_priors WHERE owner_key = ? ORDER BY samples_count DESC`)
+    .all(cleanOwner);
+  const panelPriors = {};
+  let totalSamples = 0;
+  for (const r of rows) {
+    totalSamples += r.samples_count;
+    panelPriors[r.panel_code] = {
+      panelCode: r.panel_code,
+      replaceVotes: r.replace_votes,
+      repairVotes: r.repair_votes,
+      selectVotes: r.select_votes,
+      deselectVotes: r.deselect_votes,
+      preferredAction: r.preferred_action,
+      emaRrMultBps: r.ema_rr_mult_bps,
+      samplesCount: r.samples_count,
+      updatedAt: r.updated_at,
+    };
+  }
+  return {
+    privatePartsCount,
+    panelPriors,
+    totalSamples,
+  };
+}
+
+export function resetAssessorLearningProfile(ownerKey) {
+  const cleanOwner = String(ownerKey || '').trim();
+  if (!cleanOwner) return { ok: false };
+  const db = getMasterDb();
+  db.exec('BEGIN');
+  try {
+    db.prepare(`DELETE FROM private_workshop_parts WHERE owner_key = ?`).run(cleanOwner);
+    db.prepare(`DELETE FROM assessor_panel_priors WHERE owner_key = ?`).run(cleanOwner);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { ok: true, privatePartsCount: 0, panelPriors: {}, totalSamples: 0 };
 }

@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import {
+    fetchLearningProfileWithServer,
+    resetLearningProfileWithServer,
+    type AssessorLearningProfile,
+  } from '../lib/apiClient';
   import {
     parseSupplierPricebookText,
     SAMPLE_SUPPLIER_CSV,
@@ -43,6 +49,38 @@
   let supplierLabel = $state('Dealer Trade Pricebook');
   let healthMap = $state<Record<string, ProviderHealth | null>>({});
   let testingId = $state<string | null>(null);
+
+  // Per-Workshop Isolated AI Self-Learning Profile (APP-compliant)
+  let learningProfile = $state<AssessorLearningProfile>({
+    privatePartsCount: 0,
+    panelPriors: {},
+    totalSamples: 0,
+  });
+  let resettingMemory = $state(false);
+
+  const learnedPriorList = $derived(Object.values(learningProfile.panelPriors || {}));
+
+  onMount(async () => {
+    const prof = await fetchLearningProfileWithServer();
+    if (prof) {
+      learningProfile = prof;
+    }
+  });
+
+  async function handleResetAiMemory() {
+    resettingMemory = true;
+    try {
+      const res = await resetLearningProfileWithServer();
+      if (res) {
+        learningProfile = res;
+        onToast('Private Workshop AI memory cleared (0 private parts, 0 panel priors).');
+      } else {
+        onToast('Could not reset AI memory — check your session and try again.');
+      }
+    } finally {
+      resettingMemory = false;
+    }
+  }
 
   function handleCsvFile(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -168,6 +206,58 @@
         <input class="field__input" value="Australian GST (10%)" disabled />
       </label>
     </div>
+  </div>
+</section>
+
+<!-- 1B. Private Workshop AI Self-Learning Memory (APP-Compliant & Isolated) -->
+<section class="card">
+  <div class="card__header">
+    <div>
+      <h2 class="card__title">
+        Private Workshop AI Self-Learning Memory
+        <span class="pill--emerald">100% Tenant-Isolated · APP Compliant</span>
+      </h2>
+      <small style="color:#64748b;font-size:0.76rem;">
+        AutoQuote AU automatically learns your workshop's own Capricorn/Pentana OEM prices, edited quotes, and assessor Replace vs Repair preferences as you work — strictly locked to your account and NEVER shared with any other workshop.
+      </small>
+    </div>
+    <button
+      class="btn btn--sm btn--danger"
+      type="button"
+      disabled={resettingMemory || (learningProfile.privatePartsCount === 0 && learningProfile.totalSamples === 0)}
+      onclick={handleResetAiMemory}
+    >
+      {resettingMemory ? 'Resetting...' : 'Reset My AI Memory'}
+    </button>
+  </div>
+  <div class="card__body" style="display:flex;flex-direction:column;gap:0.75rem;">
+    <div class="grid-3">
+      <div style="border:1px solid #dbe3ee;border-radius:8px;padding:0.75rem;background:#f8fafc;">
+        <div style="font-size:0.72rem;text-transform:uppercase;color:#64748b;font-weight:700;">Learned Private OEM Parts</div>
+        <div style="font-size:1.35rem;font-weight:800;color:#0f172a;margin-top:0.2rem;">{learningProfile.privatePartsCount}</div>
+        <small style="color:#475569;font-size:0.72rem;">Auto-memorised from your Capricorn PDFs &amp; saved quotes</small>
+      </div>
+      <div style="border:1px solid #dbe3ee;border-radius:8px;padding:0.75rem;background:#f8fafc;">
+        <div style="font-size:0.72rem;text-transform:uppercase;color:#64748b;font-weight:700;">Assessor Panel Priors</div>
+        <div style="font-size:1.35rem;font-weight:800;color:#0f172a;margin-top:0.2rem;">{learnedPriorList.length}</div>
+        <small style="color:#475569;font-size:0.72rem;">{learningProfile.totalSamples} recorded Step 4 panel decisions</small>
+      </div>
+      <div style="border:1px solid #dbe3ee;border-radius:8px;padding:0.75rem;background:#f0fdf4;">
+        <div style="font-size:0.72rem;text-transform:uppercase;color:#15803d;font-weight:700;">Privacy Boundary</div>
+        <div style="font-size:0.9rem;font-weight:700;color:#166534;margin-top:0.25rem;">Zero Cross-Tenant Leakage</div>
+        <small style="color:#166534;font-size:0.72rem;">Scoped exclusively to your workshop owner_key in AU SQLite</small>
+      </div>
+    </div>
+
+    {#if learnedPriorList.length > 0}
+      <div style="display:flex;flex-wrap:wrap;gap:0.4rem;">
+        {#each learnedPriorList as pr (pr.panelCode)}
+          <span class="pill--stock" style="font-size:0.72rem;">
+            {pr.panelCode}: {pr.preferredAction || 'Learned'} ({pr.replaceVotes}R / {pr.repairVotes}Rep · n={pr.samplesCount})
+          </span>
+        {/each}
+      </div>
+    {/if}
   </div>
 </section>
 

@@ -910,6 +910,177 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     assert.equal(wave2Ui.hasMedianPav, true, 'Median PAV ($28,200.00 from $28,500 & $27,900) must calculate accurately');
   });
 
+  test('Suite 11: Per-Workshop Isolated Self-Learning (Private Parts, Bayesian Priors, Zero Cross-Tenant Leakage & Reset)', async () => {
+    const workshopAHeaders = {
+      Authorization: `Bearer ${adminSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Register a completely separate Workshop B tenant
+    const regB = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'workshop-b-isolated@e2e-au.com.au',
+        password: 'IsolatedPassword99!',
+        fullName: 'Competitor Panel Shop',
+        companyName: 'Competitor Smash Repairs VIC',
+      }),
+    });
+    assert.equal(regB.status, 201);
+    const tenantB = await regB.json();
+    const workshopBHeaders = {
+      Authorization: `Bearer ${tenantB.sessionToken}`,
+      'X-AutoQuote-Session': tenantB.sessionToken,
+      'X-AutoQuote-License': tenantB.licenseKey,
+      'Content-Type': 'application/json',
+    };
+
+    // Start from a clean slate for Workshop A
+    const preReset = await fetch(`${BASE_URL}/api/learning/reset`, {
+      method: 'DELETE',
+      headers: workshopAHeaders,
+    });
+    assert.equal(preReset.status, 200);
+
+    // 11a. Workshop A teaches a private Capricorn OEM part + 2 FR-GUARD Replace decisions
+    for (let i = 0; i < 2; i++) {
+      const fbRes = await fetch(`${BASE_URL}/api/learning/feedback`, {
+        method: 'POST',
+        headers: workshopAHeaders,
+        body: JSON.stringify({
+          panels: [
+            {
+              code: 'FR-GUARD',
+              selected: true,
+              action: 'Replace + Paint',
+              actionCode: 3,
+              rrRatioBps: 11500,
+            },
+          ],
+          parts: [
+            {
+              partNo: 'GE-PRIV-99999',
+              description: 'GENUINE GEELY EX5 RH FRONT GUARD PANEL',
+              make: 'Geely',
+              model: 'EX5',
+              supplyType: 'OEM',
+              supplier: 'Berwick Private Capricorn Account',
+              priceAudExGst: 777.0,
+            },
+          ],
+          sourceKind: 'capricorn-pdf',
+        }),
+      });
+      assert.equal(fbRes.status, 200);
+    }
+
+    // 11b. Verify Workshop A profile learned 1 private part & 2 FR-GUARD Replace votes; Workshop B sees ZERO
+    const profARes = await fetch(`${BASE_URL}/api/learning/profile`, { headers: workshopAHeaders });
+    const profA = await profARes.json();
+    assert.equal(profA.ok, true);
+    assert.ok(profA.privatePartsCount >= 1, `Expected Workshop A privatePartsCount >= 1, got ${profA.privatePartsCount}`);
+    assert.ok(profA.panelPriors['FR-GUARD']?.replaceVotes >= 2, 'Workshop A must record >= 2 FR-GUARD Replace votes');
+
+    const profBRes = await fetch(`${BASE_URL}/api/learning/profile`, { headers: workshopBHeaders });
+    const profB = await profBRes.json();
+    assert.equal(profB.ok, true);
+    assert.equal(profB.privatePartsCount, 0, 'Workshop B MUST see 0 private parts from Workshop A');
+    assert.deepEqual(profB.panelPriors, {}, 'Workshop B MUST see 0 panel priors from Workshop A');
+
+    // 11c. Verify /api/vision/analyze prioritizes Workshop A's private OEM part ($777) & priors, while Workshop B gets ZERO leakage
+    const visA = await (
+      await fetch(`${BASE_URL}/api/vision/analyze`, {
+        method: 'POST',
+        headers: workshopAHeaders,
+        body: JSON.stringify({
+          make: 'Geely',
+          model: 'EX5',
+          year: '2025',
+          zone: 'Front',
+          panelCodes: ['FR-GUARD'],
+          partKeywords: { 'FR-GUARD': 'front guard' },
+        }),
+      })
+    ).json();
+    assert.equal(visA.panelParts?.['FR-GUARD']?.partNo, 'GE-PRIV-99999', 'Workshop A vision match must prioritize its own private OEM part');
+    assert.equal(visA.panelParts?.['FR-GUARD']?.priceAudExGst, 777, 'Workshop A vision match must return its own $777 private trade price');
+    assert.ok(visA.assessorPriors?.['FR-GUARD']?.samplesCount >= 2, 'Workshop A vision response must return FR-GUARD prior');
+
+    const visB = await (
+      await fetch(`${BASE_URL}/api/vision/analyze`, {
+        method: 'POST',
+        headers: workshopBHeaders,
+        body: JSON.stringify({
+          make: 'Geely',
+          model: 'EX5',
+          year: '2025',
+          zone: 'Front',
+          panelCodes: ['FR-GUARD'],
+          partKeywords: { 'FR-GUARD': 'front guard' },
+        }),
+      })
+    ).json();
+    assert.notEqual(
+      visB.panelParts?.['FR-GUARD']?.partNo,
+      'GE-PRIV-99999',
+      'PRIVACY VIOLATION: Workshop B must NEVER receive Workshop A private part GE-PRIV-99999!'
+    );
+    assert.deepEqual(visB.assessorPriors || {}, {}, 'Workshop B must NEVER receive Workshop A assessor priors!');
+
+    // 11d. Verify /api/parts/search returns private part to Workshop A and ZERO to Workshop B
+    const searchA = await (
+      await fetch(`${BASE_URL}/api/parts/search?q=GE-PRIV-99999&make=Geely`, { headers: workshopAHeaders })
+    ).json();
+    assert.ok(
+      (searchA.items || []).some((it) => it.partNo === 'GE-PRIV-99999' && it.isPrivateMemory === true),
+      'Workshop A /api/parts/search must return its own private part'
+    );
+
+    const searchB = await (
+      await fetch(`${BASE_URL}/api/parts/search?q=GE-PRIV-99999&make=Geely`, { headers: workshopBHeaders })
+    ).json();
+    assert.equal(
+      (searchB.items || []).some((it) => it.partNo === 'GE-PRIV-99999'),
+      false,
+      'PRIVACY VIOLATION: Workshop B /api/parts/search must NEVER see Workshop A private part!'
+    );
+
+    // 11e. Verify UI renders Private Workshop AI Self-Learning Memory card in Workshop ABN & Settings and Reset works cleanly
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('Workshop ABN'));
+      btn?.click();
+    `);
+    await sleep(450);
+    const memUi = await cdp.evalJs(`
+      const txt = document.body.innerText;
+      const resetBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Reset My AI Memory'));
+      return {
+        hasCard: /Private Workshop AI Self-Learning Memory/i.test(txt),
+        hasIsolatedPill: /100% Tenant-Isolated/i.test(txt),
+        hasFrGuardPrior: /FR-GUARD/i.test(txt),
+        resetEnabled: Boolean(resetBtn && !resetBtn.disabled),
+      };
+    `);
+    assert.equal(memUi.hasCard, true, 'IntegrationsPanel must show Private Workshop AI Self-Learning Memory card');
+    assert.equal(memUi.hasIsolatedPill, true, 'IntegrationsPanel must show 100% Tenant-Isolated APP badge');
+    assert.equal(memUi.hasFrGuardPrior, true, 'IntegrationsPanel must display learned FR-GUARD prior pill');
+    assert.equal(memUi.resetEnabled, true, 'Reset My AI Memory button must be enabled when memory has data');
+
+    // 11f. Reset via DELETE /api/learning/reset and verify complete wipe
+    const wipeRes = await fetch(`${BASE_URL}/api/learning/reset`, {
+      method: 'DELETE',
+      headers: workshopAHeaders,
+    });
+    assert.equal(wipeRes.status, 200);
+    const afterWipe = await (
+      await fetch(`${BASE_URL}/api/learning/profile`, { headers: workshopAHeaders })
+    ).json();
+    assert.equal(afterWipe.privatePartsCount, 0, 'Reset must wipe all private workshop parts');
+    assert.equal(afterWipe.totalSamples, 0, 'Reset must wipe all assessor panel priors');
+    assert.deepEqual(afterWipe.panelPriors, {}, 'Reset must return empty panelPriors');
+  });
+
   test('Suite 9: Live Production Smoke Audit on https://autoquoteservice.com.au/', async () => {
     const healthRes = await fetch(`${LIVE_URL}/api/health`);
     assert.equal(healthRes.status, 200);

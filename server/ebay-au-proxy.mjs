@@ -17,14 +17,19 @@ import { fileURLToPath } from 'node:url';
 import {
   addYardCapturePhoto,
   createYardCaptureSession,
+  getAssessorLearningProfile,
   getMasterStats,
   getWorkspaceSync,
   getYardCaptureSessionInfo,
+  learnPrivateWorkshopParts,
   listMakes,
   listModelsByMake,
   pollYardCapturePhotos,
+  recordAssessorPanelFeedback,
+  resetAssessorLearningProfile,
   saveWorkspaceSync,
   searchLocalCatalog,
+  searchPrivateWorkshopParts,
   seedVerifiedDealerParts,
   upsertCatalogItems,
 } from './db.mjs';
@@ -909,6 +914,39 @@ export function startServer() {
         return;
       }
 
+      const ownerKey = actor.userRow?.id || authCheck.id;
+
+      if (reqUrl.pathname === '/api/learning/profile' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, ...getAssessorLearningProfile(ownerKey) });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/learning/feedback' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, 512 * 1024);
+          const panelRes = Array.isArray(body.panels)
+            ? recordAssessorPanelFeedback(ownerKey, body.panels)
+            : { ok: true, updated: 0 };
+          const partsLearned = Array.isArray(body.parts)
+            ? learnPrivateWorkshopParts(ownerKey, body.parts, body.sourceKind || 'assessor-feedback')
+            : 0;
+          sendJson(res, 200, {
+            ok: true,
+            updatedPriors: panelRes.updated,
+            partsLearned,
+            profile: getAssessorLearningProfile(ownerKey),
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Learning update failed.' });
+        }
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/learning/reset' && req.method === 'DELETE') {
+        sendJson(res, 200, resetAssessorLearningProfile(ownerKey));
+        return;
+      }
+
       const maxCap = getMaxResultsCapForTier(authCheck.tier);
 
       if (reqUrl.pathname === '/api/license/stack' && req.method === 'POST') {
@@ -998,6 +1036,7 @@ export function startServer() {
           const body = await readJsonBody(req, 8 * 1024 * 1024);
           const result = await analyzeDamagePayloadOnServer(body, {
             livePartsSearcher: isEbayConfigured() ? searchEbayAuParts : null,
+            ownerKey,
           });
           sendJson(res, 200, result);
         } catch (err) {
@@ -1050,9 +1089,35 @@ export function startServer() {
           }
 
           const parsedQuote = await parseAustralianQuotePdf(pdfBytes);
+          // Automatically learn this workshop's private Capricorn/Pentana OEM prices (100% isolated by ownerKey)
+          let learnedPrivateParts = 0;
+          try {
+            const pdfMake = String(parsedQuote?.header?.make || '').trim();
+            const pdfModel = String(parsedQuote?.header?.model || '').trim();
+            const pdfSupplier = String(parsedQuote?.header?.supplier || 'Capricorn Dealer PDF').trim();
+            if (Array.isArray(parsedQuote?.parts) && parsedQuote.parts.length > 0) {
+              learnedPrivateParts = learnPrivateWorkshopParts(
+                ownerKey,
+                parsedQuote.parts.map((p) => ({
+                  partNo: p.partNo,
+                  description: p.description,
+                  make: pdfMake,
+                  model: pdfModel,
+                  supplyType: p.supplyType || 'OEM',
+                  supplier: p.supplier || pdfSupplier,
+                  unitPriceCents: p.unitPriceCents,
+                  listRrpCents: p.unitListCents || 0,
+                })),
+                'capricorn-pdf'
+              );
+            }
+          } catch {
+            // Non-fatal
+          }
           sendJson(res, 200, {
             ok: true,
             ...parsedQuote,
+            learnedPrivateParts,
             entitlement: entitlementCheck,
           });
         } catch (err) {
@@ -1063,8 +1128,6 @@ export function startServer() {
         return;
       }
 
-      const ownerKey = actor.userRow?.id || authCheck.id;
-
       if (reqUrl.pathname === '/api/workspace/sync' && req.method === 'GET') {
         sendJson(res, 200, { ok: true, ...getWorkspaceSync(ownerKey) });
         return;
@@ -1074,6 +1137,26 @@ export function startServer() {
         try {
           const body = await readJsonBody(req, 12 * 1024 * 1024);
           const saved = saveWorkspaceSync(ownerKey, body);
+          // Opportunistically learn verified OEM parts edited/saved by this workshop into its isolated memory
+          try {
+            if (Array.isArray(body.estimates)) {
+              for (const est of body.estimates.slice(0, 10)) {
+                if (Array.isArray(est?.parts) && est.parts.length > 0) {
+                  learnPrivateWorkshopParts(
+                    ownerKey,
+                    est.parts.map((p) => ({
+                      ...p,
+                      make: est.header?.make || '',
+                      model: est.header?.model || '',
+                    })),
+                    'quote-edit'
+                  );
+                }
+              }
+            }
+          } catch {
+            // Non-fatal
+          }
           sendJson(res, 200, saved);
         } catch (err) {
           sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Cloud sync failed.' });
@@ -1142,8 +1225,17 @@ export function startServer() {
 
         try {
           const result = await searchEbayAuParts({ q, make, model, limit, bypassCache });
+          // Prepend this workshop's own private learned Capricorn/dealer parts (strictly isolated by ownerKey)
+          const privHits = searchPrivateWorkshopParts(ownerKey, { q, make, model, limit: 8 });
+          const seenPartNos = new Set(privHits.map((p) => p.partNo));
+          const mergedItems = [
+            ...privHits,
+            ...(result.items || []).filter((it) => !seenPartNos.has(it.partNo)),
+          ].slice(0, limit);
           sendJson(res, 200, {
             ...result,
+            items: mergedItems,
+            privateHitsCount: privHits.length,
             weeklyLimit: authCheck.weeklyLimit,
             weeklyUsed: authCheck.weeklyUsed,
             weeklyRemaining: authCheck.weeklyRemaining,

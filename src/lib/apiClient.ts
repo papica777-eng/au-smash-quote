@@ -896,10 +896,31 @@ export async function analyzeImageWithServerNeural(
   }
 }
 
+export interface AssessorPanelPrior {
+  panelCode: string;
+  replaceVotes: number;
+  repairVotes: number;
+  selectVotes: number;
+  deselectVotes: number;
+  preferredAction: string;
+  emaRrMultBps: number;
+  samplesCount: number;
+  updatedAt: string;
+}
+
+export interface AssessorLearningProfile {
+  ok?: boolean;
+  privatePartsCount: number;
+  panelPriors: Record<string, AssessorPanelPrior>;
+  totalSamples: number;
+}
+
 export interface ServerVisionAssessResponse {
   ok: boolean;
   engine: string;
   vlmUsed: boolean;
+  assessorPriors?: Record<string, AssessorPanelPrior>;
+  privatePartsCount?: number;
   vlmSummary?: string;
   vlmDetectedPanels?: Array<{
     code: string;
@@ -1027,4 +1048,69 @@ export async function pollYardCaptureWithServer(token: string): Promise<{
   });
   if (!res.ok) return { ok: false, photos: [] };
   return (await res.json()) as { ok: boolean; expired?: boolean; photos: YardCapturePolledPhoto[] };
+}
+
+// ── Per-Workshop Isolated Self-Learning AI Memory (APP-Compliant) ───────────
+
+export async function fetchLearningProfileWithServer(): Promise<AssessorLearningProfile | null> {
+  try {
+    const res = await apiFetch('/api/learning/profile', { method: 'GET' });
+    if (!res.ok) return null;
+    return (await res.json()) as AssessorLearningProfile;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitAssessorFeedbackWithServer(payload: {
+  panels?: Array<{
+    code: string;
+    selected: boolean;
+    action: string;
+    actionCode: number;
+    rrRatioBps?: number;
+  }>;
+  parts?: Array<{
+    partNo: string;
+    description: string;
+    make?: string;
+    model?: string;
+    supplyType?: string;
+    supplier?: string;
+    unitPriceCents?: number;
+    priceAudExGst?: number;
+  }>;
+  sourceKind?: string;
+}): Promise<{
+  ok: boolean;
+  updatedPriors?: number;
+  partsLearned?: number;
+  profile?: AssessorLearningProfile;
+} | null> {
+  try {
+    const res = await apiFetch('/api/learning/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as {
+      ok: boolean;
+      updatedPriors?: number;
+      partsLearned?: number;
+      profile?: AssessorLearningProfile;
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function resetLearningProfileWithServer(): Promise<AssessorLearningProfile | null> {
+  try {
+    const res = await apiFetch('/api/learning/reset', { method: 'DELETE' });
+    if (!res.ok) return null;
+    return (await res.json()) as AssessorLearningProfile;
+  } catch {
+    return null;
+  }
 }

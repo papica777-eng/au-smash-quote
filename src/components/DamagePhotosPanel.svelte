@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import QRCode from 'qrcode';
   import { AU_INSURER_PROFILES } from '../data/auInsurerRules';
   import { AU_LABOUR_TIMES, AU_VEHICLE_CLASSES, scaleLabourHours } from '../data/auLabourTimes';
@@ -11,8 +11,10 @@
   import {
     autoGenerateClaimPartsWithServer,
     createYardCaptureSessionWithServer,
+    fetchLearningProfileWithServer,
     hasDesktopCandleVision,
     pollYardCaptureWithServer,
+    submitAssessorFeedbackWithServer,
   } from '../lib/apiClient';
   import type {
     DamageBoundingBox,
@@ -89,6 +91,22 @@
   let rescanning = $state(false);
   let dragOver = $state(false);
   let overlayModeMap = $state<Record<string, OverlayMode>>({});
+
+  // Isolated Per-Workshop AI Self-Learning Telemetry
+  let learnedPartsCount = $state(0);
+  let learnedPriorsCount = $state(0);
+
+  async function refreshLearningStats() {
+    const prof = await fetchLearningProfileWithServer();
+    if (prof) {
+      learnedPartsCount = prof.privatePartsCount || 0;
+      learnedPriorsCount = Object.keys(prof.panelPriors || {}).length;
+    }
+  }
+
+  onMount(() => {
+    void refreshLearningStats();
+  });
 
   // Mobile QR Yard Capture live bridge
   let qrModalOpen = $state(false);
@@ -515,6 +533,38 @@
     }
 
     onMutate();
+    // Record isolated workshop self-learning feedback (never shared across tenants)
+    void submitAssessorFeedbackWithServer({
+      panels: aggregated.panels.map((p) => {
+        const baseLabour = AU_LABOUR_TIMES.find((x) => x.code === p.code);
+        const rrRatioBps =
+          baseLabour && baseLabour.rrHours > 0 && p.estimatedRrHours > 0
+            ? Math.round((p.estimatedRrHours / baseLabour.rrHours) * 10000)
+            : 10000;
+        return {
+          code: p.code,
+          selected: p.selected,
+          action: p.action,
+          actionCode: p.actionCode,
+          rrRatioBps,
+        };
+      }),
+      parts: built.parts.map((pt) => ({
+        partNo: pt.partNo,
+        description: pt.description,
+        make: estimate.header.make || '',
+        model: estimate.header.model || '',
+        supplyType: pt.supplyType,
+        supplier: pt.supplier,
+        unitPriceCents: pt.unitPriceCents,
+      })),
+      sourceKind: 'step4-apply',
+    }).then((res) => {
+      if (res?.profile) {
+        learnedPartsCount = res.profile.privatePartsCount || 0;
+        learnedPriorsCount = Object.keys(res.profile.panelPriors || {}).length;
+      }
+    });
     onToast(
       `Applied AI Assessment (${selectedCount} panels → ${formatAud(built.estimatedGrandTotalCents)} Inc-GST) to Estimate #${estimate.header.estimateNo}!`
     );
@@ -603,6 +653,15 @@
     {#if aggregated.claimMerkleRoot}
       <span class="vision-badge vision-badge--merkle" title="Tamper-evident Gleam Merkle Tree root over all scanned damage photos & panels">
         MERKLE: {aggregated.claimMerkleRoot}
+      </span>
+    {/if}
+    {#if learnedPartsCount > 0 || learnedPriorsCount > 0}
+      <span
+        class="vision-badge"
+        style="background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.45);color:#6ee7b7;"
+        title="APP-compliant private self-learning memory isolated exclusively to your workshop account"
+      >
+        Private Workshop AI: {learnedPartsCount} parts · {learnedPriorsCount} panel prefs (isolated)
       </span>
     {/if}
   </div>

@@ -1,4 +1,4 @@
-import { searchLocalCatalog } from './db.mjs';
+import { getAssessorLearningProfile, searchLocalCatalog, searchPrivateWorkshopParts } from './db.mjs';
 import { analyzeImageOnServerNeural } from './neural-vision.mjs';
 
 const VALID_PANEL_CODES = new Set([
@@ -218,6 +218,7 @@ export function matchDetectedPanelsToAuCatalog({
   year = '',
   panelCodes = [],
   partKeywords = {},
+  ownerKey = '',
 }) {
   const cleanMake = String(make || '').trim();
   const cleanModel = String(model || '').trim();
@@ -267,6 +268,7 @@ export function matchDetectedPanelsToAuCatalog({
           const meetsMinPrice = !rule || price >= rule.minPrice;
 
           let score = 0;
+          if (item.isPrivateMemory) score += 2200;
           if (!isNoise) score += 1000;
           if (meetsMinPrice) score += 600;
           if (modelHit) score += 400;
@@ -291,6 +293,11 @@ export function matchDetectedPanelsToAuCatalog({
     };
 
     let pool = [];
+    if (ownerKey) {
+      for (const kw of synonyms) {
+        pool.push(...searchPrivateWorkshopParts(ownerKey, { q: kw, make: cleanMake, model: cleanModel, limit: 10 }));
+      }
+    }
     for (const kw of synonyms) {
       pool.push(...searchLocalCatalog({ q: kw, make: cleanMake, model: cleanModel, limit: 25 }));
     }
@@ -484,12 +491,14 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
     ])
   );
 
+  const ownerKey = String(options.ownerKey || '').trim();
   let catalogResult = matchDetectedPanelsToAuCatalog({
     make,
     model,
     year,
     panelCodes: mergedCodes,
     partKeywords,
+    ownerKey,
   });
 
   // Self-healing Live eBay AU Fallback: when local SQLite has 0 verified hits for a detected panel
@@ -520,6 +529,7 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
         year,
         panelCodes: missingCodes,
         partKeywords,
+        ownerKey,
       });
       for (const [code, hit] of Object.entries(retried.panelParts)) {
         if (!catalogResult.panelParts[code]) {
@@ -534,11 +544,15 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
     }
   }
 
+  const learningProfile = ownerKey ? getAssessorLearningProfile(ownerKey) : null;
+
   return {
     ok: true,
     engine: vlm ? vlm.engine : 'aeterna-sovereign-sqlite-oem-matcher',
     vlmUsed: Boolean(vlm),
     liveEbayFallbackHits,
+    assessorPriors: learningProfile?.panelPriors || {},
+    privatePartsCount: learningProfile?.privatePartsCount || 0,
     vlmSummary: vlm?.vlmSummary,
     vlmDetectedPanels: vlm?.vlmDetectedPanels,
     vlmOverallDamageBps: vlm?.vlmOverallDamageBps,
