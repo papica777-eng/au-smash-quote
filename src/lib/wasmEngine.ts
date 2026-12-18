@@ -831,14 +831,42 @@ const WMI_PREFIXES: Record<string, { make: string; origin: string }> = {
   JN1: { make: 'Nissan', origin: 'Japan' },
   MNT: { make: 'Nissan', origin: 'Thailand' },
   WBA: { make: 'BMW', origin: 'Germany' },
+  WBS: { make: 'BMW M', origin: 'Germany' },
+  WDB: { make: 'Mercedes-Benz', origin: 'Germany' },
   WDD: { make: 'Mercedes-Benz', origin: 'Germany' },
+  W1K: { make: 'Mercedes-Benz', origin: 'Germany' },
   WVW: { make: 'Volkswagen', origin: 'Germany' },
+  WV1: { make: 'Volkswagen', origin: 'Germany / Argentina (Amarok)' },
   WAU: { make: 'Audi', origin: 'Germany' },
+  MPA: { make: 'Isuzu', origin: 'Thailand (D-Max / MU-X)' },
+  JSA: { make: 'Suzuki', origin: 'Japan' },
+  MRH: { make: 'Honda', origin: 'Thailand' },
+  SJN: { make: 'Nissan', origin: 'UK (AU Export)' },
+  '6G1': { make: 'Holden', origin: 'Australia' },
   LRW: { make: 'Tesla', origin: 'China (AU Delivery)' },
+  '5YJ': { make: 'Tesla', origin: 'USA' },
   LSG: { make: 'MG / SAIC', origin: 'China' },
+  LSJ: { make: 'MG Motor', origin: 'China (AU Delivery)' },
   LGW: { make: 'GWM / Haval', origin: 'China' },
   LC0: { make: 'BYD', origin: 'China' },
+  LGX: { make: 'BYD', origin: 'China (AU Delivery)' },
+  L6T: { make: 'Geely', origin: 'China (AU Delivery)' },
+  LVV: { make: 'Chery', origin: 'China (AU Delivery)' },
+  LSF: { make: 'LDV', origin: 'China (AU Delivery)' },
 };
+
+const VDS_MODEL_PREFIXES: Array<[string, string]> = [
+  ['LVVDB21B', 'Tiggo 4 Pro'],
+  ['LVVDB11B', 'Tiggo 7 Pro'],
+  ['LVVDA21B', 'Omoda 5'],
+  ['MPBUMFF', 'Ranger'],
+  ['MNAUMFF', 'Ranger'],
+  ['MR0KA3', 'Hilux'],
+  ['JMFXTGF', 'Outlander'],
+  ['MMBJLKL', 'Triton'],
+  ['JM0KF', 'CX-5'],
+  ['MPATFS', 'D-Max'],
+];
 
 const VIN_YEAR_CODE: Record<string, string> = {
   G: '2016', H: '2017', J: '2018', K: '2019', L: '2020',
@@ -850,6 +878,7 @@ export interface VinDecodeInfo {
   label: string;
   wmi: string;
   makeGuess: string;
+  modelGuess: string;
   originGuess: string;
   modelYearGuess: string;
 }
@@ -859,6 +888,7 @@ export function decodeVinInfo(vin: string, engine: SmashWasmEngine): VinDecodeIn
   const status = engine.validateVinIso3779(clean);
   const wmi = clean.slice(0, 3);
   const match = WMI_PREFIXES[wmi];
+  const vdsMatch = VDS_MODEL_PREFIXES.find(([prefix]) => clean.startsWith(prefix));
   const yearChar = clean.length >= 10 ? clean[9] : '';
   const modelYearGuess = VIN_YEAR_CODE[yearChar] || '';
 
@@ -874,6 +904,7 @@ export function decodeVinInfo(vin: string, engine: SmashWasmEngine): VinDecodeIn
     label,
     wmi,
     makeGuess: match?.make ?? '',
+    modelGuess: vdsMatch ? vdsMatch[1] : '',
     originGuess: match?.origin ?? '',
     modelYearGuess,
   };

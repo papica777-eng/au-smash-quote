@@ -124,10 +124,24 @@ const VIN_YEAR_MAP: Record<string, number> = {
   '6': 2006, '7': 2007, '8': 2008, '9': 2009,
 };
 
+const AU_VDS_MODEL_MAP: Array<[string, string]> = [
+  ['LVVDB21B', 'Tiggo 4 Pro'],
+  ['LVVDB11B', 'Tiggo 7 Pro'],
+  ['LVVDA21B', 'Omoda 5'],
+  ['MPBUMFF', 'Ranger'],
+  ['MNAUMFF', 'Ranger'],
+  ['MR0KA3', 'Hilux'],
+  ['JMFXTGF', 'Outlander'],
+  ['MMBJLKL', 'Triton'],
+  ['JM0KF', 'CX-5'],
+  ['MPATFS', 'D-Max'],
+];
+
 export interface DecodedVinDetails {
   cleanVin: string;
   validLength: boolean;
   make: string;
+  model: string;
   country: string;
   modelYear: number | null;
   summary: string;
@@ -137,22 +151,25 @@ export function decodeVinDetails(rawVin: string): DecodedVinDetails {
   const cleanVin = String(rawVin || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const validLength = cleanVin.length === 17 && !/[IOQ]/.test(cleanVin);
   if (cleanVin.length < 3) {
-    return { cleanVin, validLength: false, make: '', country: '', modelYear: null, summary: '' };
+    return { cleanVin, validLength: false, make: '', model: '', country: '', modelYear: null, summary: '' };
   }
 
   const wmi = cleanVin.slice(0, 3);
   const found = WMI_PREFIX_MAP.find(([prefix]) => prefix === wmi);
+  const vdsMatch = AU_VDS_MODEL_MAP.find(([prefix]) => cleanVin.startsWith(prefix));
   const make = found ? found[1] : '';
+  const model = vdsMatch ? vdsMatch[1] : '';
   const country = found ? found[2] : '';
   const modelYear = cleanVin.length >= 10 ? (VIN_YEAR_MAP[cleanVin[9]] ?? null) : null;
 
-  const bits = [modelYear ? `MY${String(modelYear).slice(-2)} (${modelYear})` : '', make, country]
+  const bits = [modelYear ? `MY${String(modelYear).slice(-2)} (${modelYear})` : '', make, model, country]
     .filter(Boolean);
 
   return {
     cleanVin,
     validLength,
     make,
+    model,
     country,
     modelYear,
     summary: bits.join(' · '),

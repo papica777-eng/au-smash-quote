@@ -307,14 +307,22 @@
   }
 
   function applyVinMakeYear() {
-    if (vinInfo.makeGuess && !estimate.header.make) {
+    if (vinInfo.makeGuess) {
       estimate.header.make = vinInfo.makeGuess;
     }
-    if (vinInfo.modelYearGuess && !estimate.header.year) {
+    if (vinInfo.modelGuess) {
+      estimate.header.model = vinInfo.modelGuess;
+    }
+    if (vinInfo.modelYearGuess) {
       estimate.header.year = vinInfo.modelYearGuess;
     }
+    if (vinInfo.makeGuess && vinInfo.modelGuess && !estimate.header.vehicleDesc) {
+      estimate.header.vehicleDesc = `${vinInfo.modelYearGuess} ${vinInfo.makeGuess} ${vinInfo.modelGuess}`.trim();
+    }
     onMutate();
-    onToast(`Decoded VIN WMI (${vinInfo.wmi}): ${vinInfo.makeGuess || 'Unknown'} ${vinInfo.modelYearGuess}`);
+    onToast(
+      `Decoded VIN (${vinInfo.wmi}): ${[vinInfo.modelYearGuess, vinInfo.makeGuess || 'Unknown', vinInfo.modelGuess].filter(Boolean).join(' ')}`
+    );
   }
 
   function applyRepairPack(pack: VehicleRepairPack) {

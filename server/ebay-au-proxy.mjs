@@ -19,6 +19,7 @@ import {
   listMakes,
   listModelsByMake,
   searchLocalCatalog,
+  seedVerifiedDealerParts,
   upsertCatalogItems,
 } from './db.mjs';
 import {
@@ -527,6 +528,7 @@ function resolveRequestActor(req) {
 
 export function startServer() {
   ensureSeedSuperadmin();
+  seedVerifiedDealerParts();
 
   const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {

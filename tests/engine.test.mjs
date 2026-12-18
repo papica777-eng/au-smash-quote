@@ -703,9 +703,11 @@ test('Capricorn / Pentana DMS Dealer Quote Parser & Geely Berwick OEM Catalog (#
   assert.match(rim.availabilityNote, /EX CHINA NO ETA/i);
 
   const seeded = seedVerifiedDealerParts();
-  assert.equal(seeded, 10);
+  assert.equal(seeded, 21);
   const found = searchLocalCatalog({ make: 'Geely', q: 'HEADLAMP', limit: 5 });
   assert.ok(found.some((it) => it.partNo === 'GE-6608130371' && Math.round(it.priceAudExGst * 100) === 117064));
+  const foundChery = searchLocalCatalog({ make: 'Chery', model: 'Tiggo 4 Pro', q: 'HEADLIGHT', limit: 5 });
+  assert.ok(foundChery.some((it) => it.partNo === '605000629AA' && Math.round(it.priceAudExGst * 100) === 60989));
 
   // Real unpdf binary extraction layout regression: VehID# first, repeating page chrome, concatenated time+date, page-break EX SYDNEY 3-5 DAYS
   const unpdfOrderedLines = [
