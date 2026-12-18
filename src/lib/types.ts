@@ -210,6 +210,41 @@ export interface DamagePhoto {
   pixelAnalysis?: DamagePixelMetrics;
 }
 
+export interface SupplementaryBaseline {
+  lockedAt: string;
+  label: string;
+  rrCents: number;
+  repairCents: number;
+  paintCents: number;
+  partsWithMarkupCents: number;
+  otherCents: number;
+  exGstCents: number;
+  gstCents: number;
+  grandTotalCents: number;
+  partNos: string[];
+  lineCount: number;
+}
+
+export interface AfcaPavValuation {
+  redbookAudCents: number;
+  glassGuideAudCents: number;
+  comp1Desc: string;
+  comp1AudCents: number;
+  comp1Url: string;
+  comp2Desc: string;
+  comp2AudCents: number;
+  comp2Url: string;
+  comp3Desc: string;
+  comp3AudCents: number;
+  comp3Url: string;
+  ppsrCertNo: string;
+  ppsrDate: string;
+  ppsrEncumbrance: 'Clear' | 'Encumbered' | 'Pending';
+  wovrStatus: 'Not Written-Off' | 'Repairable Write-Off' | 'Statutory Write-Off';
+  wovrState: string;
+  assessorNotes: string;
+}
+
 export interface Estimate {
   id: string;
   updatedAt: string;
@@ -220,6 +255,8 @@ export interface Estimate {
   parts: PartLineItem[];
   other: LabourLineItem[];
   photos: DamagePhoto[];
+  supBaseline?: SupplementaryBaseline;
+  afcaValuation?: AfcaPavValuation;
 }
 
 export interface QuoteTotals {

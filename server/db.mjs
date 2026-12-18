@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -167,6 +168,46 @@ export function getMasterDb() {
       created_at TEXT NOT NULL,
       paid_at TEXT NOT NULL DEFAULT ''
     );
+
+    CREATE TABLE IF NOT EXISTS workspace_profiles (
+      owner_key TEXT PRIMARY KEY,
+      profile_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS workspace_quotes (
+      owner_key TEXT NOT NULL,
+      quote_id TEXT NOT NULL,
+      estimate_no TEXT NOT NULL DEFAULT '',
+      vehicle TEXT NOT NULL DEFAULT '',
+      quote_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (owner_key, quote_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ws_quotes_owner_upd
+      ON workspace_quotes(owner_key, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS yard_capture_sessions (
+      token TEXT PRIMARY KEY,
+      owner_key TEXT NOT NULL,
+      vehicle_label TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS yard_capture_photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      token TEXT NOT NULL,
+      zone TEXT NOT NULL DEFAULT 'Auto-Detect (AI)',
+      file_name TEXT NOT NULL DEFAULT 'yard-photo.jpg',
+      data_url TEXT NOT NULL,
+      delivered INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_yard_photos_token
+      ON yard_capture_photos(token, delivered, id);
   `);
   // Safe additive migration for existing SQLite files
   try { db.exec(`ALTER TABLE licenses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
@@ -453,5 +494,221 @@ export function getMasterStats() {
     modelsCount,
     partsCount,
     checkpointsCount,
+  };
+}
+
+// ── Multi-Device Cloud Sync (Saved Quotes & Workshop ABN Profile) ───────────
+
+export function getWorkspaceSync(ownerKey) {
+  const cleanKey = String(ownerKey || '').trim();
+  if (!cleanKey) return { profile: null, estimates: [], syncedAt: new Date().toISOString() };
+  const db = getMasterDb();
+  const profRow = db
+    .prepare(`SELECT profile_json, updated_at FROM workspace_profiles WHERE owner_key = ?`)
+    .get(cleanKey);
+  let profile = null;
+  if (profRow?.profile_json) {
+    try {
+      profile = JSON.parse(profRow.profile_json);
+    } catch {
+      profile = null;
+    }
+  }
+  const quoteRows = db
+    .prepare(`SELECT quote_json FROM workspace_quotes WHERE owner_key = ? ORDER BY updated_at DESC LIMIT 60`)
+    .all(cleanKey);
+  const estimates = [];
+  for (const r of quoteRows) {
+    try {
+      const parsed = JSON.parse(r.quote_json);
+      if (parsed && parsed.id && parsed.header) estimates.push(parsed);
+    } catch {
+      // Skip malformed row
+    }
+  }
+  return {
+    profile,
+    estimates,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
+export function saveWorkspaceSync(ownerKey, { profile = null, estimates = [], deletedIds = [] } = {}) {
+  const cleanKey = String(ownerKey || '').trim();
+  if (!cleanKey) return { ok: false, savedQuotes: 0 };
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  let savedQuotes = 0;
+
+  db.exec('BEGIN');
+  try {
+    if (profile && typeof profile === 'object') {
+      db.prepare(`
+        INSERT INTO workspace_profiles (owner_key, profile_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(owner_key) DO UPDATE SET
+          profile_json = excluded.profile_json,
+          updated_at = excluded.updated_at
+      `).run(cleanKey, JSON.stringify(profile), now);
+    }
+
+    if (Array.isArray(deletedIds) && deletedIds.length > 0) {
+      const delStmt = db.prepare(`DELETE FROM workspace_quotes WHERE owner_key = ? AND quote_id = ?`);
+      for (const did of deletedIds.slice(0, 50)) {
+        const cleanId = String(did || '').trim();
+        if (cleanId) delStmt.run(cleanKey, cleanId);
+      }
+    }
+
+    if (Array.isArray(estimates) && estimates.length > 0) {
+      const upsertStmt = db.prepare(`
+        INSERT INTO workspace_quotes (owner_key, quote_id, estimate_no, vehicle, quote_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(owner_key, quote_id) DO UPDATE SET
+          estimate_no = excluded.estimate_no,
+          vehicle = excluded.vehicle,
+          quote_json = excluded.quote_json,
+          updated_at = excluded.updated_at
+        WHERE excluded.updated_at >= workspace_quotes.updated_at
+      `);
+      for (const est of estimates.slice(0, 60)) {
+        if (!est || !est.id || !est.header) continue;
+        const estUpd = String(est.updatedAt || now);
+        // Strip massive base64 photo blobs only if serialized quote exceeds 2.5MB to keep SQLite snappy
+        let rawJson = JSON.stringify(est);
+        if (rawJson.length > 2_500_000 && Array.isArray(est.photos)) {
+          const compact = {
+            ...est,
+            photos: est.photos.map((ph) => ({
+              ...ph,
+              dataUrl: String(ph.dataUrl || '').length > 250_000 ? '' : ph.dataUrl,
+            })),
+          };
+          rawJson = JSON.stringify(compact);
+        }
+        upsertStmt.run(
+          cleanKey,
+          String(est.id),
+          String(est.header.estimateNo || ''),
+          String(est.header.vehicle || `${est.header.year || ''} ${est.header.make || ''} ${est.header.model || ''}`).trim(),
+          rawJson,
+          estUpd
+        );
+        savedQuotes++;
+      }
+    }
+
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return { ok: true, savedQuotes, syncedAt: now };
+}
+
+// ── Mobile QR Yard Capture Sessions (30-min TTL, max 8 photos) ──────────────
+
+export function createYardCaptureSession(ownerKey, vehicleLabel = '') {
+  const cleanKey = String(ownerKey || '').trim();
+  if (!cleanKey) throw new Error('Owner key required');
+  const db = getMasterDb();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 30 * 60 * 1000).toISOString();
+  const token = crypto.randomBytes(16).toString('hex');
+
+  // Opportunistic cleanup of expired sessions
+  db.prepare(`DELETE FROM yard_capture_photos WHERE token IN (SELECT token FROM yard_capture_sessions WHERE expires_at < ?)`).run(now.toISOString());
+  db.prepare(`DELETE FROM yard_capture_sessions WHERE expires_at < ?`).run(now.toISOString());
+
+  db.prepare(`
+    INSERT INTO yard_capture_sessions (token, owner_key, vehicle_label, expires_at, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(token, cleanKey, String(vehicleLabel || 'Workshop Yard Vehicle').trim().slice(0, 120), expiresAt, now.toISOString());
+
+  return { token, expiresAt, maxPhotos: 8 };
+}
+
+export function getYardCaptureSessionInfo(token) {
+  const cleanTok = String(token || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(cleanTok)) return null;
+  const db = getMasterDb();
+  const row = db
+    .prepare(`SELECT token, vehicle_label, expires_at FROM yard_capture_sessions WHERE token = ?`)
+    .get(cleanTok);
+  if (!row || row.expires_at < new Date().toISOString()) return null;
+  const cnt = db.prepare(`SELECT COUNT(*) AS c FROM yard_capture_photos WHERE token = ?`).get(cleanTok).c;
+  return {
+    token: row.token,
+    vehicleLabel: row.vehicle_label,
+    expiresAt: row.expires_at,
+    photoCount: cnt,
+    maxPhotos: 8,
+  };
+}
+
+export function addYardCapturePhoto(token, { zone = 'Auto-Detect (AI)', fileName = 'yard-photo.jpg', dataUrl = '' } = {}) {
+  const info = getYardCaptureSessionInfo(token);
+  if (!info) return { ok: false, status: 404, error: 'QR capture session expired or invalid. Generate a fresh QR on desktop.' };
+  if (info.photoCount >= info.maxPhotos) {
+    return { ok: false, status: 429, error: 'Maximum 8 yard photos reached for this session.' };
+  }
+  const cleanUrl = String(dataUrl || '').trim();
+  if (!cleanUrl.startsWith('data:image/') || cleanUrl.length < 120) {
+    return { ok: false, status: 400, error: 'Invalid image payload.' };
+  }
+  if (cleanUrl.length > 3_500_000) {
+    return { ok: false, status: 413, error: 'Photo too large after compression.' };
+  }
+  const db = getMasterDb();
+  const now = new Date().toISOString();
+  const cleanZone = String(zone || 'Auto-Detect (AI)').trim().slice(0, 40);
+  const cleanName = String(fileName || 'yard-photo.jpg').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+  const res = db
+    .prepare(`
+      INSERT INTO yard_capture_photos (token, zone, file_name, data_url, delivered, created_at)
+      VALUES (?, ?, ?, ?, 0, ?)
+    `)
+    .run(info.token, cleanZone, cleanName, cleanUrl, now);
+
+  return {
+    ok: true,
+    id: Number(res.lastInsertRowid),
+    photoCount: info.photoCount + 1,
+    maxPhotos: info.maxPhotos,
+  };
+}
+
+export function pollYardCapturePhotos(token, ownerKey) {
+  const cleanTok = String(token || '').trim().toLowerCase();
+  const cleanOwner = String(ownerKey || '').trim();
+  if (!/^[a-f0-9]{32}$/.test(cleanTok) || !cleanOwner) return { ok: false, photos: [] };
+  const db = getMasterDb();
+  const sess = db
+    .prepare(`SELECT token, owner_key, expires_at FROM yard_capture_sessions WHERE token = ?`)
+    .get(cleanTok);
+  if (!sess || sess.owner_key !== cleanOwner) {
+    return { ok: false, expired: true, photos: [] };
+  }
+  const expired = sess.expires_at < new Date().toISOString();
+  const rows = db
+    .prepare(`SELECT id, zone, file_name, data_url, created_at FROM yard_capture_photos WHERE token = ? AND delivered = 0 ORDER BY id ASC LIMIT 8`)
+    .all(cleanTok);
+
+  if (rows.length > 0) {
+    const mark = db.prepare(`UPDATE yard_capture_photos SET delivered = 1 WHERE id = ?`);
+    for (const r of rows) mark.run(r.id);
+  }
+
+  return {
+    ok: true,
+    expired,
+    photos: rows.map((r) => ({
+      id: r.id,
+      zone: r.zone,
+      fileName: r.file_name,
+      dataUrl: r.data_url,
+      capturedAt: r.created_at,
+    })),
   };
 }

@@ -526,7 +526,7 @@
 
       <div class="editorial-band__right">
         <button type="button" class="hero-primary-cta" onclick={() => onOpenTrial?.()}>
-          Launch 2-Hr Free Trial (No Card) →
+          Launch 14-Day Free Trial (No Card) →
         </button>
         <a
           href="/downloads/AutoQuote_AU_Client_Sample_Pack.pdf"

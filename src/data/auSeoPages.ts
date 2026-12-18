@@ -50,7 +50,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
       { value: '88 sec', label: 'Photo-to-First-Draft Estimate' },
       { value: '163 Makes', label: '2,047 AU Models & Live Wrecker Feed' },
       { value: '50 AU Ops', label: 'NTAR/LTAR & AS 5732:2022 EV Times' },
-      { value: 'A$0 Trial', label: 'Free 2-Hour Trial (No Credit Card)' },
+      { value: 'A$0 Trial', label: 'Free 14-Day Trial (No Credit Card)' },
     ],
     highlights: [
       {
@@ -109,7 +109,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
     faqs: [
       {
         q: 'How quickly can an Australian panel shop start quoting with AutoQuote AU?',
-        a: 'In under 60 seconds. Start the free 2-Hour Preview Trial (no credit card required), run straight in Chrome or Edge on any Windows PC, and optionally click the 1-click Desktop App button inside the workbench to pin it to your Windows taskbar.',
+        a: 'In under 60 seconds. Start the free 14-Day Trial (no credit card required), run straight in Chrome or Edge on any Windows PC, and optionally click the 1-click Desktop App button inside the workbench to pin it to your Windows taskbar.',
       },
       {
         q: 'Does AutoQuote AU support Australian 10% GST, Xero, and MYOB?',
@@ -180,7 +180,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
     ],
     suburbsOrCoverageHeading: 'Test It in 30 Seconds on a Real Melbourne Geely EX5 Capricorn Quote',
     suburbsOrCoverageBody:
-      'Every Free 2-Hour Trial includes a 1-click sample loader inside Step 2 (Geely Berwick Capricorn Dealer Quote #300468A, 10 OEM lines, 7 backorders) plus 1 free upload of your own real Capricorn or Pentana PDF so you can verify exact cent-level accuracy immediately.',
+      'Every Free 14-Day Trial includes a 1-click sample loader inside Step 2 (Geely Berwick Capricorn Dealer Quote #300468A, 10 OEM lines, 7 backorders) plus 1 free upload of your own real Capricorn or Pentana PDF so you can verify exact cent-level accuracy immediately.',
     tags: [
       'Capricorn Preferred Supplier',
       'Pentana DMS PDF',
@@ -197,7 +197,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
       },
       {
         q: 'Can I test the PDF Auditor without uploading a confidential client file first?',
-        a: 'Yes — open Step 2 inside the Free 2-Hour Trial and click "Load Geely Capricorn #300468A Sample" to inspect a real 10-line Australian dealer quote audit in one click without using your trial quota.',
+        a: 'Yes — open Step 2 inside the Free 14-Day Trial and click "Load Geely Capricorn #300468A Sample" to inspect a real 10-line Australian dealer quote audit in one click without using your trial quota.',
       },
       {
         q: 'Are uploaded workshop or assessor PDFs kept confidential?',
@@ -344,7 +344,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
     ],
     suburbsOrCoverageHeading: 'Zero Migration Risk — Test Beside Your Current Desk Today',
     suburbsOrCoverageBody:
-      'There is nothing to migrate and zero downtime. Run AutoQuote AU in a side tab or pinned Windows Desktop window on your estimator PC during the free 2-Hour Trial and compare speed on your very next private quote or Capricorn PDF.',
+      'There is nothing to migrate and zero downtime. Run AutoQuote AU in a side tab or pinned Windows Desktop window on your estimator PC during the free 14-Day Trial and compare speed on your very next private quote or Capricorn PDF.',
     tags: [
       'iBodyshop Companion',
       'IAG ORM Compatible',
@@ -371,7 +371,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
     shortLabel: 'Melbourne VIC Workshops',
     title: 'Smash Repair & Panel Beater Software Melbourne VIC | Dandenong, Pakenham, Moorabbin | AutoQuote AU',
     description:
-      'Local Melbourne smash repair quoting & Capricorn PDF audit software for Victorian panel shops across Dandenong South, Pakenham, Berwick, Moorabbin, Braeside, Campbellfield, Thomastown, Sunshine & Bayswater. Free 2-Hour Trial + Melbourne Desk +61 423 269 586.',
+      'Local Melbourne smash repair quoting & Capricorn PDF audit software for Victorian panel shops across Dandenong South, Pakenham, Berwick, Moorabbin, Braeside, Campbellfield, Thomastown, Sunshine & Bayswater. Free 14-Day Trial + Melbourne Desk +61 423 269 586.',
     keywords:
       'smash repair software Melbourne, panel beater software Victoria, smash repairers Dandenong South Pakenham Berwick Moorabbin Campbellfield, RACV write off calculator, VicRoads collision repair estimating, Melbourne motor assessor software',
     eyebrow: 'Engineered in Melbourne, Victoria · Local Desk: +61 423 269 586',
@@ -420,7 +420,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
       {
         feature: 'Pricing & Lock-In',
         legacy: 'Long-term contracts & setup fees',
-        autoquote: 'Free 2-Hour Trial (no card) · 30-day AUD plans from A$299',
+        autoquote: 'Free 14-Day Trial (no card) · 30-day AUD plans from A$299',
       },
     ],
     suburbsOrCoverageHeading: 'Serving Every Major Melbourne Automotive & Panel-Beating Hub',
@@ -440,7 +440,7 @@ export const AU_SEO_PAGES: AuSeoPageSpec[] = [
     faqs: [
       {
         q: 'Can we book a quick walkthrough with your Melbourne team?',
-        a: 'Yes — call or WhatsApp our Melbourne desk directly on +61 423 269 586, or launch your Free 2-Hour Trial online right now and test it on a real yard photo or Capricorn PDF in 2 minutes.',
+        a: 'Yes — call or WhatsApp our Melbourne desk directly on +61 423 269 586, or launch your Free 14-Day Trial online right now and test it on a real yard photo or Capricorn PDF in 2 minutes.',
       },
       {
         q: 'Does AutoQuote AU work on standard Windows workshop PCs in Melbourne?',

@@ -15,9 +15,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  addYardCapturePhoto,
+  createYardCaptureSession,
   getMasterStats,
+  getWorkspaceSync,
+  getYardCaptureSessionInfo,
   listMakes,
   listModelsByMake,
+  pollYardCapturePhotos,
+  saveWorkspaceSync,
   searchLocalCatalog,
   seedVerifiedDealerParts,
   upsertCatalogItems,
@@ -779,6 +785,29 @@ export function startServer() {
       return;
     }
 
+    // Public Mobile QR Yard Capture endpoints (secured by unguessable 128-bit 30-min token)
+    if (reqUrl.pathname === '/api/yard-capture/info' && req.method === 'GET') {
+      const tok = reqUrl.searchParams.get('t') || '';
+      const info = getYardCaptureSessionInfo(tok);
+      if (!info) {
+        sendJson(res, 404, { ok: false, error: 'QR session expired or invalid.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, ...info });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/yard-capture/upload' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 4 * 1024 * 1024);
+        const saved = addYardCapturePhoto(body.token, body);
+        sendJson(res, saved.ok ? 200 : saved.status || 400, saved);
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Upload failed.' });
+      }
+      return;
+    }
+
     // All remaining /api/* endpoints require a valid, non-expired, non-revoked license key
     if (reqUrl.pathname.startsWith('/api/')) {
       const actor = resolveRequestActor(req);
@@ -966,6 +995,41 @@ export function startServer() {
             error: err instanceof Error ? err.message : 'Failed to parse Australian quote PDF.',
           });
         }
+        return;
+      }
+
+      const ownerKey = actor.userRow?.id || authCheck.id;
+
+      if (reqUrl.pathname === '/api/workspace/sync' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, ...getWorkspaceSync(ownerKey) });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/workspace/sync' && req.method === 'PUT') {
+        try {
+          const body = await readJsonBody(req, 12 * 1024 * 1024);
+          const saved = saveWorkspaceSync(ownerKey, body);
+          sendJson(res, 200, saved);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Cloud sync failed.' });
+        }
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/yard-capture/session' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const sess = createYardCaptureSession(ownerKey, body.vehicleLabel || '');
+        sendJson(res, 200, {
+          ok: true,
+          ...sess,
+          capturePath: `/yard-capture/?t=${sess.token}`,
+        });
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/yard-capture/poll' && req.method === 'GET') {
+        const tok = reqUrl.searchParams.get('token') || '';
+        sendJson(res, 200, pollYardCapturePhotos(tok, ownerKey));
         return;
       }
 

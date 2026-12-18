@@ -43,7 +43,7 @@
   );
   const whatsappInviteUrl = $derived(
     `https://wa.me/?text=${encodeURIComponent(
-      `G'day! Test AutoQuote AU free for 2 active hours (no card required) — 88-second collision drafts + 1-click Capricorn PDF audit: ${trackedPartnerUrl}`
+      `G'day! Test AutoQuote AU free for 14 days (no card required) — 88-second collision drafts + 1-click Capricorn PDF audit: ${trackedPartnerUrl}`
     )}`
   );
 
@@ -84,8 +84,8 @@
       a: 'Every calculation uses exact integer-cent AUD arithmetic with automatic 10% GST breakdown, MTAA MVIRI Code sign-off blocks, 50 NTAR/LTAR & AS 5732:2022 EV high-voltage ops, and 1-click Xero AU, MYOB AU & Universal DMS CSV exports.',
     },
     {
-      q: 'How does the Free 2-Hour Preview Trial work?',
-      a: 'No credit card required. Register in 15 seconds for 25 live AU parts lookups, 1 free Capricorn/Pentana PDF audit (pre-loaded Geely #300468A sample ready to test), and 6 insurer write-off checks. Your 2-hour active timer starts only on first login.',
+      q: 'How does the Free 14-Day Trial work?',
+      a: 'No credit card required. Register in 15 seconds for 14 days of access including 25 live AU parts lookups, 1 free Capricorn/Pentana PDF audit (pre-loaded Geely #300468A sample ready to test), Mobile QR Yard Capture, Cloud Sync, and 6 insurer write-off checks.',
     },
     {
       q: 'How are Capricorn Trade Net vs Dealer List RRP handled?',
@@ -161,7 +161,7 @@
           Sign In / Key
         </button>
         <button type="button" class="nav-trial-desktop" onclick={() => onOpenAuth('trial')}>
-          Launch 2-Hr Trial →
+          Launch 14-Day Trial →
         </button>
         <button type="button" class="mobile-trial-btn" onclick={() => onOpenAuth('trial')}>
           Trial
@@ -389,7 +389,7 @@
 
       <div class="hud-card trial-strip">
         <div>
-          <strong>2-HOUR FREE PREVIEW TRIAL • A$0</strong>
+          <strong>14-DAY FREE TRIAL • A$0</strong>
           <span>Test the full workbench immediately. No credit card required. Timer starts only on your first sign-in.</span>
         </div>
         <button type="button" class="ob-ghost-btn" onclick={() => onOpenAuth('trial')}>
@@ -526,7 +526,7 @@
             class="wa-link"
             onclick={() => trackAutoQuoteEvent('autoquote_whatsapp_click')}
           >
-            1-Click WhatsApp 2-Hr Trial Invite ↗
+            1-Click WhatsApp 14-Day Trial Invite ↗
           </a>
           <button type="button" class="desk-link" onclick={() => onOpenAuth('login')}>
             Partner Console Sign In →
@@ -563,7 +563,7 @@
       <div class="ob-horizon__inner">
         <span class="plain-kicker">READY TO UNLOCK YOUR WORKBENCH</span>
         <h2 id="ob-horizon-title">Ready to Unlock Your AutoQuote AU Workbench?</h2>
-        <p>Stop Quoting at 9 PM. Start your free 2-hour assessment trial instantly — no credit card required.</p>
+        <p>Stop Quoting at 9 PM. Start your free 14-day assessment trial instantly — no credit card required.</p>
 
         <form class="horizon-form" onsubmit={handleHorizonSubmit}>
           <input
@@ -573,7 +573,7 @@
             aria-label="Enter AQAU license key or email"
           />
           <button type="submit" class="ob-amber-solid">
-            Start Free 2-Hr Trial (No Card) →
+            Start Free 14-Day Trial (No Card) →
           </button>
         </form>
 

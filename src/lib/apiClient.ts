@@ -949,3 +949,82 @@ export async function assessDamageWithServer(payload: {
   }
   return (await res.json()) as ServerVisionAssessResponse;
 }
+
+// ── Multi-Device Cloud Sync (Saved Quotes & Workshop ABN Profile) ───────────
+
+export interface WorkspaceSyncPayload {
+  ok: boolean;
+  profile: Record<string, unknown> | null;
+  estimates: Array<Record<string, unknown>>;
+  syncedAt?: string;
+}
+
+export async function fetchWorkspaceSync(): Promise<WorkspaceSyncPayload | null> {
+  try {
+    const res = await apiFetch('/api/workspace/sync', { method: 'GET' });
+    if (!res.ok) return null;
+    return (await res.json()) as WorkspaceSyncPayload;
+  } catch {
+    return null;
+  }
+}
+
+export async function pushWorkspaceSync(payload: {
+  profile?: unknown;
+  estimates?: unknown[];
+  deletedIds?: string[];
+}): Promise<{ ok: boolean; savedQuotes?: number; syncedAt?: string } | null> {
+  try {
+    const res = await apiFetch('/api/workspace/sync', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { ok: boolean; savedQuotes?: number; syncedAt?: string };
+  } catch {
+    return null;
+  }
+}
+
+// ── Mobile QR Yard Capture API ──────────────────────────────────────────────
+
+export interface YardCaptureSessionResponse {
+  ok: boolean;
+  token: string;
+  expiresAt: string;
+  maxPhotos: number;
+  capturePath: string;
+}
+
+export async function createYardCaptureSessionWithServer(
+  vehicleLabel: string
+): Promise<YardCaptureSessionResponse> {
+  const res = await apiFetch('/api/yard-capture/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ vehicleLabel }),
+  });
+  if (!res.ok) throw new Error('Could not start mobile QR yard capture session.');
+  return (await res.json()) as YardCaptureSessionResponse;
+}
+
+export interface YardCapturePolledPhoto {
+  id: number;
+  zone: string;
+  fileName: string;
+  dataUrl: string;
+  capturedAt: string;
+}
+
+export async function pollYardCaptureWithServer(token: string): Promise<{
+  ok: boolean;
+  expired?: boolean;
+  photos: YardCapturePolledPhoto[];
+}> {
+  const res = await apiFetch(`/api/yard-capture/poll?token=${encodeURIComponent(token)}`, {
+    method: 'GET',
+  });
+  if (!res.ok) return { ok: false, photos: [] };
+  return (await res.json()) as { ok: boolean; expired?: boolean; photos: YardCapturePolledPhoto[] };
+}

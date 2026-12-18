@@ -1242,6 +1242,94 @@ export function aggregatePanelsAcrossPhotos(
 }
 
 /**
+ * Independent Not-At-Fault Granular R&R Micro-Breakdown (Australian Independent Assessor Standard).
+ * Every retainer, clip, bracket, reflector, sensor loom, washer jet, liner, seal, and aim check is
+ * itemized individually so at-fault insurer assessors cannot arbitrarily slash a single lump-sum line.
+ */
+const GRANULAR_NOT_AT_FAULT_RR: Record<string, Array<{ desc: string; h100: number }>> = {
+  'FR-BUMP': [
+    { desc: 'R&R FRONT BUMPER BAR COVER ASSEMBLY', h100: 90 },
+    { desc: 'R&R FRONT GRILLE, EMBLEMS & BUMPER MOULDINGS', h100: 45 },
+    { desc: 'R&R LH & RH FRONT BUMPER RETAINER BRACKETS & CLIPS', h100: 40 },
+    { desc: 'R&R FRONT PARKING SENSORS, RADAR BRACKET & WIRING HARNESS', h100: 55 },
+    { desc: 'R&R FRONT LOWER VALANCE / SPOILER, FOG BEZELS & UNDERTRAY SHIELD', h100: 45 },
+    { desc: 'R&R FRONT NUMBER PLATE & HOLDER', h100: 15 },
+  ],
+  'FR-BONNET': [
+    { desc: 'R&R BONNET / HOOD PANEL ASSEMBLY & ALIGN GAPS', h100: 85 },
+    { desc: 'R&R BONNET HINGES, GAS STRUTS & LATCH STRIKER', h100: 45 },
+    { desc: 'R&R BONNET UNDER-PAD INSULATION BLANKET & CLIPS', h100: 25 },
+    { desc: 'R&R WINDSCREEN WASHER JETS, HOSES & WEATHERSTRIP SEAL', h100: 30 },
+  ],
+  'FR-GUARD': [
+    { desc: 'R&R FRONT GUARD / FENDER PANEL & ALIGN DOOR GAP', h100: 95 },
+    { desc: 'R&R INNER WHEEL ARCH LINER, MUDFLAP & RETAINER CLIPS', h100: 45 },
+    { desc: 'R&R WHEEL ARCH FLARE / CLADDING & MOUNTING CLIPS', h100: 35 },
+    { desc: 'R&R GUARD GARNISH, BADGE & SIDE INDICATOR', h100: 25 },
+  ],
+  'FR-HEADL': [
+    { desc: 'R&R HEADLAMP ASSEMBLY & MOUNTING BRACKETS', h100: 50 },
+    { desc: 'TRANSFER LED CONTROL MODULE / BALLAST & CHECK BEAM', h100: 30 },
+    { desc: 'ELECTRONIC HEADLAMP AIM & LEVEL CALIBRATION', h100: 40 },
+  ],
+  'FR-GRILLE': [
+    { desc: 'R&R FRONT RADIATOR GRILLE ASSEMBLY & SURROUND', h100: 45 },
+    { desc: 'TRANSFER FRONT CAMERA / RADAR EMBLEM & CLIPS', h100: 35 },
+  ],
+  'FR-RADSUP': [
+    { desc: 'R&R RADIATOR SUPPORT PANEL, UPPER TIE BAR & BONNET LOCK', h100: 260 },
+    { desc: 'DRAIN, FLUSH & BLEED COOLING SYSTEM (OEM COOLANT)', h100: 90 },
+    { desc: 'DEGASS, EVACUATE & REGAS A/C CONDENSER SYSTEM', h100: 110 },
+    { desc: 'TRANSFER COOLING FAN SHROUD, HORN & CRASH SENSORS', h100: 65 },
+  ],
+  'RR-BUMP': [
+    { desc: 'R&R REAR BUMPER BAR COVER ASSEMBLY', h100: 95 },
+    { desc: 'R&R LH & RH REAR BUMPER RETAINER BRACKETS & ABSORBER FOAM', h100: 45 },
+    { desc: 'R&R REAR REFLECTORS, LOWER DIFFUSER & TOW EYE COVER', h100: 35 },
+    { desc: 'R&R REAR PARKING SENSORS / BSM RADAR & WIRING HARNESS', h100: 60 },
+    { desc: 'R&R REAR NUMBER PLATE, LAMPS & TRIM', h100: 20 },
+  ],
+  'RR-TAILGATE': [
+    { desc: 'R&R TAILGATE / BOOTLID ASSEMBLY & ALIGN SHUT GAPS', h100: 140 },
+    { desc: 'R&R TAILGATE HINGES, GAS STRUTS & WIRING LOOM', h100: 75 },
+    { desc: 'R&R REAR CAMERA, LATCH, WIPER MOTOR & BADGES', h100: 70 },
+    { desc: 'R&R TAILGATE INTERIOR TRIM, SPOILER & WEATHERSTRIP SEAL', h100: 65 },
+    { desc: 'R&R REAR TAILGATE GLASS (GLAZIER STRIP & RESEAL)', h100: 120 },
+  ],
+  'RR-QTR-REP': [
+    { desc: 'R&R REAR QUARTER INTERIOR TRIM, BOOT CARPET & SEAT BOLSTER', h100: 85 },
+    { desc: 'R&R REAR QUARTER GLASS, MOULDINGS & FUEL FLAP', h100: 95 },
+    { desc: 'R&R INNER REAR WHEELHOUSE LINER & STONE GUARD', h100: 45 },
+  ],
+  'RR-TAILLAMP': [
+    { desc: 'R&R REAR TAIL LAMP ASSEMBLY & SEAL GASKET', h100: 35 },
+    { desc: 'TEST TAIL/BRAKE/REVERSE LED CIRCUIT & BULB CHECK', h100: 15 },
+  ],
+  'SD-FDOOR-REP': [
+    { desc: 'R&R FRONT DOOR ASSEMBLY, HINGES & CHECK STRAP', h100: 80 },
+    { desc: 'R&R FRONT DOOR TRIM CARD, SPEAKER, VAPOUR BARRIER & LOOM', h100: 60 },
+    { desc: 'R&R OUTER DOOR HANDLE, BELT MOULDING, MIRROR & GLASS RUN', h100: 65 },
+  ],
+  'SD-RDOOR-REP': [
+    { desc: 'R&R REAR DOOR ASSEMBLY, HINGES & STRIKER ALIGNMENT', h100: 75 },
+    { desc: 'R&R REAR DOOR TRIM CARD, VAPOUR BARRIER & LOOM', h100: 55 },
+    { desc: 'R&R REAR OUTER HANDLE, BELT MOULDING & DOOR GLASS', h100: 60 },
+  ],
+  'SD-MIRROR': [
+    { desc: 'R&R EXTERIOR DOOR MIRROR ASSEMBLY & INNER TRIM TRIANGLE', h100: 55 },
+    { desc: 'TEST POWER FOLD, INDICATOR & BSM/360 CAMERA LINK', h100: 25 },
+  ],
+  'SD-SILL': [
+    { desc: 'R&R SIDE SILL / ROCKER MOULDING, SCUFF PLATES & CLIPS', h100: 75 },
+    { desc: 'R&R UNDERBODY SILL SHIELD & JACKING POINT COVERS', h100: 40 },
+  ],
+  'GL-WIND': [
+    { desc: 'R&R FRONT WINDSCREEN GLASS (URETHANE BOND & MOULDINGS)', h100: 160 },
+    { desc: 'R&R COWL GRILLE, WIPER ARMS & RAIN/LIGHT SENSOR GEL PAD', h100: 55 },
+  ],
+};
+
+/**
  * Builds a complete, granular Australian Smash Repair quote (R&R, Repair, Paint, Sublets/ADAS,
  * and Genuine OEM Parts) directly from the AI-recognized damaged panels using integer-cent math.
  */
@@ -1251,6 +1339,7 @@ export function buildQuoteFromDetectedPanels(opts: {
   jigRequired: boolean;
   workshop?: WorkshopProfile;
   engine: SmashWasmEngine;
+  granularNotAtFault?: boolean;
 }): {
   rr: LabourLineItem[];
   repair: LabourLineItem[];
@@ -1263,6 +1352,7 @@ export function buildQuoteFromDetectedPanels(opts: {
   const selected = opts.panels.filter((p) => p.selected);
   const rateCents = opts.workshop?.defaultLabourRateCents ?? 11000;
   const markupBps = opts.workshop?.defaultPartsMarkupBps ?? 0;
+  const granular = opts.granularNotAtFault !== false;
   const stamp = Date.now();
 
   const rr: LabourLineItem[] = [];
@@ -1280,7 +1370,23 @@ export function buildQuoteFromDetectedPanels(opts: {
     const p = selected[i];
     const spec = AU_PANEL_CATALOG.find((s) => s.code === p.code);
 
-    if (p.estimatedRrHours > 0) {
+    const microLines = granular ? GRANULAR_NOT_AT_FAULT_RR[p.code] : undefined;
+    if (microLines && microLines.length > 0) {
+      // Scale micro R&R lines proportionally by panel's class-adjusted R&R ratio (floor 1.0x for Not-At-Fault upper justification)
+      const baseSum = microLines.reduce((s, x) => s + x.h100, 0);
+      const targetH100 = Math.max(baseSum, Math.round(p.estimatedRrHours * 100));
+      const scale = baseSum > 0 ? targetH100 / baseSum : 1;
+      microLines.forEach((ml, j) => {
+        const h100 = Math.max(15, Math.round((ml.h100 * scale) / 5) * 5);
+        rr.push({
+          id: `ai-rr-${stamp}-${i}-${j}`,
+          description: ml.desc,
+          hoursHundredths: h100,
+          rateCents,
+          amountCents: opts.engine.calcLabourLineCents(h100, rateCents),
+        });
+      });
+    } else if (p.estimatedRrHours > 0) {
       const h100 = Math.round(p.estimatedRrHours * 100);
       rr.push({
         id: `ai-rr-${stamp}-${i}`,

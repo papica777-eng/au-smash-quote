@@ -68,8 +68,92 @@
   let checkingLivePrices = $state(false);
   let selectedAuState = $state<AuStateCode>('VIC');
   let labourMatrixOpen = $state(false);
+  let afcaOpen = $state(false);
   let labourMatrixCat = $state<LabourCategory>('Front End');
   let vehicleClassId = $state<'sedan' | 'suv' | 'ute' | 'prestige'>('suv');
+
+  function lockOriginalSupplementarySnapshot() {
+    estimate.supBaseline = {
+      lockedAt: new Date().toISOString(),
+      label: `Original Quote #${estimate.header.estimateNo}`,
+      rrCents: totals.rrCents,
+      repairCents: totals.repairCents,
+      paintCents: totals.paintCents,
+      partsWithMarkupCents: totals.partsWithMarkupCents,
+      otherCents: totals.otherCents,
+      exGstCents: totals.exGstCents,
+      gstCents: totals.gstCents,
+      grandTotalCents: totals.grandTotalCents,
+      partNos: estimate.parts.map((p) => p.partNo).filter(Boolean),
+      lineCount:
+        estimate.rr.length +
+        estimate.repair.length +
+        estimate.paint.length +
+        estimate.parts.length +
+        estimate.other.length,
+    };
+    onMutate();
+    onToast(`Locked Original Snapshot (${formatAud(totals.grandTotalCents)} Inc-GST) — add strip-down items to track Sup #1 Diff!`);
+  }
+
+  function clearSupplementarySnapshot() {
+    estimate.supBaseline = undefined;
+    onMutate();
+    onToast('Cleared Supplementary Diff baseline.');
+  }
+
+  function ensureAfcaValuation() {
+    if (!estimate.afcaValuation) {
+      estimate.afcaValuation = {
+        redbookAudCents: 0,
+        glassGuideAudCents: 0,
+        comp1Desc: '',
+        comp1AudCents: 0,
+        comp1Url: '',
+        comp2Desc: '',
+        comp2AudCents: 0,
+        comp2Url: '',
+        comp3Desc: '',
+        comp3AudCents: 0,
+        comp3Url: '',
+        ppsrCertNo: '',
+        ppsrDate: estimate.header.quoteDate || '',
+        ppsrEncumbrance: 'Clear',
+        wovrStatus: 'Not Written-Off',
+        wovrState: 'VIC',
+        assessorNotes: '',
+      };
+    }
+    return estimate.afcaValuation;
+  }
+
+  const supDeltaIncGstCents = $derived(
+    estimate.supBaseline ? totals.grandTotalCents - estimate.supBaseline.grandTotalCents : 0
+  );
+  const supAddedPartNos = $derived(
+    estimate.supBaseline
+      ? estimate.parts
+          .map((p) => p.partNo)
+          .filter((pn) => pn && !estimate.supBaseline!.partNos.includes(pn))
+      : []
+  );
+
+  const afcaMedianPavCents = $derived.by(() => {
+    const v = estimate.afcaValuation;
+    if (!v) return 0;
+    const vals = [
+      v.redbookAudCents,
+      v.glassGuideAudCents,
+      v.comp1AudCents,
+      v.comp2AudCents,
+      v.comp3AudCents,
+    ]
+      .filter((n) => n > 0)
+      .sort((a, b) => a - b);
+    if (vals.length === 0) return 0;
+    const mid = Math.floor(vals.length / 2);
+    return vals.length % 2 === 1 ? vals[mid] : Math.round((vals[mid - 1] + vals[mid]) / 2);
+  });
 
   const activeStatePortal = $derived(getStatePortal(selectedAuState));
   const activeVehicleClass = $derived(
@@ -586,6 +670,203 @@
               onMutate();
             }}
           />
+        </label>
+      </div>
+    </div>
+  {/if}
+</section>
+
+<!-- Supplementary Quote (Sup #1 / Strip-Down Diff) & AFCA / PPSR / PAV Bar -->
+<section class="card" style="border-color:rgba(15,118,110,0.32);">
+  <div class="card__header">
+    <div>
+      <h2 class="card__title">
+        Supplementary Quote (Sup #1) Diff &amp; AFCA / PPSR Court Valuation
+        {#if estimate.supBaseline}
+          <span class="pill--emerald">
+            Sup Variance: {supDeltaIncGstCents >= 0 ? '+' : ''}{formatAud(supDeltaIncGstCents)} Inc-GST
+          </span>
+        {/if}
+        {#if afcaMedianPavCents > 0}
+          <span class="pill--oem">Median PAV: {formatAud(afcaMedianPavCents)}</span>
+        {/if}
+      </h2>
+      <small style="color:#64748b;font-size:0.75rem;">
+        Lock original quote before tear-down to generate insurer-proof Supplementary Diff + AFCA/Court Market PAV &amp; PPSR evidence on Step 5 PDF.
+      </small>
+    </div>
+    <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+      {#if !estimate.supBaseline}
+        <button type="button" class="btn btn--sm btn--teal" onclick={lockOriginalSupplementarySnapshot}>
+          📌 Lock Original Snapshot (Sup #1 Diff)
+        </button>
+      {:else}
+        <button type="button" class="btn btn--sm" onclick={lockOriginalSupplementarySnapshot}>
+          ↻ Re-Lock Baseline
+        </button>
+        <button type="button" class="btn btn--sm btn--danger" onclick={clearSupplementarySnapshot}>
+          Clear Sup Diff
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="btn btn--sm"
+        onclick={() => {
+          ensureAfcaValuation();
+          afcaOpen = !afcaOpen;
+        }}
+      >
+        {afcaOpen ? 'Hide AFCA / PPSR Panel' : '⚖️ AFCA Market PAV & PPSR / WOVR'}
+      </button>
+    </div>
+  </div>
+
+  {#if estimate.supBaseline}
+    <div class="card__body" style="padding:0.7rem 1.1rem;background:#f0fdfa;border-bottom:1px solid #ccfbf1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;font-size:0.82rem;">
+      <div>
+        <strong>Original Baseline:</strong> {formatAud(estimate.supBaseline.grandTotalCents)} Inc-GST
+        <span style="color:#64748b;">({estimate.supBaseline.lineCount} lines)</span>
+      </div>
+      <div>
+        <strong>Revised Total:</strong> {formatAud(totals.grandTotalCents)} Inc-GST
+      </div>
+      <div style="font-weight:700;color:#0f766e;">
+        Net Supplementary Delta: {supDeltaIncGstCents >= 0 ? '+' : ''}{formatAud(supDeltaIncGstCents)} Inc-GST
+        {#if supAddedPartNos.length > 0}
+          <span style="font-weight:500;color:#334155;"> · +{supAddedPartNos.length} new part(s): {supAddedPartNos.slice(0, 4).join(', ')}</span>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if afcaOpen && estimate.afcaValuation}
+    <div class="card__body" style="display:flex;flex-direction:column;gap:0.8rem;">
+      <div class="grid-4">
+        <label class="field">
+          <span class="field__label">RedBook PAV ($ AUD)</span>
+          <input
+            class="field__input field__input--mono"
+            value={estimate.afcaValuation.redbookAudCents ? formatPlainAud(estimate.afcaValuation.redbookAudCents) : ''}
+            placeholder="28500.00"
+            onchange={(e) => {
+              ensureAfcaValuation().redbookAudCents = parseDollarsToCents((e.currentTarget as HTMLInputElement).value);
+              onMutate();
+            }}
+          />
+        </label>
+        <label class="field">
+          <span class="field__label">Glass's Guide PAV ($ AUD)</span>
+          <input
+            class="field__input field__input--mono"
+            value={estimate.afcaValuation.glassGuideAudCents ? formatPlainAud(estimate.afcaValuation.glassGuideAudCents) : ''}
+            placeholder="27900.00"
+            onchange={(e) => {
+              ensureAfcaValuation().glassGuideAudCents = parseDollarsToCents((e.currentTarget as HTMLInputElement).value);
+              onMutate();
+            }}
+          />
+        </label>
+        <label class="field">
+          <span class="field__label">PPSR Certificate #</span>
+          <input
+            class="field__input field__input--mono"
+            bind:value={estimate.afcaValuation.ppsrCertNo}
+            oninput={onMutate}
+            placeholder="e.g. 20261218-0049182"
+          />
+        </label>
+        <label class="field">
+          <span class="field__label">PPSR Encumbrance</span>
+          <select class="field__select" bind:value={estimate.afcaValuation.ppsrEncumbrance} onchange={onMutate}>
+            <option value="Clear">Clear (No Finance Owing)</option>
+            <option value="Encumbered">Encumbered (Financier Interest)</option>
+            <option value="Pending">Pending Verification</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="grid-4">
+        <label class="field">
+          <span class="field__label">State WOVR Status</span>
+          <select class="field__select" bind:value={estimate.afcaValuation.wovrStatus} onchange={onMutate}>
+            <option value="Not Written-Off">Not Written-Off (Clear)</option>
+            <option value="Repairable Write-Off">Repairable Write-Off (RWO)</option>
+            <option value="Statutory Write-Off">Statutory Write-Off (SWO)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">WOVR Jurisdiction</span>
+          <select class="field__select" bind:value={estimate.afcaValuation.wovrState} onchange={onMutate}>
+            {#each ['VIC', 'NSW', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT'] as st}
+              <option value={st}>{st}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field" style="grid-column: span 2;">
+          <span class="field__label">Live AU Comparable #1 (Carsales / Dealer · Price &amp; Description)</span>
+          <div style="display:flex;gap:0.4rem;">
+            <input
+              class="field__input"
+              bind:value={estimate.afcaValuation.comp1Desc}
+              oninput={onMutate}
+              placeholder="2025 Chery Tiggo 4 Pro Ultimate · 18,400 km (VIC)"
+            />
+            <input
+              class="field__input field__input--mono"
+              style="width:120px;flex-shrink:0;"
+              value={estimate.afcaValuation.comp1AudCents ? formatPlainAud(estimate.afcaValuation.comp1AudCents) : ''}
+              placeholder="27990"
+              onchange={(e) => {
+                ensureAfcaValuation().comp1AudCents = parseDollarsToCents((e.currentTarget as HTMLInputElement).value);
+                onMutate();
+              }}
+            />
+          </div>
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          <span class="field__label">Live AU Comparable #2 (Description &amp; AUD Price)</span>
+          <div style="display:flex;gap:0.4rem;">
+            <input
+              class="field__input"
+              bind:value={estimate.afcaValuation.comp2Desc}
+              oninput={onMutate}
+              placeholder="Comparable #2 · km &amp; state"
+            />
+            <input
+              class="field__input field__input--mono"
+              style="width:120px;flex-shrink:0;"
+              value={estimate.afcaValuation.comp2AudCents ? formatPlainAud(estimate.afcaValuation.comp2AudCents) : ''}
+              placeholder="28990"
+              onchange={(e) => {
+                ensureAfcaValuation().comp2AudCents = parseDollarsToCents((e.currentTarget as HTMLInputElement).value);
+                onMutate();
+              }}
+            />
+          </div>
+        </label>
+        <label class="field">
+          <span class="field__label">Live AU Comparable #3 (Description &amp; AUD Price)</span>
+          <div style="display:flex;gap:0.4rem;">
+            <input
+              class="field__input"
+              bind:value={estimate.afcaValuation.comp3Desc}
+              oninput={onMutate}
+              placeholder="Comparable #3 · km &amp; state"
+            />
+            <input
+              class="field__input field__input--mono"
+              style="width:120px;flex-shrink:0;"
+              value={estimate.afcaValuation.comp3AudCents ? formatPlainAud(estimate.afcaValuation.comp3AudCents) : ''}
+              placeholder="29490"
+              onchange={(e) => {
+                ensureAfcaValuation().comp3AudCents = parseDollarsToCents((e.currentTarget as HTMLInputElement).value);
+                onMutate();
+              }}
+            />
+          </div>
         </label>
       </div>
     </div>

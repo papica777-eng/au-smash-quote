@@ -263,6 +263,101 @@
     {/if}
   </div>
 
+  {#if estimate.supBaseline}
+    {@const supDeltaEx = totals.exGstCents - estimate.supBaseline.exGstCents}
+    {@const supDeltaGst = totals.gstCents - estimate.supBaseline.gstCents}
+    {@const supDeltaInc = totals.grandTotalCents - estimate.supBaseline.grandTotalCents}
+    {@const newSupParts = estimate.parts.filter((p) => p.partNo && !estimate.supBaseline!.partNos.includes(p.partNo))}
+    <section class="a4-section" style="margin-top:12px;page-break-inside:avoid;">
+      <table>
+        <thead>
+          <tr>
+            <th colspan="4" style="background:#0f766e;color:#fff;">
+              Supplementary Quote Variance Schedule (Original vs Strip-Down Revised)
+            </th>
+          </tr>
+          <tr>
+            <th>Category</th>
+            <th class="num">Original Locked</th>
+            <th class="num">Revised Total</th>
+            <th class="num">Net Supplementary Delta</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Total (Ex-GST)</td>
+            <td class="num">{formatAud(estimate.supBaseline.exGstCents)}</td>
+            <td class="num">{formatAud(totals.exGstCents)}</td>
+            <td class="num" style="font-weight:700;">{supDeltaEx >= 0 ? '+' : ''}{formatAud(supDeltaEx)}</td>
+          </tr>
+          <tr>
+            <td>Australian GST (10%)</td>
+            <td class="num">{formatAud(estimate.supBaseline.gstCents)}</td>
+            <td class="num">{formatAud(totals.gstCents)}</td>
+            <td class="num">{supDeltaGst >= 0 ? '+' : ''}{formatAud(supDeltaGst)}</td>
+          </tr>
+          <tr class="subtotal-row">
+            <td>Grand Total (Inc-GST)</td>
+            <td class="num">{formatAud(estimate.supBaseline.grandTotalCents)}</td>
+            <td class="num">{formatAud(totals.grandTotalCents)}</td>
+            <td class="num" style="color:#0f766e;">{supDeltaInc >= 0 ? '+' : ''}{formatAud(supDeltaInc)}</td>
+          </tr>
+          {#if newSupParts.length > 0}
+            <tr>
+              <td colspan="4" style="font-size:8.5px;color:#334155;">
+                <strong>Additional Strip-Down Parts Identified:</strong>
+                {newSupParts.map((p) => `${p.partNo} (${p.description} — ${formatAud(p.unitPriceCents)})`).join(' · ')}
+              </td>
+            </tr>
+          {/if}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+
+  {#if estimate.afcaValuation && (estimate.afcaValuation.redbookAudCents > 0 || estimate.afcaValuation.glassGuideAudCents > 0 || estimate.afcaValuation.comp1AudCents > 0 || estimate.afcaValuation.ppsrCertNo)}
+    {@const v = estimate.afcaValuation}
+    {@const pavVals = [v.redbookAudCents, v.glassGuideAudCents, v.comp1AudCents, v.comp2AudCents, v.comp3AudCents].filter((x) => x > 0).sort((a, b) => a - b)}
+    {@const medianPav = pavVals.length === 0 ? 0 : pavVals.length % 2 === 1 ? pavVals[Math.floor(pavVals.length / 2)] : Math.round((pavVals[pavVals.length / 2 - 1] + pavVals[pavVals.length / 2]) / 2)}
+    <section class="a4-section" style="margin-top:12px;page-break-inside:avoid;">
+      <table>
+        <thead>
+          <tr>
+            <th colspan="4" style="background:#1e293b;color:#fff;">
+              AFCA &amp; Court Total-Loss Market Valuation (PAV Triangulation) + PPSR / WOVR Compliance
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>RedBook Guide PAV:</strong> {v.redbookAudCents ? formatAud(v.redbookAudCents) : 'N/A'}</td>
+            <td><strong>Glass's Guide PAV:</strong> {v.glassGuideAudCents ? formatAud(v.glassGuideAudCents) : 'N/A'}</td>
+            <td><strong>Median Market PAV:</strong> {medianPav ? formatAud(medianPav) : 'N/A'}</td>
+            <td><strong>Repair / PAV Ratio:</strong> {medianPav ? `${((totals.grandTotalCents / medianPav) * 100).toFixed(1)}%` : 'N/A'}</td>
+          </tr>
+          <tr>
+            <td><strong>PPSR Cert #:</strong> {v.ppsrCertNo || 'Pending'}</td>
+            <td><strong>Encumbrance:</strong> {v.ppsrEncumbrance}</td>
+            <td><strong>WOVR Status:</strong> {v.wovrStatus}</td>
+            <td><strong>Jurisdiction:</strong> {v.wovrState}</td>
+          </tr>
+          {#if v.comp1AudCents > 0 || v.comp2AudCents > 0 || v.comp3AudCents > 0}
+            <tr>
+              <td colspan="4" style="font-size:8.5px;color:#334155;">
+                <strong>AU Market Comparables:</strong>
+                {[
+                  v.comp1AudCents > 0 ? `#1 ${v.comp1Desc || 'AU Listing'} (${formatAud(v.comp1AudCents)})` : '',
+                  v.comp2AudCents > 0 ? `#2 ${v.comp2Desc || 'AU Listing'} (${formatAud(v.comp2AudCents)})` : '',
+                  v.comp3AudCents > 0 ? `#3 ${v.comp3Desc || 'AU Listing'} (${formatAud(v.comp3AudCents)})` : '',
+                ].filter(Boolean).join(' · ')}
+              </td>
+            </tr>
+          {/if}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+
   {#if docMode === 'court-pack' && estimate.parts.length > 0}
     <section class="a4-section" style="margin-top:12px;page-break-inside:avoid;">
       <table>

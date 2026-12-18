@@ -204,7 +204,7 @@
         {#if isSuperAdmin}
           Full RBAC control over registered users, multi-tier license keys, weekly lookup quotas, revocations, and Stripe AUD revenue.
         {:else}
-          Partner Code: <strong class="mono">{overview?.ownResellerCode || 'PENDING'}</strong> · Issue 2-hour preview keys and track your 25% recurring AUD commissions.
+          Partner Code: <strong class="mono">{overview?.ownResellerCode || 'PENDING'}</strong> · Issue 14-day trial keys and track your 25% recurring AUD commissions.
         {/if}
       </small>
     </div>

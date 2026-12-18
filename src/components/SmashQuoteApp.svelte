@@ -9,10 +9,12 @@
     clearAllAuthStorage,
     consumeFeatureWithServer,
     fetchAuthMe,
+    fetchWorkspaceSync,
     formatRemainingCountdown,
     getFeatureAccess,
     getStoredLicenseKey,
     getStoredSessionToken,
+    pushWorkspaceSync,
     setStoredLicenseKey,
     verifyLicenseWithServer,
     verifyStripeCheckoutSession,
@@ -90,6 +92,10 @@
   let remainingSeconds = $state(0);
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
   let recheckTimer: ReturnType<typeof setInterval> | null = null;
+  let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let cloudSyncStatus = $state<'idle' | 'syncing' | 'synced'>('idle');
+  let cloudBootPulled = false;
+  let pendingDeletedIds: string[] = [];
 
   let activeTab = $state<TabId>('editor');
   let printDocMode = $state<'estimate' | 'tax-invoice' | 'court-pack'>('estimate');
@@ -149,9 +155,62 @@
     }, 4000);
   }
 
+  function scheduleCloudSync() {
+    if (!licenseSession?.valid) return;
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    cloudSyncStatus = 'syncing';
+    cloudSyncTimer = setTimeout(async () => {
+      const del = pendingDeletedIds.splice(0, pendingDeletedIds.length);
+      const res = await pushWorkspaceSync({
+        profile: workshop,
+        estimates,
+        deletedIds: del,
+      });
+      cloudSyncStatus = res?.ok ? 'synced' : 'idle';
+    }, 900);
+  }
+
+  async function pullAndMergeCloudWorkspace() {
+    const remote = await fetchWorkspaceSync();
+    if (!remote?.ok) return;
+    if (remote.profile && typeof remote.profile === 'object') {
+      const rp = remote.profile as unknown as WorkshopProfile;
+      if (rp.abn || rp.businessName) {
+        workshop = { ...workshop, ...rp };
+        saveWorkshopProfile(workshop);
+      }
+    }
+    if (Array.isArray(remote.estimates) && remote.estimates.length > 0) {
+      const merged = new Map<string, Estimate>();
+      for (const loc of estimates) merged.set(loc.id, loc);
+      for (const raw of remote.estimates) {
+        const rem = raw as unknown as Estimate;
+        if (!rem?.id || !rem?.header) continue;
+        const cur = merged.get(rem.id);
+        if (!cur || String(rem.updatedAt || '') > String(cur.updatedAt || '')) {
+          merged.set(rem.id, rem);
+        }
+      }
+      const nextList = Array.from(merged.values()).sort((a, b) =>
+        String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+      );
+      if (nextList.length > 0) {
+        estimates = nextList;
+        if (!estimates.some((e) => e.id === activeEstimateId)) {
+          activeEstimateId = estimates[0].id;
+        }
+        saveEstimates(estimates);
+      }
+    }
+    cloudSyncStatus = 'synced';
+    // Push any newer local quotes up so all devices converge
+    await pushWorkspaceSync({ profile: workshop, estimates });
+  }
+
   function persistEstimates() {
     activeEstimate.updatedAt = new Date().toISOString();
     saveEstimates(estimates);
+    scheduleCloudSync();
   }
 
   function handleAddPartToEstimate(part: PartSearchResult, qty: number, markupBps: number) {
@@ -178,6 +237,7 @@
     estimates = [fresh, ...estimates];
     activeEstimateId = fresh.id;
     saveEstimates(estimates);
+    scheduleCloudSync();
     activeTab = 'editor';
     showToast(`Created blank Estimate #${nextNo}`);
   }
@@ -194,6 +254,7 @@
     estimates = [copy, ...estimates];
     activeEstimateId = copy.id;
     saveEstimates(estimates);
+    scheduleCloudSync();
     activeTab = 'editor';
     showToast(`Cloned Estimate #${source.header.estimateNo} → #${nextNo}`);
   }
@@ -204,8 +265,10 @@
     if (activeEstimateId === id) {
       activeEstimateId = estimates[0].id;
     }
+    pendingDeletedIds.push(id);
     saveEstimates(estimates);
-    showToast('Deleted estimate from local storage');
+    scheduleCloudSync();
+    showToast('Deleted estimate & synced to cloud');
   }
 
   function handleRestoreDemo107() {
@@ -343,6 +406,7 @@
   function handleSaveWorkshop(profile: WorkshopProfile) {
     workshop = { ...profile };
     saveWorkshopProfile(workshop);
+    scheduleCloudSync();
   }
 
   function handleUpdateCsvParts(nextParts: CatalogPart[]) {
@@ -394,6 +458,8 @@
     currentUser = null;
     currentRole = 'USER';
     licenseError = reason;
+    cloudBootPulled = false;
+    cloudSyncStatus = 'idle';
     authGateTab = 'key';
     showAuthGate = true;
   }
@@ -418,6 +484,11 @@
         activeTab = 'billing';
       }
       return;
+    }
+
+    if (!cloudBootPulled) {
+      cloudBootPulled = true;
+      void pullAndMergeCloudWorkspace();
     }
 
     countdownTimer = setInterval(() => {
@@ -471,6 +542,7 @@
 
     startLicenseSession(payload.session, payload.user || null, resolvedRole);
     catalogRevision++;
+    void pullAndMergeCloudWorkspace();
 
     if (!payload.session.valid && resolvedRole === 'USER') {
       activeTab = 'billing';
@@ -484,6 +556,7 @@
 
   onDestroy(() => {
     stopLicenseTimers();
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
   });
 
   onMount(async () => {
@@ -880,6 +953,16 @@
           >
             ⬇ Desktop App
           </button>
+        {/if}
+
+        {#if cloudSyncStatus !== 'idle'}
+          <span
+            class="pill--emerald"
+            style="font-size:0.72rem;padding:0.2rem 0.55rem;"
+            title="Saved quotes and Workshop ABN automatically synced across your devices"
+          >
+            {cloudSyncStatus === 'syncing' ? '☁ Syncing...' : '☁ Cloud Synced'}
+          </span>
         {/if}
 
         <button class="btn btn--sm" type="button" onclick={handleCreateBlank}>

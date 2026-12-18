@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import QRCode from 'qrcode';
   import { AU_INSURER_PROFILES } from '../data/auInsurerRules';
   import { AU_LABOUR_TIMES, AU_VEHICLE_CLASSES, scaleLabourHours } from '../data/auLabourTimes';
   import {
@@ -6,7 +8,12 @@
     NOT_AT_FAULT_CLAIM_PACKS,
   } from '../data/notAtFaultPacks';
   import type { ClaimScenarioId } from '../data/notAtFaultPacks';
-  import { autoGenerateClaimPartsWithServer, hasDesktopCandleVision } from '../lib/apiClient';
+  import {
+    autoGenerateClaimPartsWithServer,
+    createYardCaptureSessionWithServer,
+    hasDesktopCandleVision,
+    pollYardCaptureWithServer,
+  } from '../lib/apiClient';
   import type {
     DamageBoundingBox,
     DamagePhoto,
@@ -76,11 +83,79 @@
   let pabvAudInput = $state('28500');
   let selectedScenario = $state<ClaimScenarioId>('rear-heavy');
   let replaceExisting = $state(false);
+  let granularNotAtFault = $state(true);
   let generatingQuote = $state(false);
   let processing = $state(false);
   let rescanning = $state(false);
   let dragOver = $state(false);
   let overlayModeMap = $state<Record<string, OverlayMode>>({});
+
+  // Mobile QR Yard Capture live bridge
+  let qrModalOpen = $state(false);
+  let qrBusy = $state(false);
+  let qrToken = $state('');
+  let qrUrl = $state('');
+  let qrSvgMarkup = $state('');
+  let qrReceivedCount = $state(0);
+  let qrPollTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopQrPolling() {
+    if (qrPollTimer) {
+      clearInterval(qrPollTimer);
+      qrPollTimer = null;
+    }
+  }
+
+  async function openMobileQrCapture() {
+    qrBusy = true;
+    try {
+      const label = [estimate.header.year, estimate.header.make, estimate.header.model, estimate.header.regNo]
+        .filter(Boolean)
+        .join(' ') || `Estimate #${estimate.header.estimateNo}`;
+      const sess = await createYardCaptureSessionWithServer(label);
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://autoquoteservice.com.au';
+      qrToken = sess.token;
+      qrUrl = `${origin}${sess.capturePath}`;
+      qrSvgMarkup = await QRCode.toString(qrUrl, { type: 'svg', width: 200, margin: 1 });
+      qrReceivedCount = 0;
+      qrModalOpen = true;
+      stopQrPolling();
+      qrPollTimer = setInterval(async () => {
+        if (!qrToken || !qrModalOpen) return;
+        const polled = await pollYardCaptureWithServer(qrToken);
+        if (polled.expired) {
+          stopQrPolling();
+          return;
+        }
+        if (polled.photos && polled.photos.length > 0) {
+          for (const ph of polled.photos) {
+            try {
+              const canvas = await loadImageToCanvas(ph.dataUrl, 960);
+              await scanCanvasAndAttach(canvas, ph.fileName, (ph.zone as DamageZone) || selectedZone, polled.photos.length);
+              qrReceivedCount += 1;
+            } catch {
+              // Skip invalid image
+            }
+          }
+          onMutate();
+          onToast(`📱 Received ${polled.photos.length} yard photo(s) from phone — AI Auto-Quote updated!`);
+        }
+      }, 2200);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not open Mobile QR Capture.');
+    } finally {
+      qrBusy = false;
+    }
+  }
+
+  function closeMobileQrCapture() {
+    qrModalOpen = false;
+    stopQrPolling();
+  }
+
+  onDestroy(() => {
+    stopQrPolling();
+  });
 
   const desktopClipReady = $derived(hasDesktopCandleVision());
 
@@ -97,6 +172,7 @@
       jigRequired: aggregated.jigRequired,
       workshop,
       engine,
+      granularNotAtFault,
     })
   );
 
@@ -634,6 +710,15 @@
           <button
             type="button"
             class="btn btn--teal"
+            disabled={processing || qrBusy}
+            onclick={openMobileQrCapture}
+          >
+            {qrBusy ? 'Generating QR...' : '📱 Snap on Phone (QR Yard Capture)'}
+          </button>
+
+          <button
+            type="button"
+            class="btn"
             disabled={processing}
             onclick={handleRunSyntheticCalibration}
           >
@@ -641,6 +726,33 @@
           </button>
         </div>
       </div>
+
+      {#if qrModalOpen}
+        <div
+          style="margin-top:0.85rem;padding:1rem;border-radius:10px;background:#0a0f18;color:#f8fafc;border:1px solid #f59e0b;display:flex;gap:1.15rem;align-items:center;flex-wrap:wrap;"
+        >
+          <div style="background:#ffffff;padding:8px;border-radius:8px;width:190px;height:190px;flex-shrink:0;display:grid;place-items:center;">
+            {@html qrSvgMarkup}
+          </div>
+          <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:0.45rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+              <strong style="color:#fbbf24;font-size:0.95rem;">📱 Live Mobile Yard Capture Active</strong>
+              <button type="button" class="btn btn--sm" onclick={closeMobileQrCapture}>Close QR</button>
+            </div>
+            <p style="margin:0;font-size:0.82rem;color:#cbd5e1;line-height:1.45;">
+              Scan with any iPhone or Android camera in the yard (no app install required). Every photo you snap streams straight into this open quote and triggers the 88-second AI assessment.
+            </p>
+            <div style="font-family:Consolas,monospace;font-size:0.74rem;color:#34d399;background:rgba(16,185,129,0.12);padding:6px 10px;border-radius:6px;">
+              ● Listening live · {qrReceivedCount} phone photo(s) received · Session valid 30 min
+            </div>
+            <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+              <a href={qrUrl} target="_blank" rel="noopener noreferrer" style="color:#fbbf24;font-size:0.74rem;word-break:break-all;">
+                {qrUrl}
+              </a>
+            </div>
+          </div>
+        </div>
+      {/if}
     </div>
   </section>
 
@@ -663,6 +775,13 @@
           </small>
         </div>
         <div style="display:flex;gap:0.55rem;align-items:center;flex-wrap:wrap;">
+          <label
+            style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;color:#0f766e;font-weight:600;cursor:pointer;"
+            title="Itemizes every retainer, bracket, clip, reflector, sensor loom, liner, seal, A/C degas & headlamp aim line individually so insurer assessors cannot slash lump-sum R&R"
+          >
+            <input type="checkbox" bind:checked={granularNotAtFault} />
+            <span>Not-At-Fault Granular R&amp;R ({aiQuotePreview.rr.length} R&amp;R lines)</span>
+          </label>
           <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.76rem;color:#475569;cursor:pointer;">
             <input type="checkbox" bind:checked={replaceExisting} />
             <span>Replace existing lines</span>

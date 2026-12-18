@@ -53,7 +53,7 @@
   let legalOpen = $state(false);
   let legalSection = $state<'privacy' | 'terms'>('privacy');
 
-  // Tab 0: Instant Free 2-Hour Trial Registration (No Credit Card)
+  // Tab 0: Instant Free 14-Day Trial Registration (No Credit Card)
   let trialFullName = $state('');
   let trialCompany = $state('');
   let trialPhone = $state('');
@@ -169,7 +169,7 @@
     }
     const rawName = trialFullName.trim();
     if (rawName.length < 2) {
-      errorMsg = 'Enter your name or workshop to start your free 2-Hour Trial.';
+      errorMsg = 'Enter your name or workshop to start your free 14-Day Trial.';
       return;
     }
     let parsedName = rawName;
@@ -194,7 +194,7 @@
         resellerCode: cleanRef || undefined,
       });
       if (!res.ok) {
-        errorMsg = res.error || 'Could not start your 2-Hour Trial. If you already registered, sign in on the Sign In tab.';
+        errorMsg = res.error || 'Could not start your 14-Day Trial. If you already registered, sign in on the Sign In tab.';
         return;
       }
       if (res.sessionToken) setStoredSessionToken(res.sessionToken);
@@ -422,7 +422,7 @@
         class:gate-tab--active={activeTab === 'trial'}
         onclick={() => switchTab('trial')}
       >
-        Free 2-Hr Trial
+        Free 14-Day Trial
       </button>
       <button
         type="button"
@@ -452,12 +452,12 @@
 
     <div class="gate-card__body">
       {#if activeTab === 'trial'}
-        <h3 class="gate-heading">Launch Your Free 2-Hour Trial (No Card)</h3>
+        <h3 class="gate-heading">Launch Your Free 14-Day Trial (No Card)</h3>
         <p class="gate-lead">
           Instant access to the full Australian collision engine: <strong>88-sec yard photo drafts</strong>, <strong>1-click Capricorn/Pentana PDF audit</strong> (pre-loaded Geely #300468A sample), <strong>6 AU insurer write-off rules</strong>, and <strong>Xero / MYOB AU CSV</strong>.
         </p>
 
-        <form class="gate-form" onsubmit={handleStartFreeTrial} aria-label="Free 2-Hour Trial Registration">
+        <form class="gate-form" onsubmit={handleStartFreeTrial} aria-label="Free 14-Day Trial Registration">
           <div class="gate-field">
             <label class="gate-field__label" for="trial-work-email">Work Email *</label>
             <input
@@ -570,7 +570,7 @@
           {/if}
 
           <button class="gate-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Setting up workshop session...' : 'Launch Free 2-Hour Trial →'}
+            {submitting ? 'Setting up workshop session...' : 'Launch Free 14-Day Trial →'}
           </button>
         </form>
       {:else if activeTab === 'key'}

@@ -167,7 +167,7 @@ let cdp;
 let adminSessionToken = '';
 let adminLicenseKey = '';
 
-test.describe('AutoQuote AU — Brutal E2E Audit Suite (9 Suites)', { timeout: 240_000 }, () => {
+test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 240_000 }, () => {
   test.before(async () => {
     assert.ok(chromeExe, 'Chrome or Edge executable must be installed for real-browser E2E');
 
@@ -748,6 +748,166 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (9 Suites)', { timeout: 2
     assert.ok(archiveCheck.rows >= 1, 'Saved Quotes Archive must list saved quotes');
     assert.equal(archiveCheck.hasChery, true, 'Saved Quotes Archive must show our calibrated Chery Tiggo 4 Pro quote');
     assert.equal(cdp.runtimeErrors.length, 0, `Runtime errors during Steps 4-6: ${cdp.runtimeErrors.join('; ')}`);
+  });
+
+  test('Suite 10: 14-Day Trial, Cloud Sync Multi-Device, Mobile QR Yard Capture, Justin Granular R&R, Sup #1 Diff & AFCA/PPSR Court Pack', async () => {
+    const authHeaders = {
+      Authorization: `Bearer ${adminSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 10a. Verify 14-Day Trial duration (336 hours = ~1,209,600s) on fresh signup
+    const trial14Res = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'trial14@e2e-au.com.au',
+        password: 'Trial14Password!',
+        fullName: 'Fourteen Day Assessor',
+        companyName: 'VIC Independent Assessing',
+      }),
+    });
+    assert.equal(trial14Res.status, 201);
+    const trial14 = await trial14Res.json();
+    assert.ok(
+      Number(trial14.license?.remainingSeconds || 0) >= 13 * 86400,
+      `Expected 14-day trial (>= 13 days remaining), got ${trial14.license?.remainingSeconds}s`
+    );
+
+    // 10b. Cloud Sync roundtrip (PUT -> GET) across devices
+    const syncPut = await fetch(`${BASE_URL}/api/workspace/sync`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        profile: { businessName: 'Melbourne Independent Assessing', abn: '45 652 310 793' },
+        estimates: [
+          {
+            id: 'e2e-cloud-sync-01',
+            updatedAt: new Date().toISOString(),
+            header: { estimateNo: '909', vehicle: '2025 CHERY TIGGO 4 PRO' },
+            rr: [],
+            repair: [],
+            paint: [],
+            parts: [],
+            other: [],
+            photos: [],
+          },
+        ],
+      }),
+    });
+    assert.equal(syncPut.status, 200);
+    const syncGet = await fetch(`${BASE_URL}/api/workspace/sync`, { headers: authHeaders });
+    assert.equal(syncGet.status, 200);
+    const syncData = await syncGet.json();
+    assert.equal(syncData.profile?.abn, '45 652 310 793', 'Cloud sync must persist Workshop ABN');
+    assert.ok(
+      syncData.estimates.some((e) => e.id === 'e2e-cloud-sync-01'),
+      'Cloud sync must return saved estimates across devices'
+    );
+
+    // 10c. Mobile QR Yard Capture full flow (create session -> public /yard-capture/ -> upload -> poll -> cross-tenant block)
+    const qrPageRes = await fetch(`${BASE_URL}/yard-capture/`);
+    assert.equal(qrPageRes.status, 200, '/yard-capture/ mobile page must return HTTP 200');
+
+    const sessRes = await fetch(`${BASE_URL}/api/yard-capture/session`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ vehicleLabel: '2025 Chery Tiggo 4 Pro · VIC' }),
+    });
+    assert.equal(sessRes.status, 200);
+    const sess = await sessRes.json();
+    assert.ok(sess.token && sess.token.length === 32, 'QR session must issue 32-char hex token');
+
+    const infoRes = await fetch(`${BASE_URL}/api/yard-capture/info?t=${sess.token}`);
+    assert.equal(infoRes.status, 200);
+    const info = await infoRes.json();
+    assert.equal(info.vehicleLabel, '2025 Chery Tiggo 4 Pro · VIC');
+
+    const tinyJpgDataUrl = 'data:image/jpeg;base64,' + Buffer.alloc(160, 0xff).toString('base64');
+    const upRes = await fetch(`${BASE_URL}/api/yard-capture/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: sess.token, zone: 'Front', fileName: 'iphone-yard.jpg', dataUrl: tinyJpgDataUrl }),
+    });
+    assert.equal(upRes.status, 200);
+
+    // Cross-tenant isolation: another user cannot poll admin's QR session
+    const thiefPoll = await fetch(`${BASE_URL}/api/yard-capture/poll?token=${sess.token}`, {
+      headers: { Authorization: `Bearer ${trial14.sessionToken}`, 'x-license-key': trial14.licenseKey },
+    });
+    const thiefData = await thiefPoll.json();
+    assert.equal(thiefData.ok, false, 'Different user must NOT be able to poll another user QR capture session');
+
+    // Legitimate owner polls and receives photo once
+    const pollRes = await fetch(`${BASE_URL}/api/yard-capture/poll?token=${sess.token}`, { headers: authHeaders });
+    const pollData = await pollRes.json();
+    assert.equal(pollData.ok, true);
+    assert.equal(pollData.photos.length, 1, 'Owner poll must receive uploaded phone photo');
+    assert.equal(pollData.photos[0].fileName, 'iphone-yard.jpg');
+
+    // 10d. Verify Justin's Granular Not-At-Fault R&R lines + Sup #1 Diff + AFCA/PPSR Court Pack in Chrome UI
+    await cdp.evalJs(`
+      const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('1. Vehicle & Estimate'));
+      btn?.click();
+    `);
+    await sleep(300);
+
+    const wave2Ui = await cdp.evalJs(`
+      const rrInputs = Array.from(document.querySelectorAll('input.inline-input'))
+        .map(i => i.value || '')
+        .filter(v => /RETAINER|CLIPS|LINER|WASHER|HEADLAMP AIM|BRACKET/i.test(v));
+
+      // Lock Original Snapshot for Sup #1 Diff
+      const lockBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Lock Original Snapshot'));
+      lockBtn?.click();
+      await new Promise(r => setTimeout(r, 150));
+
+      // Add a strip-down supplementary part row
+      const addPartBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('+ Add Part Row'));
+      addPartBtn?.click();
+      await new Promise(r => setTimeout(r, 150));
+
+      // Open AFCA / PPSR panel and fill RedBook + Glass's + PPSR Cert #
+      const afcaBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('AFCA Market PAV'));
+      afcaBtn?.click();
+      await new Promise(r => setTimeout(r, 150));
+      const setFieldByLabel = (re, val) => {
+        const fld = Array.from(document.querySelectorAll('.field')).find(f => re.test(f.querySelector('.field__label')?.textContent || ''));
+        const inp = fld?.querySelector('input');
+        if (inp) {
+          inp.value = val;
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      setFieldByLabel(/RedBook PAV/i, '28500');
+      setFieldByLabel(/Glass's Guide PAV/i, '27900');
+      setFieldByLabel(/PPSR Certificate/i, '20261218-AU-777');
+      await new Promise(r => setTimeout(r, 200));
+
+      // Switch to Step 5 Court / Letter of Demand Pack and inspect printed schedules
+      const step5 = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('5. A4 Estimate'));
+      step5?.click();
+      await new Promise(r => setTimeout(r, 250));
+      const courtBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Court / Letter of Demand'));
+      courtBtn?.click();
+      await new Promise(r => setTimeout(r, 250));
+
+      const sheetText = document.querySelector('.a4-sheet')?.innerText || '';
+      return {
+        granularRrMatches: rrInputs.length,
+        hasSupSchedule: /Supplementary Quote Variance Schedule/i.test(sheetText),
+        hasAfcaSchedule: /AFCA & Court Total-Loss Market Valuation/i.test(sheetText),
+        hasPpsrCert: sheetText.includes('20261218-AU-777'),
+        hasMedianPav: sheetText.includes('$28,200.00'),
+      };
+    `);
+
+    assert.ok(wave2Ui.granularRrMatches >= 3, `Expected Justin granular micro-R&R lines (retainers/clips/liner/aim), got ${wave2Ui.granularRrMatches}`);
+    assert.equal(wave2Ui.hasSupSchedule, true, 'Step 5 Court Pack must render Supplementary Quote Variance Schedule');
+    assert.equal(wave2Ui.hasAfcaSchedule, true, 'Step 5 Court Pack must render AFCA Total-Loss Market Valuation & PPSR/WOVR Schedule');
+    assert.equal(wave2Ui.hasPpsrCert, true, 'PPSR Certificate # must print on Court Pack');
+    assert.equal(wave2Ui.hasMedianPav, true, 'Median PAV ($28,200.00 from $28,500 & $27,900) must calculate accurately');
   });
 
   test('Suite 9: Live Production Smoke Audit on https://autoquoteservice.com.au/', async () => {

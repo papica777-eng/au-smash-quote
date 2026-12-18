@@ -206,11 +206,11 @@ export function registerAccount({
   const now = new Date().toISOString();
   const cleanReseller = normalizePartnerAttributionCode(resellerCode, db);
 
-  // Auto-issue a protected 2-hour Trial license (25 lookups/7d) so new users can test immediately
+  // Auto-issue a protected 14-day Trial license (336h · 25 lookups/7d) so new users can test calmly without card
   const trialLic = issueLicenseKey({
     client: companyName.trim() ? `${cleanName} (${companyName.trim()})` : cleanName,
     tier: 'TRIAL',
-    hours: 2,
+    hours: 336,
     weeklyLimit: 25,
     maxLiveSearches: 25,
     activateOnFirstLogin: true,

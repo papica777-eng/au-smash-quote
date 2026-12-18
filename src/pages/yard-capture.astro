@@ -1,0 +1,320 @@
+---
+export const prerender = true;
+---
+
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#050608" />
+    <title>AutoQuote AU — Mobile Yard Capture</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: #050608;
+        color: #f8fafc;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        display: flex;
+        flex-direction: column;
+        padding: 18px 16px 28px;
+      }
+      .shell {
+        width: 100%;
+        max-width: 460px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 800;
+        font-size: 1rem;
+      }
+      .aq {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        background: #f59e0b;
+        color: #050608;
+        display: grid;
+        place-items: center;
+        font-size: 0.78rem;
+        font-weight: 900;
+      }
+      .badge {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 0.72rem;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: rgba(16, 185, 129, 0.14);
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        color: #34d399;
+      }
+      .card {
+        background: #0c0f15;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-radius: 12px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .title {
+        margin: 0;
+        font-size: 1.08rem;
+        font-weight: 700;
+      }
+      .sub {
+        margin: 0;
+        font-size: 0.84rem;
+        color: #94a3b8;
+        line-height: 1.45;
+      }
+      .zone-select {
+        width: 100%;
+        padding: 11px 12px;
+        border-radius: 8px;
+        background: #131924;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f8fafc;
+        font-size: 0.9rem;
+      }
+      .snap-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        padding: 15px 16px;
+        border-radius: 10px;
+        background: #f59e0b;
+        color: #050608;
+        font-weight: 800;
+        font-size: 0.98rem;
+        text-align: center;
+        cursor: pointer;
+        border: none;
+      }
+      .gallery-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        padding: 12px 16px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e2e8f0;
+        font-weight: 600;
+        font-size: 0.88rem;
+        cursor: pointer;
+      }
+      input[type='file'] {
+        display: none;
+      }
+      .status {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 0.78rem;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+      }
+      .status.ok {
+        background: rgba(16, 185, 129, 0.14);
+        color: #34d399;
+      }
+      .status.err {
+        background: rgba(239, 68, 68, 0.14);
+        color: #fca5a5;
+      }
+      .thumbs {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .thumb {
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        background: #090c10;
+      }
+      .thumb img {
+        width: 100%;
+        height: 112px;
+        object-fit: cover;
+        display: block;
+      }
+      .thumb-cap {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 0.7rem;
+        padding: 5px 7px;
+        color: #34d399;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hdr">
+        <div class="brand">
+          <span class="aq">AQ</span>
+          <span>AutoQuote AU</span>
+        </div>
+        <span class="badge" id="sess-badge">CONNECTING...</span>
+      </header>
+
+      <section class="card">
+        <h1 class="title" id="veh-title">Mobile Yard Photo Capture</h1>
+        <p class="sub" id="veh-sub">
+          Snap crash photos straight from the Melbourne yard — every shot compresses automatically and appears live on your desktop AutoQuote AU workbench.
+        </p>
+
+        <select class="zone-select" id="zone-select" aria-label="Impact Zone">
+          <option value="Auto-Detect (AI)">Auto-Detect Impact Zone (AI)</option>
+          <option value="Front">Front Impact</option>
+          <option value="Rear">Rear Impact</option>
+          <option value="LH Side">LH Side (Passenger AU)</option>
+          <option value="RH Side">RH Side (Driver AU)</option>
+          <option value="Roof / Glass">Roof / Glass</option>
+          <option value="VIN / Compliance">VIN / Compliance Plate</option>
+          <option value="Odometer">Odometer</option>
+        </select>
+
+        <label class="snap-btn" for="cam-input">
+          📷 Snap Yard Photo (Camera)
+        </label>
+        <input id="cam-input" type="file" accept="image/*" capture="environment" />
+
+        <label class="gallery-btn" for="gal-input">
+          🖼 Pick Multiple Photos from Gallery
+        </label>
+        <input id="gal-input" type="file" accept="image/*" multiple />
+
+        <div class="status" id="status-box">Ready. Point camera at damaged corners (3–4 angles recommended).</div>
+      </section>
+
+      <section class="thumbs" id="thumbs-grid"></section>
+    </main>
+
+    <script is:inline>
+      (async () => {
+        const params = new URLSearchParams(window.location.search);
+        const token = (params.get('t') || '').trim();
+        const badge = document.getElementById('sess-badge');
+        const titleEl = document.getElementById('veh-title');
+        const statusEl = document.getElementById('status-box');
+        const thumbsEl = document.getElementById('thumbs-grid');
+        const zoneSel = document.getElementById('zone-select');
+
+        function setStatus(msg, cls = '') {
+          statusEl.textContent = msg;
+          statusEl.className = 'status ' + cls;
+        }
+
+        if (!token) {
+          badge.textContent = 'NO TOKEN';
+          setStatus('Open this page by scanning the QR code inside Step 4 on your desktop.', 'err');
+          return;
+        }
+
+        try {
+          const r = await fetch('/api/yard-capture/info?t=' + encodeURIComponent(token));
+          const info = await r.json();
+          if (!r.ok || !info.ok) {
+            badge.textContent = 'EXPIRED';
+            setStatus(info.error || 'Session expired. Generate a fresh QR code on desktop.', 'err');
+            return;
+          }
+          badge.textContent = `LIVE · ${info.photoCount}/${info.maxPhotos}`;
+          if (info.vehicleLabel) titleEl.textContent = info.vehicleLabel;
+          setStatus(`Connected to desktop workbench (${info.photoCount}/${info.maxPhotos} uploaded). Tap camera to shoot.`, 'ok');
+        } catch {
+          badge.textContent = 'OFFLINE';
+          setStatus('Could not reach AutoQuote AU server. Check mobile reception.', 'err');
+          return;
+        }
+
+        async function compressFile(file) {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = reject;
+            reader.onload = () => {
+              const img = new Image();
+              img.onerror = reject;
+              img.onload = () => {
+                const scale = Math.min(1, 960 / Math.max(img.width, img.height));
+                const w = Math.max(1, Math.round(img.width * scale));
+                const h = Math.max(1, Math.round(img.height * scale));
+                const cv = document.createElement('canvas');
+                cv.width = w;
+                cv.height = h;
+                cv.getContext('2d').drawImage(img, 0, 0, w, h);
+                resolve(cv.toDataURL('image/jpeg', 0.82));
+              };
+              img.src = String(reader.result);
+            };
+            reader.readAsDataURL(file);
+          });
+        }
+
+        async function handleFiles(fileList) {
+          const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+          if (files.length === 0) return;
+          for (const f of files) {
+            try {
+              setStatus(`Compressing & uploading ${f.name}...`);
+              const dataUrl = await compressFile(f);
+              const resp = await fetch('/api/yard-capture/upload', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  token,
+                  zone: zoneSel.value,
+                  fileName: f.name || 'yard-photo.jpg',
+                  dataUrl,
+                }),
+              });
+              const out = await resp.json();
+              if (!resp.ok || !out.ok) {
+                setStatus(out.error || 'Upload failed.', 'err');
+                continue;
+              }
+              badge.textContent = `LIVE · ${out.photoCount}/${out.maxPhotos}`;
+              setStatus(`✓ Sent to desktop (${out.photoCount}/${out.maxPhotos}) — AI Auto-Quote running!`, 'ok');
+              const card = document.createElement('div');
+              card.className = 'thumb';
+              card.innerHTML = `<img src="${dataUrl}" alt="" /><div class="thumb-cap">✓ SENT TO DESKTOP · ${zoneSel.value}</div>`;
+              thumbsEl.prepend(card);
+            } catch (e) {
+              setStatus('Upload failed: ' + (e?.message || 'network error'), 'err');
+            }
+          }
+        }
+
+        document.getElementById('cam-input').addEventListener('change', (e) => {
+          handleFiles(e.target.files);
+          e.target.value = '';
+        });
+        document.getElementById('gal-input').addEventListener('change', (e) => {
+          handleFiles(e.target.files);
+          e.target.value = '';
+        });
+      })();
+    </script>
+  </body>
+</html>

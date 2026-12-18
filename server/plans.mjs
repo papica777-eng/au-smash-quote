@@ -10,9 +10,9 @@
 export const SAAS_PLANS = {
   TRIAL: {
     tier: 'TRIAL',
-    label: '2-Hour Preview Trial',
+    label: '14-Day Free Trial',
     priceAudCents: 0,
-    durationHours: 2,
+    durationHours: 336,
     weeklyLimit: 25,
     maxResultsPerQuery: 12,
     burstPerMinute: 10,
@@ -25,11 +25,11 @@ export const SAAS_PLANS = {
       restApiConnectors: 0,
     },
     features: [
-      '2-hour active preview of core estimating from first login',
+      '14-day free preview from first login (no credit card required)',
       '25 part lookups (7-day rolling cap · max 12 results/query)',
       '1 FREE taste of Capricorn PDF Auditor & 6-Insurer Write-Off Pre-Audit',
       '1 FREE taste of Bulk eBay AU Audit & ATO / Xero & MYOB AU CSV',
-      'Full Quote Builder, Rego/VIN Check & 50 NTAR/LTAR & EV Labour Times',
+      'Full Not-At-Fault Granular Quote Builder, QR Yard Capture & Cloud Sync',
     ],
   },
   STARTER: {
