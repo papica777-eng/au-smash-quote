@@ -1081,6 +1081,123 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     assert.deepEqual(afterWipe.panelPriors, {}, 'Reset must return empty panelPriors');
   });
 
+  test('Suite 12: PARTNER_7D Free 7-Day Partner Pilot Tier (Full PRO Features, Private from Public Paid Plans & Feedback Loop)', async () => {
+    // 12a. Verify PARTNER_7D exists in allTiers with full PRO quotas/entitlements, NOT in public paid plans
+    const plansRes = await fetch(`${BASE_URL}/api/plans`);
+    assert.equal(plansRes.status, 200);
+    const plansData = await plansRes.json();
+    assert.equal(
+      (plansData.plans || []).some((p) => p.tier === 'PARTNER_7D'),
+      false,
+      'PARTNER_7D must stay private and NOT appear in public paid Stripe plans'
+    );
+    const p7 = plansData.allTiers?.PARTNER_7D;
+    assert.ok(p7, 'PARTNER_7D must be defined in allTiers');
+    assert.equal(p7.priceAudCents, 0);
+    assert.equal(p7.durationHours, 168);
+    assert.equal(p7.weeklyLimit, 400);
+    assert.equal(p7.entitlements?.pdfAuditor, -1);
+    assert.equal(p7.entitlements?.bulkAudit, -1);
+    assert.equal(p7.entitlements?.insurerRules, -1);
+    assert.equal(p7.entitlements?.xeroTaxInvoice, -1);
+
+    // 12b. Superadmin issues a PARTNER_7D key for Justin
+    const adminHeaders = {
+      Authorization: `Bearer ${adminSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+    const issueRes = await fetch(`${BASE_URL}/api/admin/licenses/issue`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        client: 'Justin Independent Assessor Pilot',
+        tier: 'PARTNER_7D',
+        resellerCode: 'JUSTIN',
+        activateOnFirstLogin: true,
+      }),
+    });
+    assert.equal(issueRes.status, 201);
+    const issued = await issueRes.json();
+    assert.equal(issued.tier, 'PARTNER_7D');
+    assert.equal(issued.hours, 168);
+    assert.equal(issued.weeklyLimit, 400);
+
+    // 12c. Partner activates key & verifies ~7-day timer + UNLIMITED pdfAuditor access
+    const partnerHeaders = {
+      'X-AutoQuote-License': issued.key,
+      'Content-Type': 'application/json',
+    };
+    const verifyRes = await fetch(`${BASE_URL}/api/auth/verify`, {
+      method: 'POST',
+      headers: partnerHeaders,
+      body: JSON.stringify({ key: issued.key, deviceId: 'E2E-JUSTIN-PC1' }),
+    });
+    assert.equal(verifyRes.status, 200);
+    const verified = await verifyRes.json();
+    assert.equal(verified.tier, 'PARTNER_7D');
+    assert.ok(verified.remainingSeconds >= 6 * 86400, `Expected ~7 days left, got ${verified.remainingSeconds}s`);
+
+    const pdfGate = await (
+      await fetch(`${BASE_URL}/api/features/consume`, {
+        method: 'POST',
+        headers: partnerHeaders,
+        body: JSON.stringify({ featureKey: 'pdfAuditor' }),
+      })
+    ).json();
+    assert.equal(pdfGate.allowed, true);
+    assert.equal(pdfGate.unlimited, true, 'PARTNER_7D must have unlimited PDF Auditor');
+
+    // 12d. Partner submits structured feedback & Superadmin sees it in /api/admin/overview
+    const fbRes = await fetch(`${BASE_URL}/api/feedback`, {
+      method: 'POST',
+      headers: partnerHeaders,
+      body: JSON.stringify({
+        rating: 5,
+        verdict: 'ready',
+        missingFeatures: 'Live NEVDIS Rego API',
+        message: 'Tested 3 rear-end claims — granular R&R and OEM serial extractor saved heaps of time.',
+      }),
+    });
+    assert.equal(fbRes.status, 201);
+    const fbJson = await fbRes.json();
+    assert.equal(fbJson.ok, true);
+
+    const overviewRes = await fetch(`${BASE_URL}/api/admin/overview`, { headers: adminHeaders });
+    assert.equal(overviewRes.status, 200);
+    const overview = await overviewRes.json();
+    assert.ok(
+      (overview.feedback || []).some(
+        (f) => f.tier === 'PARTNER_7D' && f.missingFeatures === 'Live NEVDIS Rego API'
+      ),
+      'Superadmin overview must include submitted PARTNER_7D feedback'
+    );
+
+    // 12e. Non-admin partner MUST get 403 on /api/admin/overview
+    const denied = await fetch(`${BASE_URL}/api/admin/overview`, { headers: partnerHeaders });
+    assert.equal(denied.status, 403);
+
+    // 12f. Real Chrome check: Manager Console shows Partner Feedback tab and submitted review
+    await cdp.evalJs(`
+      const mc = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('Manager Console'));
+      mc?.click();
+    `);
+    await sleep(500);
+    const fbTabCheck = await cdp.evalJs(`
+      const fbBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Partner Feedback'));
+      fbBtn?.click();
+      await new Promise(r => setTimeout(r, 250));
+      const txt = document.body.innerText;
+      return {
+        hasTab: Boolean(fbBtn),
+        hasPartnerOption: Array.from(document.querySelectorAll('option')).some(o => o.value === 'PARTNER_7D'),
+        hasFeedbackText: txt.includes('Live NEVDIS Rego API'),
+      };
+    `);
+    assert.equal(fbTabCheck.hasPartnerOption, true, 'AdminPanel must include PARTNER_7D tier option');
+    assert.equal(fbTabCheck.hasTab, true, 'Manager Console must show Partner Feedback tab');
+    assert.equal(fbTabCheck.hasFeedbackText, true, 'Manager Console Partner Feedback tab must show Justin feedback');
+  });
+
   test('Suite 9: Live Production Smoke Audit on https://autoquoteservice.com.au/', async () => {
     const healthRes = await fetch(`${LIVE_URL}/api/health`);
     assert.equal(healthRes.status, 200);

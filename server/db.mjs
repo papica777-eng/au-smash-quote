@@ -243,6 +243,24 @@ export function getMasterDb() {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (owner_key, panel_code)
     );
+
+    CREATE TABLE IF NOT EXISTS partner_feedback (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_key TEXT NOT NULL,
+      license_id TEXT NOT NULL DEFAULT '',
+      tier TEXT NOT NULL DEFAULT '',
+      client_name TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      reseller_code TEXT NOT NULL DEFAULT '',
+      rating INTEGER NOT NULL DEFAULT 0,
+      verdict TEXT NOT NULL DEFAULT 'needs_tweaks',
+      missing_features TEXT NOT NULL DEFAULT '',
+      message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_partner_feedback_created
+      ON partner_feedback(created_at DESC);
   `);
   // Safe additive migration for existing SQLite files
   try { db.exec(`ALTER TABLE licenses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
@@ -995,4 +1013,84 @@ export function resetAssessorLearningProfile(ownerKey) {
     throw err;
   }
   return { ok: true, privatePartsCount: 0, panelPriors: {}, totalSamples: 0 };
+}
+
+export function savePartnerFeedback({
+  ownerKey,
+  licenseId = '',
+  tier = '',
+  clientName = '',
+  email = '',
+  resellerCode = '',
+  rating = 0,
+  verdict = 'needs_tweaks',
+  missingFeatures = '',
+  message = '',
+}) {
+  const db = getMasterDb();
+  const cleanVerdict = ['ready', 'needs_tweaks', 'not_ready'].includes(String(verdict || ''))
+    ? String(verdict)
+    : 'needs_tweaks';
+  const cleanRating = Math.max(0, Math.min(5, Math.round(Number(rating || 0))));
+  const cleanMsg = String(message || '').trim().slice(0, 4000);
+  const cleanMissing = String(missingFeatures || '').trim().slice(0, 1500);
+  const now = new Date().toISOString();
+
+  const info = db
+    .prepare(`
+      INSERT INTO partner_feedback (
+        owner_key, license_id, tier, client_name, email, reseller_code,
+        rating, verdict, missing_features, message, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    .run(
+      String(ownerKey || '').trim(),
+      String(licenseId || '').trim().slice(0, 64),
+      String(tier || '').trim().toUpperCase().slice(0, 24),
+      String(clientName || '').trim().slice(0, 120),
+      String(email || '').trim().slice(0, 160),
+      String(resellerCode || '').trim().toUpperCase().slice(0, 40),
+      cleanRating,
+      cleanVerdict,
+      cleanMissing,
+      cleanMsg,
+      now
+    );
+
+  return {
+    id: Number(info.lastInsertRowid),
+    ownerKey: String(ownerKey || '').trim(),
+    licenseId: String(licenseId || '').trim(),
+    tier: String(tier || '').trim().toUpperCase(),
+    clientName: String(clientName || '').trim(),
+    email: String(email || '').trim(),
+    resellerCode: String(resellerCode || '').trim().toUpperCase(),
+    rating: cleanRating,
+    verdict: cleanVerdict,
+    missingFeatures: cleanMissing,
+    message: cleanMsg,
+    createdAt: now,
+  };
+}
+
+export function listPartnerFeedback(limit = 100) {
+  const db = getMasterDb();
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+  return db
+    .prepare(`SELECT * FROM partner_feedback ORDER BY id DESC LIMIT ?`)
+    .all(safeLimit)
+    .map((r) => ({
+      id: r.id,
+      ownerKey: r.owner_key,
+      licenseId: r.license_id,
+      tier: r.tier,
+      clientName: r.client_name,
+      email: r.email,
+      resellerCode: r.reseller_code,
+      rating: r.rating,
+      verdict: r.verdict,
+      missingFeatures: r.missing_features,
+      message: r.message,
+      createdAt: r.created_at,
+    }));
 }

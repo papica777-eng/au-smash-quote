@@ -238,9 +238,11 @@ export function verifyLicenseKey(
       valid: false,
       code: 'LICENSE_EXPIRED',
       message:
-        tierUp === 'TRIAL'
-          ? 'Your 2-hour preview session has ended. Upgrade to a monthly plan or contact DigitalWorld AU.'
-          : 'This license has expired. Renew your plan in Billing or contact DigitalWorld AU.',
+        tierUp === 'PARTNER_7D'
+          ? 'Your 7-day Partner Pilot has ended. Thank you for testing AutoQuote AU — please send your feedback or contact DigitalWorld AU.'
+          : tierUp === 'TRIAL'
+            ? 'Your 14-day preview session has ended. Upgrade to a monthly plan or contact DigitalWorld AU.'
+            : 'This license has expired. Renew your plan in Billing or contact DigitalWorld AU.',
       id: payload.id,
       client: payload.client,
       tier: tierUp,

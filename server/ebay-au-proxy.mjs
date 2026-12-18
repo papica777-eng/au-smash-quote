@@ -24,9 +24,11 @@ import {
   learnPrivateWorkshopParts,
   listMakes,
   listModelsByMake,
+  listPartnerFeedback,
   pollYardCapturePhotos,
   recordAssessorPanelFeedback,
   resetAssessorLearningProfile,
+  savePartnerFeedback,
   saveWorkspaceSync,
   searchLocalCatalog,
   searchPrivateWorkshopParts,
@@ -53,6 +55,7 @@ import {
   verifyLicenseKey,
 } from './license.mjs';
 import { listPublicPaidPlans, SAAS_PLANS } from './plans.mjs';
+import { notifyPartnerFeedback } from './notify.mjs';
 import {
   createStripeCheckoutSession,
   fulfillPaidCheckoutRecord,
@@ -782,6 +785,7 @@ export function startServer() {
           users,
           licenses,
           payments: billing.payments,
+          feedback: actor.isSuperAdmin ? listPartnerFeedback(100) : [],
           revenueAudCents: billing.totalPaidAudCents,
           resellerCommissionAudCents: billing.totalCommissionAudCents,
           commissionRate: billing.commissionRate,
@@ -944,6 +948,35 @@ export function startServer() {
 
       if (reqUrl.pathname === '/api/learning/reset' && req.method === 'DELETE') {
         sendJson(res, 200, resetAssessorLearningProfile(ownerKey));
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/feedback' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, 64 * 1024);
+          const msg = String(body.message || '').trim();
+          const missing = String(body.missingFeatures || '').trim();
+          if (!msg && !missing && !body.rating) {
+            sendJson(res, 400, { ok: false, error: 'Please include a rating, missing features, or feedback notes.' });
+            return;
+          }
+          const saved = savePartnerFeedback({
+            ownerKey,
+            licenseId: authCheck.id || '',
+            tier: authCheck.tier || '',
+            clientName: actor.userRow?.full_name || authCheck.client || '',
+            email: actor.userRow?.email || '',
+            resellerCode: actor.userRow?.own_reseller_code || actor.userRow?.reseller_code || '',
+            rating: Number(body.rating || 0),
+            verdict: String(body.verdict || 'needs_tweaks'),
+            missingFeatures: missing,
+            message: msg,
+          });
+          notifyPartnerFeedback(saved);
+          sendJson(res, 201, { ok: true, feedback: saved });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Could not save feedback.' });
+        }
         return;
       }
 

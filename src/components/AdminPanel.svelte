@@ -25,7 +25,7 @@
   let loading = $state(true);
   let errorMsg = $state('');
   let overview = $state<AdminOverviewData | null>(null);
-  let activeSection = $state<'licenses' | 'users' | 'payments'>('licenses');
+  let activeSection = $state<'licenses' | 'users' | 'payments' | 'feedback'>('licenses');
   let searchFilter = $state('');
 
   // Key generator form state
@@ -133,6 +133,15 @@
     const directLink = `https://autoquoteservice.com.au/?key=${encodeURIComponent(lic.key)}`;
     const limitLabel = lic.weeklyLimit > 0 ? `${lic.weeklyLimit} lookups/week` : 'Unlimited lookups';
     const durLabel = formatDurationLabel(lic.hours);
+    if (lic.tier === 'PARTNER_7D') {
+      return [
+        `Hi ${lic.client}, here is your FREE 7-day AutoQuote AU Partner Pilot access (full PRO features unlocked):`,
+        `1-Click Portal Link: ${directLink}`,
+        `Allowance: 7-day timer starts on first login · ${limitLabel} · Unlimited Capricorn PDF Audit, Not-At-Fault Granular R&R & AFCA Court Pack`,
+        `License Key: ${lic.key}`,
+        `Test it on real jobs and click "Pilot Feedback" in the top bar anytime to tell us what to improve.`,
+      ].join('\n');
+    }
     return [
       `Hi ${lic.client}, here is your AutoQuote AU (${lic.tier}) access:`,
       `1-Click Portal Link: ${directLink}`,
@@ -267,8 +276,9 @@
               disabled={!isSuperAdmin}
               onchange={(e) => onTierChange((e.currentTarget as HTMLSelectElement).value)}
             >
-              <option value="TRIAL">TRIAL (2h Preview · 25/wk)</option>
+              <option value="TRIAL">TRIAL (14d Free · 25/wk)</option>
               {#if isSuperAdmin}
+                <option value="PARTNER_7D">PARTNER_7D (7d Free Pilot · 400/wk · Full PRO)</option>
                 <option value="STARTER">STARTER (A$299 · 150/wk · 1 PC)</option>
                 <option value="PRO">PRO (A$449 · 400/wk · 2 PCs)</option>
                 <option value="TEAM">TEAM (A$799 · 1,000/wk · 5 PCs)</option>
@@ -387,6 +397,15 @@
       >
         Stripe Payments &amp; Commissions ({overview.payments.length})
       </button>
+      {#if isSuperAdmin}
+        <button
+          type="button"
+          class={activeSection === 'feedback' ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+          onclick={() => (activeSection = 'feedback')}
+        >
+          Partner Feedback ({overview.feedback?.length || 0})
+        </button>
+      {/if}
     </div>
 
     {#if activeSection === 'licenses'}
@@ -432,6 +451,7 @@
                           })}
                       >
                         <option value="TRIAL">TRIAL</option>
+                        <option value="PARTNER_7D">PARTNER_7D</option>
                         <option value="STARTER">STARTER</option>
                         <option value="PRO">PRO</option>
                         <option value="TEAM">TEAM</option>
@@ -619,6 +639,52 @@
                 <tr>
                   <td colspan="6" style="text-align:center;color:#64748b;padding:1.2rem;">
                     No registered users yet.
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {:else if activeSection === 'feedback' && isSuperAdmin}
+      <div class="card">
+        <div class="card__header">
+          <div class="card__title">Partner Pilot Feedback (7-Day Testers &amp; Assessors)</div>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Partner / Client</th>
+                <th>Tier</th>
+                <th>Rating &amp; Verdict</th>
+                <th>Missing / Requested Features</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each overview.feedback || [] as fb (fb.id)}
+                <tr>
+                  <td class="mono">{formatShortDate(fb.createdAt)}</td>
+                  <td>
+                    <div style="font-weight:700;">{fb.clientName || '—'}</div>
+                    <div style="font-size:0.75rem;color:#64748b;">{fb.email || fb.licenseId}</div>
+                  </td>
+                  <td><span class="pill--oem">{fb.tier || 'PILOT'}</span></td>
+                  <td>
+                    <div class="mono" style="font-weight:700;">{fb.rating}/5 ★</div>
+                    <span class={fb.verdict === 'ready' ? 'pill--emerald' : fb.verdict === 'not_ready' ? 'pill--crimson' : 'pill--aftermarket'}>
+                      {fb.verdict === 'ready' ? 'Ready' : fb.verdict === 'not_ready' ? 'Not Ready' : 'Needs Tweaks'}
+                    </span>
+                  </td>
+                  <td style="max-width:220px;font-size:0.82rem;">{fb.missingFeatures || '—'}</td>
+                  <td style="max-width:300px;font-size:0.82rem;">{fb.message || '—'}</td>
+                </tr>
+              {:else}
+                <tr>
+                  <td colspan="6" style="text-align:center;color:#64748b;padding:1.2rem;">
+                    No partner feedback submitted yet.
                   </td>
                 </tr>
               {/each}

@@ -124,3 +124,57 @@ export function notifyPaidStripeActivation({
     console.warn('[AutoQuote Notify] Paid webhook warning:', err?.message || err);
   });
 }
+
+export function notifyPartnerFeedback({
+  id,
+  tier = '',
+  licenseId = '',
+  clientName = '',
+  email = '',
+  resellerCode = '',
+  rating = 0,
+  verdict = 'needs_tweaks',
+  missingFeatures = '',
+  message = '',
+}) {
+  if (isTestRunner()) return;
+  const verdictLabel =
+    verdict === 'ready'
+      ? 'READY FOR REAL CLIENTS'
+      : verdict === 'not_ready'
+        ? 'NOT READY'
+        : 'NEEDS TWEAKS';
+  const payload = {
+    refCode: `AQ-FB-${id || Date.now()}`,
+    name: clientName || email || 'AutoQuote AU Partner',
+    email: email || 'feedback@autoquoteservice.com.au',
+    phone: `${rating || 0}/5 ★`,
+    scopes: `AutoQuote AU — Partner Pilot Feedback [${tier || 'PILOT'}] · ${verdictLabel}`,
+    currency: 'AUD',
+    budget: `Rating: ${rating || 0}/5 · ${verdictLabel}`,
+    pageUrl: 'https://autoquoteservice.com.au/',
+    message: [
+      `PARTNER PILOT FEEDBACK RECEIVED:`,
+      `• Client / Partner: ${clientName || '—'} (${email || '—'})`,
+      `• License: ${licenseId || '—'} (${tier || '—'})`,
+      `• Partner Code: ${resellerCode || '—'}`,
+      `• Rating: ${rating || 0} / 5`,
+      `• Verdict: ${verdictLabel}`,
+      `• Missing / Requested Features: ${missingFeatures || '—'}`,
+      ``,
+      `Feedback Notes:`,
+      message || '(no extra notes)',
+    ].join('\n'),
+  };
+
+  fetch(LEADS_WEBHOOK_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://digitalworldau.com',
+    },
+    body: JSON.stringify(payload),
+  }).catch((err) => {
+    console.warn('[AutoQuote Notify] Feedback webhook warning:', err?.message || err);
+  });
+}

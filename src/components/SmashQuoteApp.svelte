@@ -16,6 +16,7 @@
     getStoredSessionToken,
     pushWorkspaceSync,
     setStoredLicenseKey,
+    submitPartnerFeedbackWithServer,
     verifyLicenseWithServer,
     verifyStripeCheckoutSession,
   } from '../lib/apiClient';
@@ -101,6 +102,35 @@
   let printDocMode = $state<'estimate' | 'tax-invoice' | 'court-pack'>('estimate');
   let legalOpen = $state(false);
   let legalSection = $state<'privacy' | 'terms'>('privacy');
+  let feedbackOpen = $state(false);
+  let fbRating = $state(5);
+  let fbVerdict = $state<'ready' | 'needs_tweaks' | 'not_ready'>('ready');
+  let fbMissing = $state('');
+  let fbMessage = $state('');
+  let fbSending = $state(false);
+
+  async function handleSubmitFeedback(e: Event) {
+    e.preventDefault();
+    fbSending = true;
+    try {
+      const res = await submitPartnerFeedbackWithServer({
+        rating: fbRating,
+        verdict: fbVerdict,
+        missingFeatures: fbMissing.trim(),
+        message: fbMessage.trim(),
+      });
+      if (res.ok) {
+        fbMissing = '';
+        fbMessage = '';
+        feedbackOpen = false;
+        showToast('Thanks mate! Your pilot feedback has been sent straight to the team.');
+      } else {
+        showToast(res.error || 'Could not send feedback.');
+      }
+    } finally {
+      fbSending = false;
+    }
+  }
   let engine = $state<SmashWasmEngine>(fallbackEngine);
   let workshop = $state<WorkshopProfile>({ ...DEFAULT_WORKSHOP_PROFILE });
   let estimates = $state<Estimate[]>([createDemoEstimate107()]);
@@ -934,6 +964,15 @@
           {/if}
         </button>
 
+        <button
+          type="button"
+          class={licenseSession.tier === 'PARTNER_7D' ? 'btn btn--sm btn--teal' : 'btn btn--sm'}
+          title="Send direct pilot feedback, missing features or bug notes to the AutoQuote AU team"
+          onclick={() => (feedbackOpen = true)}
+        >
+          {licenseSession.tier === 'PARTNER_7D' ? '★ Pilot Feedback' : 'Feedback'}
+        </button>
+
         {#if isManagerOrPartner}
           <button
             class="btn btn--sm btn--teal"
@@ -1157,6 +1196,80 @@
   onClose={() => (legalOpen = false)}
 />
 
+{#if feedbackOpen}
+  <div
+    class="fb-backdrop no-print"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Partner Pilot Feedback"
+  >
+    <form class="fb-modal" onsubmit={handleSubmitFeedback}>
+      <div class="fb-modal__head">
+        <div>
+          <h3 style="margin:0;font-size:1rem;color:#0f172a;">
+            {licenseSession.tier === 'PARTNER_7D' ? '7-Day Partner Pilot Feedback' : 'Send AutoQuote AU Feedback'}
+          </h3>
+          <small style="color:#64748b;">
+            Tell us straight — does this meet real Australian workshop / assessing requirements?
+          </small>
+        </div>
+        <button type="button" class="btn btn--sm" onclick={() => (feedbackOpen = false)}>✕</button>
+      </div>
+
+      <div class="fb-field">
+        <span class="field__label">Overall Rating</span>
+        <div style="display:flex;gap:0.35rem;">
+          {#each [1, 2, 3, 4, 5] as star}
+            <button
+              type="button"
+              class={fbRating >= star ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+              onclick={() => (fbRating = star)}
+            >
+              {star} ★
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <label class="field">
+        <span class="field__label">Verdict for Real Jobs</span>
+        <select class="field__select" bind:value={fbVerdict}>
+          <option value="ready">Ready for real clients &amp; claims</option>
+          <option value="needs_tweaks">Almost there — needs a few tweaks</option>
+          <option value="not_ready">Not ready — missing critical features</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field__label">Missing / Needed Features (Optional)</span>
+        <input
+          class="field__input"
+          type="text"
+          bind:value={fbMissing}
+          placeholder="e.g. NEVDIS Rego lookup, specific make/part number, insurer rule..."
+        />
+      </label>
+
+      <label class="field">
+        <span class="field__label">What worked well / what slowed you down?</span>
+        <textarea
+          class="field__textarea"
+          rows="4"
+          bind:value={fbMessage}
+          placeholder="Be brutal — let us know which car/PDF you tested and what we should sharpen next."
+        ></textarea>
+      </label>
+
+      <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+        <button type="button" class="btn btn--sm" onclick={() => (feedbackOpen = false)}>Cancel</button>
+        <button type="submit" class="btn btn--sm btn--primary" disabled={fbSending}>
+          {fbSending ? 'Sending...' : 'Send Feedback'}
+        </button>
+      </div>
+    </form>
+  </div>
+{/if}
+
 {#if toastMessage}
   <div class="toast-banner no-print" role="status" aria-live="polite">
     <span>{toastMessage}</span>
@@ -1199,6 +1312,42 @@
 
   .print-only-sheet {
     display: none;
+  }
+
+  .fb-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    background: rgba(15, 23, 42, 0.62);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+  }
+
+  .fb-modal {
+    width: 100%;
+    max-width: 500px;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 12px;
+    padding: 1.25rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+
+    &__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+  }
+
+  .fb-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
   }
 
   @media print {

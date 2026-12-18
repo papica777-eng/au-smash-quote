@@ -200,6 +200,21 @@ export interface AdminPaymentRow {
   paid_at: string;
 }
 
+export interface PartnerFeedbackRow {
+  id: number;
+  ownerKey: string;
+  licenseId: string;
+  tier: string;
+  clientName: string;
+  email: string;
+  resellerCode: string;
+  rating: number;
+  verdict: 'ready' | 'needs_tweaks' | 'not_ready';
+  missingFeatures: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface AdminOverviewData {
   role: 'SUPERADMIN' | 'RESELLER';
   ownResellerCode: string;
@@ -213,6 +228,7 @@ export interface AdminOverviewData {
   users: AdminUserRow[];
   licenses: AdminLicenseRow[];
   payments: AdminPaymentRow[];
+  feedback?: PartnerFeedbackRow[];
   revenueAudCents: number;
   resellerCommissionAudCents: number;
   commissionRate: number;
@@ -1112,5 +1128,29 @@ export async function resetLearningProfileWithServer(): Promise<AssessorLearning
     return (await res.json()) as AssessorLearningProfile;
   } catch {
     return null;
+  }
+}
+
+// ── Partner Pilot Feedback API ──────────────────────────────────────────────
+
+export async function submitPartnerFeedbackWithServer(payload: {
+  rating: number;
+  verdict: 'ready' | 'needs_tweaks' | 'not_ready';
+  missingFeatures?: string;
+  message?: string;
+}): Promise<{ ok: boolean; feedback?: PartnerFeedbackRow; error?: string }> {
+  try {
+    const res = await apiFetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as { ok?: boolean; feedback?: PartnerFeedbackRow; error?: string };
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not submit feedback.' };
+    }
+    return { ok: true, feedback: data.feedback };
+  } catch {
+    return { ok: false, error: 'Network error while sending feedback.' };
   }
 }
