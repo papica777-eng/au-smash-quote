@@ -757,6 +757,20 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     `);
     assert.ok(archiveCheck.rows >= 1, 'Saved Quotes Archive must list saved quotes');
     assert.equal(archiveCheck.hasChery, true, 'Saved Quotes Archive must show our calibrated Chery Tiggo 4 Pro quote');
+
+    // Regression guard: Clone button MUST work on Svelte 5 $state Proxy (no DataCloneError!)
+    const cloneCheck = await cdp.evalJs(`
+      const before = document.querySelectorAll('.data-table tbody tr').length;
+      const cloneBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').trim() === 'Clone');
+      cloneBtn?.click();
+      await new Promise(r => setTimeout(r, 250));
+      const rail = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('6. Saved Quotes Archive'));
+      rail?.click();
+      await new Promise(r => setTimeout(r, 250));
+      const after = document.querySelectorAll('.data-table tbody tr').length;
+      return { before, after };
+    `);
+    assert.equal(cloneCheck.after, cloneCheck.before + 1, `Clone must increment archive count (${cloneCheck.before} -> ${cloneCheck.after})`);
     assert.equal(cdp.runtimeErrors.length, 0, `Runtime errors during Steps 4-6: ${cdp.runtimeErrors.join('; ')}`);
   });
 

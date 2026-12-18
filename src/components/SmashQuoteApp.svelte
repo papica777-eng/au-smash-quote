@@ -276,7 +276,8 @@
   function handleClone(id: string) {
     const source = estimates.find((e) => e.id === id);
     if (!source) return;
-    const copy = structuredClone(source);
+    // Clone plain JSON snapshot (Svelte 5 $state Proxy throws DataCloneError in structuredClone!)
+    const copy = JSON.parse(JSON.stringify(source)) as Estimate;
     const nextNo = computeNextEstimateNumber(estimates);
     copy.id = `est-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     copy.header.estimateNo = nextNo;

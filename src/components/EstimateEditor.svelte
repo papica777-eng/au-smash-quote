@@ -417,11 +417,12 @@
     const clean = (estimate.header.vin || '').trim().toUpperCase();
     if (clean.length === 17 && clean !== lastAutoDecodedVin && vinInfo.makeGuess) {
       lastAutoDecodedVin = clean;
-      if (!estimate.header.make.trim()) estimate.header.make = vinInfo.makeGuess;
-      if (!estimate.header.model.trim() && vinInfo.modelGuess) estimate.header.model = vinInfo.modelGuess;
-      if (!estimate.header.year.trim() && vinInfo.modelYearGuess) estimate.header.year = vinInfo.modelYearGuess;
-      const curVeh = (estimate.header.vehicle || '').toLowerCase();
-      if (!curVeh || (!curVeh.includes(vinInfo.makeGuess.toLowerCase()) && vinInfo.modelGuess)) {
+      const hadMake = Boolean(estimate.header.make.trim());
+      if (!hadMake) estimate.header.make = vinInfo.makeGuess;
+      if (!hadMake && !estimate.header.model.trim() && vinInfo.modelGuess) estimate.header.model = vinInfo.modelGuess;
+      if (!hadMake && !estimate.header.year.trim() && vinInfo.modelYearGuess) estimate.header.year = vinInfo.modelYearGuess;
+      const curVeh = (estimate.header.vehicle || '').trim();
+      if (!curVeh && vinInfo.modelGuess) {
         estimate.header.vehicle = `${vinInfo.modelYearGuess} ${vinInfo.makeGuess} ${vinInfo.modelGuess}`.trim().toUpperCase();
       }
     }
