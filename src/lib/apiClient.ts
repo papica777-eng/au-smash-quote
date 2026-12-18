@@ -931,13 +931,45 @@ export interface AssessorLearningProfile {
   totalSamples: number;
 }
 
+export interface MillenniumAdmittedPanel {
+  code: string;
+  name: string;
+  confidencePct: number;
+  action: string;
+  actionCode: number;
+  cuspDelta: number;
+  cuspRegime: string;
+  damageType: string;
+  coherence: number;
+  entropy: number;
+  evidenceCount: number;
+  rescuedByVlm: boolean;
+  corroboratedByBoth: boolean;
+  notes?: string;
+}
+
+export interface MillenniumVisionVerdict {
+  engine: string;
+  vlmActive: boolean;
+  intactOverride: boolean;
+  overallDamageBps: number;
+  weightedConsensusScore: number;
+  admittedCount: number;
+  quarantinedCount: number;
+  admittedPanels: MillenniumAdmittedPanel[];
+  quarantinedPanels: Array<{ code: string; reason: string; entropy?: number; coherence?: number }>;
+  cicProofDigest: string;
+}
+
 export interface ServerVisionAssessResponse {
   ok: boolean;
   engine: string;
   vlmUsed: boolean;
   assessorPriors?: Record<string, AssessorPanelPrior>;
   privatePartsCount?: number;
+  millenniumVerdict?: MillenniumVisionVerdict | null;
   vlmSummary?: string;
+  vlmInferredZone?: string;
   vlmDetectedPanels?: Array<{
     code: string;
     name: string;
@@ -975,6 +1007,16 @@ export async function assessDamageWithServer(payload: {
   panelCodes: string[];
   partKeywords: Record<string, string>;
   imageDataUrl?: string;
+  clientPanels?: Array<{
+    code: string;
+    name: string;
+    confidencePct: number;
+    hasOnnx: boolean;
+    onnxPct: number;
+    hasBayes: boolean;
+    bayesPct: number;
+    action: string;
+  }>;
 }): Promise<ServerVisionAssessResponse> {
   const res = await apiFetch('/api/vision/analyze', {
     method: 'POST',

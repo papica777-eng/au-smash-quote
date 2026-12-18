@@ -1,5 +1,6 @@
 import { getAssessorLearningProfile, searchLocalCatalog, searchPrivateWorkshopParts } from './db.mjs';
 import { analyzeImageOnServerNeural } from './neural-vision.mjs';
+import { adjudicateVisionConsensusM78 } from './millennium-vision-firewall.mjs';
 
 const VALID_PANEL_CODES = new Set([
   'FR-BUMP',
@@ -373,21 +374,26 @@ async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
   if (base64Data.length > 6_000_000) return null;
 
   const prompt = [
-    'You are an Australian certified collision repair assessor (IAG / Suncorp / Allianz AU standards).',
-    `Inspect this vehicle collision photo (Zone: ${zone || 'Unknown'}, Vehicle: ${year || ''} ${make || ''} ${model || ''}).`,
-    'Identify damaged body panels strictly using these panel codes:',
-    'FR-BUMP, FR-BONNET, FR-GUARD, FR-HEADL, FR-GRILLE, FR-RADSUP, RR-BUMP, RR-TAILGATE, RR-QTR-REP, RR-TAILLAMP, SD-FDOOR-REP, SD-RDOOR-REP, SD-MIRROR, SD-SILL, GL-WIND.',
-    'Return strict JSON with keys:',
-    '- overallDamageBps (integer 0..10000)',
+    'You are an Australian certified collision repair assessor (IAG / Suncorp / Allianz AU / MTAA MVIRI standards).',
+    `Inspect this vehicle photo carefully (Zone hint: ${zone || 'Auto-Detect'}, Vehicle: ${year || ''} ${make || ''} ${model || ''}).`,
+    'CRITICAL ACCURACY RULES:',
+    '1. If the vehicle is INTACT with only sky/tree/wet reflections or normal shadows and NO real crash damage, return overallDamageBps: 0 and detectedPanels: [].',
+    '2. Look closely for REAL metallic deformation even on dark/wet/glossy paint (crumpled bonnets, buckled creases, torn/crushed front & rear side doors, rocker sills, cracked bumpers, broken lamps).',
+    '3. ONLY list panels that show CLEAR visible impact damage (or directly adjacent crushed structural/lamp compromise). NEVER pad light 1-panel hits with untouched bumpers/grilles/radiator supports.',
+    '4. For side-door impacts, distinguish SD-FDOOR-REP (front door), SD-RDOOR-REP (rear door), SD-SILL (rocker sill), FR-GUARD (front fender), and RR-QTR-REP (rear quarter).',
+    '5. Valid panel codes ONLY: FR-BUMP, FR-BONNET, FR-GUARD, FR-HEADL, FR-GRILLE, FR-RADSUP, RR-BUMP, RR-TAILGATE, RR-QTR-REP, RR-TAILLAMP, SD-FDOOR-REP, SD-RDOOR-REP, SD-MIRROR, SD-SILL, GL-WIND.',
+    '6. Return strict JSON with keys:',
+    '- overallDamageBps (integer 0..10000; <1500 if intact)',
     '- vehicleClassGuess ("sedan" | "suv" | "ute" | "prestige")',
+    '- inferredZone ("Front" | "Rear" | "LH Side" | "RH Side")',
     '- summary (short 1-sentence assessor summary)',
-    '- detectedPanels (array of { code, name, confidencePct (0..99), damageType, action ("Replace + Paint" | "Panel Repair + Paint" | "Minor Repair / Blend"), notes })',
+    '- detectedPanels (array of { code, name, confidencePct (0..99), damageType, action ("Replace + Paint" | "Replace (No Paint)" | "Replace & Calibrate ADAS" | "Panel Repair + Paint" | "Minor Repair / Blend"), notes })',
   ].join('\n');
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 14_000);
+  const timeout = setTimeout(() => controller.abort(), 16_000);
   try {
-    const modelId = process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash';
+    const modelId = process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const resp = await fetch(url, {
       method: 'POST',
@@ -405,6 +411,7 @@ async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
         ],
         generationConfig: {
           temperature: 0.1,
+          maxOutputTokens: 1024,
           responseMimeType: 'application/json',
         },
       }),
@@ -414,7 +421,8 @@ async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
     const json = await resp.json();
     const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     if (!rawText) return null;
-    const parsed = JSON.parse(rawText);
+    const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleanedJson);
 
     const panels = Array.isArray(parsed.detectedPanels)
       ? parsed.detectedPanels
@@ -432,12 +440,16 @@ async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
     const validClass = ['sedan', 'suv', 'ute', 'prestige'].includes(parsed.vehicleClassGuess)
       ? parsed.vehicleClassGuess
       : undefined;
+    const validZone = ['Front', 'Rear', 'LH Side', 'RH Side'].includes(parsed.inferredZone)
+      ? parsed.inferredZone
+      : undefined;
 
     return {
       engine: `gemini-vlm:${modelId}`,
       vlmSummary: String(parsed.summary || ''),
       vlmOverallDamageBps: Math.min(10000, Math.max(0, Math.round(Number(parsed.overallDamageBps || 0)))),
       vlmVehicleClassGuess: validClass,
+      vlmInferredZone: validZone,
       vlmDetectedPanels: panels,
     };
   } catch {
@@ -484,12 +496,31 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
     year,
   });
 
-  const mergedCodes = Array.from(
-    new Set([
-      ...panelCodes,
-      ...(vlm?.vlmDetectedPanels?.map((p) => p.code) || []),
-    ])
-  );
+  // Millennium M78 + M73 Beta->Theta Byzantine Firewall + M36 S-Matrix + Thom Cusp Arbitration
+  const clientPanels = Array.isArray(body.clientPanels)
+    ? body.clientPanels
+    : panelCodes.map((code) => ({
+        code,
+        confidencePct: 70,
+        hasOnnx: true,
+        onnxPct: 70,
+        hasBayes: false,
+        bayesPct: 0,
+      }));
+
+  const millenniumVerdict =
+    vlm || Array.isArray(body.clientPanels)
+      ? adjudicateVisionConsensusM78({ clientPanels, vlm, zone })
+      : null;
+
+  const mergedCodes = millenniumVerdict
+    ? millenniumVerdict.admittedPanels.map((p) => p.code)
+    : Array.from(
+        new Set([
+          ...panelCodes,
+          ...(vlm?.vlmDetectedPanels?.map((p) => p.code) || []),
+        ])
+      );
 
   const ownerKey = String(options.ownerKey || '').trim();
   let catalogResult = matchDetectedPanelsToAuCatalog({
@@ -548,15 +579,21 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
 
   return {
     ok: true,
-    engine: vlm ? vlm.engine : 'aeterna-sovereign-sqlite-oem-matcher',
+    engine: millenniumVerdict
+      ? `${vlm ? vlm.engine : 'aeterna-onnx'} + ${millenniumVerdict.engine}`
+      : vlm
+        ? vlm.engine
+        : 'aeterna-sovereign-sqlite-oem-matcher',
     vlmUsed: Boolean(vlm),
     liveEbayFallbackHits,
     assessorPriors: learningProfile?.panelPriors || {},
     privatePartsCount: learningProfile?.privatePartsCount || 0,
+    millenniumVerdict,
     vlmSummary: vlm?.vlmSummary,
     vlmDetectedPanels: vlm?.vlmDetectedPanels,
     vlmOverallDamageBps: vlm?.vlmOverallDamageBps,
     vlmVehicleClassGuess: vlm?.vlmVehicleClassGuess,
+    vlmInferredZone: vlm?.vlmInferredZone,
     panelParts: catalogResult.panelParts,
     matchedCount: catalogResult.matchedCount,
   };

@@ -1312,6 +1312,86 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     assert.equal(uiRes.hasActionBtn, true, 'AQ Guide must display 1-click navigation action button');
   });
 
+  test('Suite 14: Millennium M78+M73+M36+M40 Vision Firewall (Wet Dark Bonnet Rescue, Side Doors, Phantom Quarantine & 0% Intact FP)', async () => {
+    const authHeaders = {
+      Authorization: `Bearer ${adminSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 14a. Verify M73 Byzantine Firewall quarantines uncorroborated geometry-only phantoms even offline
+    const phantomRes = await (
+      await fetch(`${BASE_URL}/api/vision/analyze`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          make: 'Chery',
+          model: 'Tiggo 4 Pro',
+          year: '2025',
+          zone: 'Front',
+          panelCodes: ['FR-GUARD', 'FR-BUMP', 'FR-RADSUP'],
+          clientPanels: [
+            { code: 'FR-GUARD', name: 'Front Guard', confidencePct: 84, hasOnnx: true, onnxPct: 84, hasBayes: true, bayesPct: 80, action: 'Replace + Paint' },
+            { code: 'FR-BUMP', name: 'Front Bumper', confidencePct: 54, hasOnnx: false, onnxPct: 0, hasBayes: true, bayesPct: 54, action: 'Replace + Paint' },
+            { code: 'FR-RADSUP', name: 'Radiator Support', confidencePct: 58, hasOnnx: false, onnxPct: 0, hasBayes: true, bayesPct: 58, action: 'Replace + Paint' },
+          ],
+        }),
+      })
+    ).json();
+    assert.equal(phantomRes.ok, true);
+    assert.ok(phantomRes.millenniumVerdict, 'millenniumVerdict must be returned');
+    assert.equal(phantomRes.millenniumVerdict.admittedPanels.some((p) => p.code === 'FR-GUARD'), true);
+    assert.equal(phantomRes.millenniumVerdict.quarantinedPanels.some((q) => q.code === 'FR-BUMP'), true, 'M73 must quarantine Bayes-only phantom FR-BUMP');
+    assert.equal(phantomRes.millenniumVerdict.quarantinedPanels.some((q) => q.code === 'FR-RADSUP'), true, 'M73 must quarantine Bayes-only phantom FR-RADSUP');
+    assert.match(phantomRes.millenniumVerdict.cicProofDigest, /^[A-F0-9]{16}$/, 'M40 CIC proof must be a 16-char hex digest');
+
+    // 14b. Real wet black VW Polo bonnet rescue + intact glare stress 0% FP when GEMINI_API_KEY is active
+    const poloPath = path.join(ROOT, 'tests', 'benchmark_corpus', 'crashed_images', '0a7b8ff3dbe8c8d2a9439678442b3b6d_1.jpg');
+    const intactPath = path.join(ROOT, 'tests', 'benchmark_corpus', 'intact_controls', 'intact_glare_stress_000.jpg');
+    if (process.env.GEMINI_API_KEY && fs.existsSync(poloPath) && fs.existsSync(intactPath)) {
+      const poloDataUrl = 'data:image/jpeg;base64,' + fs.readFileSync(poloPath).toString('base64');
+      const poloRes = await (
+        await fetch(`${BASE_URL}/api/vision/analyze`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            make: 'Volkswagen',
+            model: 'Polo',
+            year: '2016',
+            zone: 'Auto-Detect (AI)',
+            panelCodes: [],
+            clientPanels: [],
+            imageDataUrl: poloDataUrl,
+          }),
+        })
+      ).json();
+      assert.equal(poloRes.vlmUsed, true, 'Live Gemini VLM must activate for wet black bonnet rescue');
+      assert.equal(
+        poloRes.millenniumVerdict?.admittedPanels?.some((p) => p.code === 'FR-BONNET'),
+        true,
+        'Millennium M78+VLM must rescue crumpled wet black VW Polo bonnet (FR-BONNET)'
+      );
+
+      const intactDataUrl = 'data:image/jpeg;base64,' + fs.readFileSync(intactPath).toString('base64');
+      const intactRes = await (
+        await fetch(`${BASE_URL}/api/vision/analyze`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            make: 'Toyota',
+            model: 'Camry',
+            year: '2021',
+            zone: 'Auto-Detect (AI)',
+            panelCodes: [],
+            clientPanels: [],
+            imageDataUrl: intactDataUrl,
+          }),
+        })
+      ).json();
+      assert.equal(intactRes.millenniumVerdict?.intactOverride, true, 'Intact glare stress car must trigger M73 intactOverride');
+      assert.equal(intactRes.millenniumVerdict?.admittedPanels?.length, 0, 'Intact car must have 0 admitted panels (0% FP)');
+    }
+  });
+
   test('Suite 9: Live Production Smoke Audit on https://autoquoteservice.com.au/', async () => {
     const healthRes = await fetch(`${LIVE_URL}/api/health`);
     assert.equal(healthRes.status, 200);

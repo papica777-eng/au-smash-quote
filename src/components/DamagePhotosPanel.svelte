@@ -646,7 +646,7 @@
     <span class="vision-badge vision-badge--zig">Zig 0.15 Specular-Free 3D-CV (Normals + HBAO)</span>
     <span class="vision-badge vision-badge--rust">Rust/Wasm Alpha-Masked Scharr</span>
     <span class="vision-badge vision-badge--mojo">Mojo Vehicle-Box Bayesian Tensor</span>
-    <span class="vision-badge vision-badge--gleam">Gleam 1.16 BFT + Optical Guard</span>
+    <span class="vision-badge vision-badge--gleam">Millennium M78+M73+M36 Firewall · Thom Cusp · M40 CIC</span>
     {#if desktopClipReady}
       <span class="vision-badge vision-badge--clip">Desktop Native Offline ONNX</span>
     {/if}

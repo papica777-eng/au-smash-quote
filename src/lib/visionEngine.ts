@@ -866,9 +866,10 @@ export async function runPolyglotDamageAssessment(
     if (zoneId === 0 && spec.code === 'SD-RDOOR-REP' && bayesBps < 3200 && clipBps < 6200) continue;
     if (zoneId === 1 && spec.code === 'SD-FDOOR-REP' && bayesBps < 3200 && clipBps < 6200) continue;
 
-    // Include panel if trained neural detector hit it (>= 32%) OR Bayesian posterior >= 34% OR hidden risk >= 52%
+    // Include panel if trained neural detector hit it (>= 32%) OR strong Bayesian posterior
+    // Tighten uncorroborated Bayes-only threshold when ONNX is active to prevent single-hit cascade hallucinations
     if (neuralEngineActive) {
-      if (clipBps < 3200 && bayesBps < 4500 && hiddenBps < 5500) continue;
+      if (clipBps < 3200 && bayesBps < 6800 && hiddenBps < 7200) continue;
     } else if (bayesBps < 2800 && clipBps < 5400 && hiddenBps < 4800) {
       continue;
     }
@@ -958,25 +959,107 @@ export async function runPolyglotDamageAssessment(
         make: opts.estimate.header.make || '',
         model: opts.estimate.header.model || '',
         year: opts.estimate.header.year || '',
-        zone: opts.zone,
+        zone: effectiveZone,
         panelCodes: candidatePanels.slice(0, 8).map((p) => p.code),
         partKeywords,
         imageDataUrl: opts.dataUrl,
+        clientPanels: candidatePanels.slice(0, 8).map((p) => {
+          const clipHit = clipPanelMap.get(p.code);
+          return {
+            code: p.code,
+            name: p.name,
+            confidencePct: p.confidencePct,
+            hasOnnx: Boolean(clipHit),
+            onnxPct: clipHit ? clipHit.confidencePct : 0,
+            hasBayes: p.bayesianProbBps >= 2800,
+            bayesPct: Math.round(p.bayesianProbBps / 100),
+            action: p.action,
+          };
+        }),
       });
 
       if (srv.ok) {
         if (srv.vlmUsed) {
           enginesUsed.push(srv.engine || 'Server VLM Boost');
+          if (srv.vlmVehicleClassGuess) {
+            vehicleClassGuess = srv.vlmVehicleClassGuess;
+          }
+          if (srv.vlmInferredZone && (!inferredZone || candidatePanels.length === 0)) {
+            inferredZone = srv.vlmInferredZone as DamageZone;
+          }
+        }
+
+        // Apply Millennium M78 + M73 Beta->Theta Byzantine Firewall + M36 S-Matrix + Thom Cusp Verdict
+        const mv = srv.millenniumVerdict;
+        if (mv) {
+          enginesUsed.push(`Millennium M78+M73+M36 (CIC:${mv.cicProofDigest.slice(0, 8)})`);
+          if (mv.intactOverride) {
+            candidatePanels.length = 0;
+            neuralClipBps = mv.overallDamageBps;
+          } else {
+            const quarantinedSet = new Set((mv.quarantinedPanels || []).map((q) => q.code));
+            for (let i = candidatePanels.length - 1; i >= 0; i--) {
+              if (quarantinedSet.has(candidatePanels[i].code)) {
+                candidatePanels.splice(i, 1);
+              }
+            }
+            if (mv.overallDamageBps > 0) {
+              neuralClipBps =
+                neuralClipBps !== null
+                  ? Math.max(mv.overallDamageBps, Math.round((neuralClipBps + mv.overallDamageBps) / 2))
+                  : mv.overallDamageBps;
+            }
+            for (const ap of mv.admittedPanels || []) {
+              const existing = candidatePanels.find((c) => c.code === ap.code);
+              const spec = AU_PANEL_CATALOG.find((s) => s.code === ap.code);
+              if (existing) {
+                existing.confidencePct = ap.confidencePct;
+                existing.actionCode = ap.actionCode;
+                existing.action = ap.action as PanelRepairAction;
+                if (spec) {
+                  const noPaint = Boolean(spec.isGlassOrLamp || spec.code === 'FR-GRILLE');
+                  const hrs = computePanelHours(spec, ap.actionCode, existing.labourMultiplierBps, vehClassOpt.multiplier);
+                  existing.estimatedRrHours = hrs.rrHours;
+                  existing.estimatedRepairHours = hrs.repairHours;
+                  existing.estimatedPaintHours = noPaint ? 0 : hrs.paintHours;
+                }
+                if (!existing.sources.includes('M73-Firewall')) existing.sources.push('M73-Firewall');
+                if (ap.corroboratedByBoth && !existing.sources.includes('M78-VLM')) existing.sources.push('M78-VLM');
+                existing.selected = true;
+              } else if (spec) {
+                const noPaint = Boolean(spec.isGlassOrLamp || spec.code === 'FR-GRILLE');
+                const hrs = computePanelHours(spec, ap.actionCode, 10500, vehClassOpt.multiplier);
+                candidatePanels.push({
+                  code: spec.code,
+                  name: spec.name,
+                  zone: spec.zone,
+                  partKeyword: spec.partKeyword,
+                  confidencePct: ap.confidencePct,
+                  bayesianProbBps: ap.confidencePct * 100,
+                  hiddenRiskBps: 0,
+                  action: ap.action as PanelRepairAction,
+                  actionCode: ap.actionCode,
+                  supplyMandate: vehicleAgeYears <= insurerOemMaxYears ? 'OEM_MANDATORY' : 'OEM_PREFERRED',
+                  labourMultiplierBps: 10500,
+                  requiresBlend: !noPaint,
+                  requiresHiddenInspection: spec.isStructural,
+                  sources: ap.rescuedByVlm ? ['M78-VLM-Rescue', 'M73-Firewall', 'Thom-Cusp'] : ['M73-Firewall', 'Gleam-BFT'],
+                  selected: true,
+                  estimatedRrHours: hrs.rrHours,
+                  estimatedRepairHours: hrs.repairHours,
+                  estimatedPaintHours: noPaint ? 0 : hrs.paintHours,
+                });
+              }
+            }
+            candidatePanels.sort((a, b) => b.confidencePct - a.confidencePct);
+          }
+        } else if (srv.vlmUsed) {
           if (typeof srv.vlmOverallDamageBps === 'number') {
             neuralClipBps =
               neuralClipBps !== null
                 ? Math.round((neuralClipBps + srv.vlmOverallDamageBps) / 2)
                 : srv.vlmOverallDamageBps;
           }
-          if (srv.vlmVehicleClassGuess) {
-            vehicleClassGuess = srv.vlmVehicleClassGuess;
-          }
-          // Merge any VLM-recognized panels
           for (const vp of srv.vlmDetectedPanels || []) {
             const existing = candidatePanels.find((c) => c.code === vp.code);
             if (existing) {
