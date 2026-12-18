@@ -155,6 +155,16 @@ export function arbitrate_bft_damage_consensus(
   neural_active: boolean
 ): BftVerdict$;
 
+export function arbitrate_bft_surface_consensus(
+  rust_scharr_bps: number,
+  zig_geom_bps: number,
+  mojo_bayesian_bps: number,
+  surface_integrity_bps: number,
+  neural_clip_bps: number,
+  surface_active: boolean,
+  neural_active: boolean
+): BftVerdict$;
+
 export function arbitrate_panel_decision(
   is_glass_or_lamp: boolean,
   is_structural_panel: boolean,

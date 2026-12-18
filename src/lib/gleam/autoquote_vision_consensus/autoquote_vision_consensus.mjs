@@ -153,15 +153,20 @@ function max_int(a, b) {
  * whether assessing 1 photo or a 20-photo insurance claim pack.
  */
 export function govern_scan_resolution(batch_size, last_scan_ms) {
-  let $ = (batch_size >= 10) || (last_scan_ms > 220);
+  let $ = (batch_size >= 10) || (last_scan_ms > 240);
   if ($) {
     return new ScanGovernorPlan(192, "BATCH_COOLDOWN_192", true);
   } else {
-    let $1 = (batch_size >= 4) || (last_scan_ms > 110);
+    let $1 = (batch_size >= 5) || (last_scan_ms > 150);
     if ($1) {
       return new ScanGovernorPlan(256, "BALANCED_256", true);
     } else {
-      return new ScanGovernorPlan(320, "PRECISION_320", true);
+      let $2 = (batch_size >= 3) || (last_scan_ms > 110);
+      if ($2) {
+        return new ScanGovernorPlan(320, "PRECISION_320", true);
+      } else {
+        return new ScanGovernorPlan(512, "PRECISION_512", true);
+      }
     }
   }
 }
@@ -292,6 +297,145 @@ export function arbitrate_bft_damage_consensus(
     } else {
       let $6 = consensus_bps >= 2600;
       if ($6) {
+        _block$2 = 1;
+      } else {
+        _block$2 = 0;
+      }
+    }
+  }
+  let severity_tier = _block$2;
+  return new BftVerdict(
+    consensus_bps,
+    agreement_bps,
+    quorum_reached,
+    byzantine_damped,
+    active_voters,
+    severity_tier,
+  );
+}
+
+/**
+ * v6.0 5-Voter Trust-Weighted BFT Quorum Arbitration adding Surface Integrity
+ * (Multi-Scale Hessian Gaussian Curvature + Frangi Ridgeness + Isophote Bending + Symmetry SSIM):
+ *   - Rust/Wasm Scharr 3x3 (weight 190)
+ *   - Zig 0.15 3D Differential Geometry (weight 280)
+ *   - Mojo Bayesian Panel Tensor (weight 230)
+ *   - Surface Integrity v6.0 Core (weight 280 when active)
+ *   - Neural ONNX / VLM Engine (weight 420 when active)
+ */
+export function arbitrate_bft_surface_consensus(
+  rust_scharr_bps,
+  zig_geom_bps,
+  mojo_bayesian_bps,
+  surface_integrity_bps,
+  neural_clip_bps,
+  surface_active,
+  neural_active
+) {
+  let s_rust = clamp_int(rust_scharr_bps, 0, 10_000);
+  let s_zig = clamp_int(zig_geom_bps, 0, 10_000);
+  let s_mojo = clamp_int(mojo_bayesian_bps, 0, 10_000);
+  let s_surf = clamp_int(surface_integrity_bps, 0, 10_000);
+  let s_neural = clamp_int(neural_clip_bps, 0, 10_000);
+  let w_rust0 = 190;
+  let w_zig0 = 280;
+  let w_mojo0 = 230;
+  let _block;
+  if (surface_active) {
+    _block = 280;
+  } else {
+    _block = 0;
+  }
+  let w_surf0 = _block;
+  let _block$1;
+  if (neural_active) {
+    _block$1 = 420;
+  } else {
+    _block$1 = 0;
+  }
+  let w_neural0 = _block$1;
+  let base_total_w = (((w_rust0 + w_zig0) + w_mojo0) + w_surf0) + w_neural0;
+  let anchor_bps = divideInt(
+    ((((s_rust * w_rust0 + s_zig * w_zig0) + s_mojo * w_mojo0) + s_surf * w_surf0) + s_neural * w_neural0),
+    max_int(1, base_total_w)
+  );
+  let $ = vote_weight(s_rust, w_rust0, anchor_bps);
+  let w_rust;
+  let d_rust;
+  w_rust = $[0];
+  d_rust = $[1];
+  let $1 = vote_weight(s_zig, w_zig0, anchor_bps);
+  let w_zig;
+  let d_zig;
+  w_zig = $1[0];
+  d_zig = $1[1];
+  let $2 = vote_weight(s_mojo, w_mojo0, anchor_bps);
+  let w_mojo;
+  let d_mojo;
+  w_mojo = $2[0];
+  d_mojo = $2[1];
+  let $3 = vote_weight(s_surf, w_surf0, anchor_bps);
+  let w_surf;
+  let d_surf;
+  w_surf = $3[0];
+  d_surf = $3[1];
+  let $4 = vote_weight(s_neural, w_neural0, anchor_bps);
+  let w_neural;
+  let d_neural;
+  w_neural = $4[0];
+  d_neural = $4[1];
+  let eff_total_w = max_int(
+    1,
+    (((w_rust + w_zig) + w_mojo) + w_surf) + w_neural,
+  );
+  let consensus_bps = clamp_int(
+    divideInt(
+      ((((s_rust * w_rust + s_zig * w_zig) + s_mojo * w_mojo) + s_surf * w_surf) + s_neural * w_neural),
+      eff_total_w
+    ),
+    0,
+    10_000,
+  );
+  let agreeing_w = (((voter_agrees(s_rust, consensus_bps, w_rust) + voter_agrees(
+    s_zig,
+    consensus_bps,
+    w_zig,
+  )) + voter_agrees(s_mojo, consensus_bps, w_mojo)) + voter_agrees(
+    s_surf,
+    consensus_bps,
+    w_surf,
+  )) + voter_agrees(s_neural, consensus_bps, w_neural);
+  let agreement_bps = clamp_int(
+    divideInt(agreeing_w * 10_000, eff_total_w),
+    0,
+    10_000,
+  );
+  let quorum_reached = agreement_bps >= 6670;
+  let byzantine_damped = (((d_rust || d_zig) || d_mojo) || d_surf) || d_neural;
+  let active_voters = (3 + (() => {
+    if (surface_active) {
+      return 1;
+    } else {
+      return 0;
+    }
+  })()) + (() => {
+    if (neural_active) {
+      return 1;
+    } else {
+      return 0;
+    }
+  })();
+  let _block$2;
+  let $5 = consensus_bps >= 7000;
+  if ($5) {
+    _block$2 = 3;
+  } else {
+    let $6 = consensus_bps >= 4800;
+    if ($6) {
+      _block$2 = 2;
+    } else {
+      let $7 = consensus_bps >= 2600;
+      if ($7) {
         _block$2 = 1;
       } else {
         _block$2 = 0;

@@ -1414,6 +1414,121 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     }
   });
 
+  test('Suite 15: Polyglot Surface Integrity v6.0 (Zig 512px Hessian/Frangi/Isophote + Surface Oracle SSIM/Diff + 5-Voter BFT)', async () => {
+    // 15a. Verify compiled Zig v6.0 WASM exposes MAX_DIM=512, get_surface_metrics_ptr(), and mode 3 overlay
+    const zigWasmPath = path.join(ROOT, 'public', 'wasm', 'aeterna_zig_damage_cv.wasm');
+    const { instance: zigInst } = await WebAssembly.instantiate(fs.readFileSync(zigWasmPath));
+    const zig = zigInst.exports;
+    assert.equal(zig.get_max_dim(), 512, 'Zig v6.0 WASM must support MAX_DIM=512');
+    assert.equal(typeof zig.get_surface_metrics_ptr, 'function', 'Zig v6.0 must export get_surface_metrics_ptr');
+
+    // Feed a 160x120 panel with a fine diagonal scratch and verify Frangi score + mode 3 render
+    const w = 160;
+    const h = 120;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const b = (y * w + x) * 4;
+        const lineY = 44 + (x - 40) * 0.35;
+        const onScratch = x >= 45 && x <= 115 && Math.abs(y - lineY) <= 1.25;
+        rgba[b] = onScratch ? 202 : 24;
+        rgba[b + 1] = onScratch ? 206 : 48;
+        rgba[b + 2] = onScratch ? 212 : 96;
+        rgba[b + 3] = 255;
+      }
+    }
+    new Uint8Array(zig.memory.buffer, zig.get_input_rgba_ptr(), rgba.length).set(rgba);
+    zig.set_fg_mask_active(0);
+    zig.analyze_damage_frame(w, h, 3);
+    const sm = new Uint32Array(zig.memory.buffer, zig.get_surface_metrics_ptr(), 8);
+    assert.ok(sm[2] >= 1500, `Expected Frangi scratch bps >= 1500, got ${sm[2]}`);
+    assert.equal(zig.render_forensic_overlay(3), 1, 'Mode 3 Surface Integrity overlay must render cleanly');
+
+    // 15b. Verify Gleam 1.16 v6.0 5-Voter BFT Consensus & PRECISION_512 governor
+    const gleam = await import('../src/lib/gleam/autoquote_vision_consensus/autoquote_vision_consensus.mjs');
+    assert.equal(gleam.govern_scan_resolution(1, 35).scan_max_dim, 512);
+    const v5 = gleam.arbitrate_bft_surface_consensus(7000, 7400, 7200, 7800, 8100, true, true);
+    assert.equal(v5.active_voters, 5);
+    assert.equal(v5.quorum_reached, true);
+
+    // 15c. Verify Surface Integrity Oracle Before/After Diff endpoint (POST /api/vision/diff)
+    const sharp = (await import('sharp')).default;
+    const baseRaw = Buffer.alloc(160 * 120 * 3);
+    const currRaw = Buffer.alloc(160 * 120 * 3);
+    for (let y = 0; y < 120; y++) {
+      for (let x = 0; x < 160; x++) {
+        const i = (y * 160 + x) * 3;
+        const r = 36 + Math.round(x * 0.2);
+        const g = 68 + Math.round(y * 0.2);
+        const b = 128;
+        baseRaw[i] = r; baseRaw[i + 1] = g; baseRaw[i + 2] = b;
+        const inDmg = x >= 60 && x <= 102 && y >= 42 && y <= 78;
+        const pat = (x * 7 + y * 5) % 4;
+        currRaw[i] = inDmg ? (pat === 0 ? 220 : 18) : r;
+        currRaw[i + 1] = inDmg ? (pat === 0 ? 215 : 22) : g;
+        currRaw[i + 2] = inDmg ? (pat === 0 ? 215 : 24) : b;
+      }
+    }
+    const basePng = await sharp(baseRaw, { raw: { width: 160, height: 120, channels: 3 } }).png().toBuffer();
+    const currPng = await sharp(currRaw, { raw: { width: 160, height: 120, channels: 3 } }).png().toBuffer();
+    const baseUrl = `data:image/png;base64,${basePng.toString('base64')}`;
+    const currUrl = `data:image/png;base64,${currPng.toString('base64')}`;
+
+    const authHeaders = {
+      Authorization: `Bearer ${adminSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const sameDiff = await (
+      await fetch(`${BASE_URL}/api/vision/diff`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ baselineImageDataUrl: baseUrl, currentImageDataUrl: baseUrl }),
+      })
+    ).json();
+    assert.equal(sameDiff.ok, true);
+    assert.equal(sameDiff.verdict, 'UNCHANGED', 'Identical before/after photos must return UNCHANGED');
+    assert.ok(sameDiff.ssim >= 0.99);
+
+    const dmgDiff = await (
+      await fetch(`${BASE_URL}/api/vision/diff`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ baselineImageDataUrl: baseUrl, currentImageDataUrl: currUrl }),
+      })
+    ).json();
+    assert.equal(dmgDiff.ok, true);
+    assert.equal(dmgDiff.verdict, 'DAMAGE_DETECTED', `Localized new panel crush must return DAMAGE_DETECTED, got ${dmgDiff.verdict}`);
+    assert.ok(dmgDiff.changedRegionCount >= 1);
+    assert.ok(String(dmgDiff.diffMapDataUrl || '').startsWith('data:image/png;base64,'));
+
+    // 15d. Verify Millennium M78 v6.0 4-Voter Surface Integrity + 2x Crop-Zoom VLM rescue admission
+    const { adjudicateVisionConsensusM78 } = await import('../server/millennium-vision-firewall.mjs');
+    const zoomVerdict = adjudicateVisionConsensusM78({
+      clientPanels: [],
+      vlm: { vlmDetectedPanels: [], vlmOverallDamageBps: 1200 },
+      zone: 'LH Side',
+      surfaceIntegrity: {
+        surfaceScoreBps: 5400,
+        gaussianDentBps: 5200,
+        frangiScratchBps: 2100,
+        isophoteBendBps: 4100,
+        cropZoomVlm: {
+          verifiedDamage: true,
+          confidencePct: 84,
+          panelCode: 'SD-FDOOR-REP',
+          damageType: 'Panel Dent',
+          action: 'Panel Repair + Paint',
+          notes: 'Shallow glossy door dent confirmed on 2x zoomed crop',
+        },
+      },
+    });
+    assert.equal(zoomVerdict.intactOverride, false);
+    assert.equal(zoomVerdict.admittedPanels.length, 1);
+    assert.equal(zoomVerdict.admittedPanels[0].code, 'SD-FDOOR-REP');
+    assert.equal(zoomVerdict.admittedPanels[0].rescuedBySurfaceZoom, true);
+  });
+
   test('Suite 9: Live Production Smoke Audit on https://autoquoteservice.com.au/', async () => {
     const healthRes = await fetch(`${LIVE_URL}/api/health`);
     assert.equal(healthRes.status, 200);

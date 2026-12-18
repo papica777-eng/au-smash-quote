@@ -151,6 +151,17 @@ export interface DetectedDamagedPanel {
 
 export type DamageTriageZone = 'clean' | 'review' | 'confirmed';
 
+export interface SurfaceIntegrityMetrics {
+  surfaceScoreBps: number;
+  gaussianDentBps: number;
+  frangiScratchBps: number;
+  isophoteBendBps: number;
+  hotspotBox1000?: [number, number, number, number] | null;
+  symmetryApplicable?: boolean;
+  symmetrySsim?: number | null;
+  symmetryAsymmetryBps?: number;
+}
+
 export interface BftConsensusReport {
   consensusBps: number;
   agreementBps: number;
@@ -166,6 +177,7 @@ export interface BftConsensusReport {
     rustScharrBps: number;
     zigGeometryBps: number;
     mojoBayesianBps: number;
+    surfaceIntegrityBps?: number;
     neuralClipBps: number | null;
   };
 }
@@ -178,6 +190,8 @@ export interface DamagePixelMetrics {
   normalMapDataUrl?: string;
   aoCavityDataUrl?: string;
   zigHeatmapDataUrl?: string;
+  surfaceIntegrityDataUrl?: string;
+  surfaceIntegrity?: SurfaceIntegrityMetrics;
   regions?: DamageBoundingBox[];
   detectedPanels?: DetectedDamagedPanel[];
   consensus?: BftConsensusReport;

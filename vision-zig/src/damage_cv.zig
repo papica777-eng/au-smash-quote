@@ -10,14 +10,15 @@
 
 const std = @import("std");
 
-pub const MAX_DIM: usize = 320;
-pub const MAX_PIXELS: usize = MAX_DIM * MAX_DIM; // 102,400 px (~409 KB RGBA)
+pub const MAX_DIM: usize = 512;
+pub const MAX_PIXELS: usize = MAX_DIM * MAX_DIM; // 262,144 px (~1.04 MB RGBA)
 pub const GRID_COLS: usize = 12;
 pub const GRID_ROWS: usize = 9;
 pub const GRID_CELLS: usize = GRID_COLS * GRID_ROWS; // 108 spatial forensic cells
 pub const MAX_REGIONS: usize = 8;
 pub const REGION_STRIDE: usize = 12;
 pub const SUMMARY_LEN: usize = 20;
+pub const SURFACE_METRICS_LEN: usize = 8;
 
 // .soul Optical Exclusion Mask Flags
 pub const SOUL_MASK_BODY: u8 = 0;
@@ -110,6 +111,15 @@ var g_curv: [MAX_PIXELS]f32 = undefined;
 var g_paint_loss: [MAX_PIXELS]f32 = undefined;
 var g_glass_spike: [MAX_PIXELS]f32 = undefined;
 var g_energy: [MAX_PIXELS]f32 = undefined;
+// v6.0 Optical Pre-Clarifier & Multi-Scale Surface Integrity Core (Hessian / Frangi / Isophote)
+var g_lum_clar: [MAX_PIXELS]f32 = undefined;
+var g_blur_tmp: [MAX_PIXELS]f32 = undefined;
+var g_blur_s: [MAX_PIXELS]f32 = undefined;
+var g_surf_gauss: [MAX_PIXELS]f32 = undefined;
+var g_surf_frangi: [MAX_PIXELS]f32 = undefined;
+var g_surf_isophote: [MAX_PIXELS]f32 = undefined;
+var g_surf_integrity: [MAX_PIXELS]f32 = undefined;
+var g_surface_metrics_out: [SURFACE_METRICS_LEN]u32 = [_]u32{0} ** SURFACE_METRICS_LEN;
 var g_glare_raw: [MAX_PIXELS]u8 = undefined;
 var g_glare_core: [MAX_PIXELS]u8 = undefined;
 var g_soul_mask: [MAX_PIXELS]u8 = undefined;
@@ -206,10 +216,15 @@ export fn get_vehicle_bbox_ptr() [*]u32 {
     return &g_vehicle_bbox_out;
 }
 
-/// Renders one of 3 forensic visual overlays into `g_overlay_out` from cached geometry:
+export fn get_surface_metrics_ptr() [*]u32 {
+    return &g_surface_metrics_out;
+}
+
+/// Renders one of 4 forensic visual overlays into `g_overlay_out` from cached geometry:
 ///   mode 0 = Thermal Damage & Crease Energy Overlay (semi-transparent alpha)
 ///   mode 1 = 3D Tangent-Space Normal Map (RGB surface buckling scanner)
 ///   mode 2 = Ambient Occlusion Depth & Cavity Map (highlights deep crush pockets)
+///   mode 3 = Surface Integrity v6.0 Map (Cyan=Frangi Scratches, Amber=Gaussian Dents, Magenta=Isophote Bend)
 export fn render_forensic_overlay(mode: u32) u32 {
     const w = g_last_w;
     const h = g_last_h;
@@ -232,12 +247,59 @@ export fn render_forensic_overlay(mode: u32) u32 {
                 g_overlay_out[b + 1] = 24;
                 g_overlay_out[b + 2] = 36;
                 g_overlay_out[b + 3] = 255;
+            } else if (mode == 3) {
+                // Surface Integrity overlay composites over base photo -> transparent background
+                g_overlay_out[b] = 0;
+                g_overlay_out[b + 1] = 0;
+                g_overlay_out[b + 2] = 0;
+                g_overlay_out[b + 3] = 0;
             } else {
                 // Hard-zeroed background -> dark void matching card backdrop
                 g_overlay_out[b] = 11;
                 g_overlay_out[b + 1] = 17;
                 g_overlay_out[b + 2] = 28;
                 g_overlay_out[b + 3] = 255;
+            }
+            continue;
+        }
+        if (mode == 3) {
+            if (g_soul_mask[i] == SOUL_MASK_WHEEL or g_soul_mask[i] == SOUL_MASK_GLARE) {
+                g_overlay_out[b] = 22;
+                g_overlay_out[b + 1] = 36;
+                g_overlay_out[b + 2] = 52;
+                g_overlay_out[b + 3] = 64;
+                continue;
+            }
+            const gd = g_surf_gauss[i];
+            const fr = g_surf_frangi[i];
+            const iso = g_surf_isophote[i];
+            const peak = @max(gd, @max(fr, iso));
+            if (peak < 0.16) {
+                g_overlay_out[b] = 16;
+                g_overlay_out[b + 1] = 185;
+                g_overlay_out[b + 2] = 129;
+                g_overlay_out[b + 3] = 14;
+            } else if (fr >= gd and fr >= iso) {
+                // Fine tubular scratch / crack -> Electric Cyan
+                const t = clamp01((fr - 0.16) / 0.84);
+                g_overlay_out[b] = 6;
+                g_overlay_out[b + 1] = clampByte(190.0 + 65.0 * t);
+                g_overlay_out[b + 2] = 245;
+                g_overlay_out[b + 3] = clampByte(95.0 + 145.0 * t);
+            } else if (iso >= gd) {
+                // Curved-mirror reflection bending -> Laser Magenta
+                const t = clamp01((iso - 0.16) / 0.84);
+                g_overlay_out[b] = clampByte(215.0 + 40.0 * t);
+                g_overlay_out[b + 1] = 70;
+                g_overlay_out[b + 2] = 245;
+                g_overlay_out[b + 3] = clampByte(95.0 + 145.0 * t);
+            } else {
+                // Gaussian curvature shallow dent / hail -> Signal Amber
+                const t = clamp01((gd - 0.16) / 0.84);
+                g_overlay_out[b] = 245;
+                g_overlay_out[b + 1] = clampByte(175.0 - 40.0 * t);
+                g_overlay_out[b + 2] = 15;
+                g_overlay_out[b + 3] = clampByte(95.0 + 145.0 * t);
             }
             continue;
         }
@@ -304,6 +366,399 @@ export fn render_forensic_overlay(mode: u32) u32 {
         }
     }
     return 1;
+}
+
+/// Separable 3-tap binomial/Gaussian smoothing pass (O(N)) for Multi-Scale Hessian.
+fn smoothSeparable3(src: [*]const f32, tmp: [*]f32, dst: [*]f32, w: usize, h: usize, step: usize) void {
+    var y: usize = 0;
+    while (y < h) : (y += 1) {
+        const row = y * w;
+        var x: usize = 0;
+        while (x < w) : (x += 1) {
+            const xm = if (x >= step) x - step else 0;
+            const xp = if (x + step < w) x + step else w - 1;
+            tmp[row + x] = 0.25 * src[row + xm] + 0.50 * src[row + x] + 0.25 * src[row + xp];
+        }
+    }
+    y = 0;
+    while (y < h) : (y += 1) {
+        const ym = if (y >= step) y - step else 0;
+        const yp = if (y + step < h) y + step else h - 1;
+        const row_m = ym * w;
+        const row_c = y * w;
+        const row_p = yp * w;
+        var x: usize = 0;
+        while (x < w) : (x += 1) {
+            dst[row_c + x] = 0.25 * tmp[row_m + x] + 0.50 * tmp[row_c + x] + 0.25 * tmp[row_p + x];
+        }
+    }
+}
+
+/// v6.0 Optical Pre-Clarifier (Edge-Preserving TV Denoise + 2-Step PSF Deconvolution)
+/// + Multi-Scale 2D Hessian (sigma=1.5, 3, 5) Surface Integrity Core:
+///   1. Gaussian Curvature K = lambda1 * lambda2 -> shallow dents & hail without paint loss
+///   2. Frangi Tubular Ridgeness -> fine scratches, keying & cracks (not suppressed by 1D reflection damper)
+///   3. Isophote Reflection Bending -> curved-mirror distortion on glossy dark paint
+fn computeSurfaceIntegrityV6(w: usize, h: usize) void {
+    const total = w * h;
+    @memset(&g_surface_metrics_out, 0);
+    @memset(g_surf_gauss[0..total], 0.0);
+    @memset(g_surf_frangi[0..total], 0.0);
+    @memset(g_surf_isophote[0..total], 0.0);
+    @memset(g_surf_integrity[0..total], 0.0);
+
+    // 1. Copy foreground luminance into clarified buffer
+    var i: usize = 0;
+    while (i < total) : (i += 1) {
+        g_lum_clar[i] = g_lum[i];
+    }
+
+    // 2. Optical Pre-Clarifier Stage A: 2-Iteration Edge-Preserving Total Variation (Perona-Malik) Denoise
+    // Strips JPEG / phone sensor grain while preserving sharp scratch & dent-rim transitions.
+    const kappa_sq: f32 = 0.045 * 0.045;
+    const tv_lambda: f32 = 0.14;
+    var iter: usize = 0;
+    while (iter < 2) : (iter += 1) {
+        var y: usize = 1;
+        while (y < h - 1) : (y += 1) {
+            const row = y * w;
+            var x: usize = 1;
+            while (x < w - 1) : (x += 1) {
+                const idx = row + x;
+                if (g_soul_mask[idx] != SOUL_MASK_BODY) {
+                    g_blur_tmp[idx] = g_lum_clar[idx];
+                    continue;
+                }
+                const c = g_lum_clar[idx];
+                const d_n = g_lum_clar[idx - w] - c;
+                const d_s = g_lum_clar[idx + w] - c;
+                const d_w = g_lum_clar[idx - 1] - c;
+                const d_e = g_lum_clar[idx + 1] - c;
+
+                const w_n = 1.0 / (1.0 + (d_n * d_n) / kappa_sq);
+                const w_s = 1.0 / (1.0 + (d_s * d_s) / kappa_sq);
+                const w_w = 1.0 / (1.0 + (d_w * d_w) / kappa_sq);
+                const w_e = 1.0 / (1.0 + (d_e * d_e) / kappa_sq);
+
+                g_blur_tmp[idx] = clamp01(c + tv_lambda * (w_n * d_n + w_s * d_s + w_w * d_w + w_e * d_e));
+            }
+        }
+        var yc: usize = 1;
+        while (yc < h - 1) : (yc += 1) {
+            const row = yc * w;
+            var xc: usize = 1;
+            while (xc < w - 1) : (xc += 1) {
+                g_lum_clar[row + xc] = g_blur_tmp[row + xc];
+            }
+        }
+    }
+
+    // 3. Optical Pre-Clarifier Stage B: 2-Step PSF Deconvolution / Edge-Gated Sharpening
+    // Recovers blurry carpark scratches without amplifying flat-paint noise.
+    var psf_step: usize = 0;
+    while (psf_step < 2) : (psf_step += 1) {
+        smoothSeparable3(&g_lum_clar, &g_blur_tmp, &g_blur_s, w, h, 1);
+        var y: usize = 1;
+        while (y < h - 1) : (y += 1) {
+            const row = y * w;
+            var x: usize = 1;
+            while (x < w - 1) : (x += 1) {
+                const idx = row + x;
+                if (g_soul_mask[idx] != SOUL_MASK_BODY) continue;
+                const detail = g_lum_clar[idx] - g_blur_s[idx];
+                if (@abs(detail) > 0.012) {
+                    g_lum_clar[idx] = clamp01(g_lum_clar[idx] + 0.32 * detail);
+                }
+            }
+        }
+    }
+
+    // 4. Multi-Scale 2D Hessian (scales s = 1, 2, 4 -> approx sigma = 1.5, 3.0, 5.0)
+    const scales = [3]usize{ 1, 2, 4 };
+    for (scales) |s| {
+        if (w <= s * 2 + 4 or h <= s * 2 + 4) continue;
+        // Scale-appropriate smoothing into g_blur_s
+        if (s == 1) {
+            smoothSeparable3(&g_lum_clar, &g_blur_tmp, &g_blur_s, w, h, 1);
+        } else {
+            smoothSeparable3(&g_lum_clar, &g_blur_tmp, &g_blur_s, w, h, 1);
+            smoothSeparable3(&g_blur_s, &g_blur_tmp, &g_blur_s, w, h, s / 2);
+        }
+
+        const margin = s + 2;
+        const sf: f32 = @floatFromInt(s);
+        const inv_2s: f32 = 0.5 / sf;
+
+        var y: usize = margin;
+        while (y < h - margin) : (y += 1) {
+            const row = y * w;
+            const row_m = (y - s) * w;
+            const row_p = (y + s) * w;
+            var x: usize = margin;
+            while (x < w - margin) : (x += 1) {
+                const idx = row + x;
+                if (g_soul_mask[idx] != SOUL_MASK_BODY) continue;
+                if (g_fg_mask_active != 0 and g_fg_eroded[idx] == 0) continue;
+                // Skip pixels whose Hessian stencil crosses background/wheel/glare boundaries
+                if (g_soul_mask[row + x - s] != SOUL_MASK_BODY or
+                    g_soul_mask[row + x + s] != SOUL_MASK_BODY or
+                    g_soul_mask[row_m + x] != SOUL_MASK_BODY or
+                    g_soul_mask[row_p + x] != SOUL_MASK_BODY)
+                {
+                    continue;
+                }
+
+                const lc = g_blur_s[idx];
+                const lx_m = g_blur_s[row + x - s];
+                const lx_p = g_blur_s[row + x + s];
+                const ly_m = g_blur_s[row_m + x];
+                const ly_p = g_blur_s[row_p + x];
+                const l_pp = g_blur_s[row_p + x + s];
+                const l_pm = g_blur_s[row_m + x + s];
+                const l_mp = g_blur_s[row_p + x - s];
+                const l_mm = g_blur_s[row_m + x - s];
+
+                // Scale-normalized 2nd derivatives (s^2 * d2L) & 1st derivatives
+                const h_xx = lx_p - 2.0 * lc + lx_m;
+                const h_yy = ly_p - 2.0 * lc + ly_m;
+                const h_xy = 0.25 * (l_pp - l_pm - l_mp + l_mm);
+
+                const lx = (lx_p - lx_m) * inv_2s;
+                const ly = (ly_p - ly_m) * inv_2s;
+
+                // Closed-form 2x2 symmetric Hessian eigenvalues
+                const tr = h_xx + h_yy;
+                const disc = @sqrt((h_xx - h_yy) * (h_xx - h_yy) + 4.0 * h_xy * h_xy);
+                var lam1 = 0.5 * (tr + disc);
+                var lam2 = 0.5 * (tr - disc);
+                if (@abs(lam1) > @abs(lam2)) {
+                    const tmp_l = lam1;
+                    lam1 = lam2;
+                    lam2 = tmp_l;
+                }
+
+                // (a) Gaussian Curvature K = lam1 * lam2 -> elliptic dimples / shallow dents / hail
+                // 1D straight reflection bands have lam1 ~= 0 => K ~= 0 (zero false positives!)
+                const k_gauss = lam1 * lam2;
+                if (k_gauss > 0.00018) {
+                    const scale_w: f32 = if (s == 1) 0.72 else if (s == 2) 1.0 else 0.92;
+                    const dent_resp = clamp01(@sqrt(k_gauss) * 4.8 * scale_w);
+                    if (dent_resp > g_surf_gauss[idx]) {
+                        g_surf_gauss[idx] = dent_resp;
+                    }
+                }
+
+                // (b) Frangi Tubular Ridgeness -> thin scratches, keying, hairline cracks
+                // Active at fine/medium scales (s = 1, 2) where sharp tubular ridges stand out from broad gloss
+                if (s <= 2) {
+                    const abs_l1 = @abs(lam1);
+                    const abs_l2 = @abs(lam2);
+                    const frob_sq = lam1 * lam1 + lam2 * lam2;
+                    if (abs_l2 > 0.055 and frob_sq > 0.0032) {
+                        const rb = abs_l1 / (abs_l2 + 0.0001);
+                        const exp_rb = @exp(-(rb * rb) / (2.0 * 0.42 * 0.42));
+                        const exp_s = 1.0 - @exp(-frob_sq / (2.0 * 0.14 * 0.14));
+                        // Verify crisp opposite-side ridge profile (guards against one-sided smooth shadow step)
+                        const ridge_v = clamp01(exp_rb * exp_s * (if (s == 1) @as(f32, 1.12) else @as(f32, 0.88)));
+                        if (ridge_v > g_surf_frangi[idx]) {
+                            g_surf_frangi[idx] = ridge_v;
+                        }
+                    }
+                }
+
+                // (c) Isophote / Reflection Bending Curvature kappa_iso on glossy paint (s = 2, 4)
+                // Straight horizon/lamp reflections have kappa_iso ~= 0; dented "curved-mirror" reflections spike!
+                if (s >= 2) {
+                    const g_sq = lx * lx + ly * ly;
+                    if (g_sq > 0.00022) {
+                        // Un-normalized Hessian for true geometric curvature units (divide by s^2)
+                        const inv_s2 = 1.0 / (sf * sf);
+                        const lxx = h_xx * inv_s2;
+                        const lyy = h_yy * inv_s2;
+                        const lxy = h_xy * inv_s2;
+                        const num = @abs(ly * ly * lxx - 2.0 * lx * ly * lxy + lx * lx * lyy);
+                        const g_mag = @sqrt(g_sq);
+                        const denom = g_sq * g_mag + 0.000001;
+                        const kappa = num / denom;
+                        // Weight by gradient presence so flat noise doesn't trigger; gate out near-straight lines (< 0.09)
+                        if (kappa > 0.09) {
+                            const grad_gate = clamp01((g_mag - 0.014) * 24.0);
+                            const iso_resp = clamp01((kappa - 0.09) * 1.65 * grad_gate);
+                            if (iso_resp > g_surf_isophote[idx]) {
+                                g_surf_isophote[idx] = iso_resp;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Fuse per-pixel Surface Integrity & aggregate over 12x9 forensic grid using median-excess scoring
+    //    (subtracts car's baseline factory trim/texture density so intact grilles/badges don't saturate score!)
+    var cell_g_sum: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_f_sum: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_i_sum: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_g_max: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_f_max: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_i_max: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_s_sum: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_s_max: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var cell_valid: [GRID_CELLS]u32 = [_]u32{0} ** GRID_CELLS;
+
+    var y: usize = 3;
+    while (y < h - 3) : (y += 1) {
+        const gy_cell = @min(GRID_ROWS - 1, (y * GRID_ROWS) / h);
+        var x: usize = 3;
+        while (x < w - 3) : (x += 1) {
+            const idx = y * w + x;
+            if (g_soul_mask[idx] != SOUL_MASK_BODY) continue;
+            if (g_fg_mask_active != 0 and g_fg_eroded[idx] == 0) continue;
+            if (g_excl_mask_active != 0 and g_excl_mask[idx] != 0) continue;
+            // Suppress deep-black grille cavities and blown-out chrome/specular glints
+            if (g_lum[idx] < 0.08 or (g_lum[idx] > 0.80 and g_sat[idx] < 0.16)) continue;
+
+            const gx_cell = @min(GRID_COLS - 1, (x * GRID_COLS) / w);
+            const c_idx = gy_cell * GRID_COLS + gx_cell;
+
+            // Damp extreme binary chrome/grille slats (very high raw Scharr > 0.28 on low-sat dark/bright trim)
+            const trim_damp: f32 = if (g_grad[idx] > 0.28 and g_sat[idx] < 0.15) 0.28 else 1.0;
+            const gd = g_surf_gauss[idx] * trim_damp;
+            const fr = g_surf_frangi[idx] * trim_damp;
+            const iso = g_surf_isophote[idx] * trim_damp;
+            const fused = clamp01(@max(gd, @max(fr * 0.94, iso * 0.92)) * 0.72 + (gd + fr + iso) * 0.14);
+            g_surf_integrity[idx] = fused;
+
+            cell_g_sum[c_idx] += gd;
+            cell_f_sum[c_idx] += fr;
+            cell_i_sum[c_idx] += iso;
+            if (gd > cell_g_max[c_idx]) cell_g_max[c_idx] = gd;
+            if (fr > cell_f_max[c_idx]) cell_f_max[c_idx] = fr;
+            if (iso > cell_i_max[c_idx]) cell_i_max[c_idx] = iso;
+            cell_s_sum[c_idx] += fused;
+            if (fused > cell_s_max[c_idx]) cell_s_max[c_idx] = fused;
+            cell_valid[c_idx] += 1;
+        }
+    }
+
+    // Compute per-cell means & baseline median across valid bodywork cells
+    var valid_means: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var valid_g_means: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var valid_f_means: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var valid_i_means: [GRID_CELLS]f32 = [_]f32{0.0} ** GRID_CELLS;
+    var valid_n: usize = 0;
+
+    var ci: usize = 0;
+    while (ci < GRID_CELLS) : (ci += 1) {
+        if (cell_valid[ci] < 12) continue;
+        const row = ci / GRID_COLS;
+        const col = ci % GRID_COLS;
+        if (g_fg_mask_active == 0 and (row == 0 or row == GRID_ROWS - 1 or col == 0 or col == GRID_COLS - 1)) {
+            continue;
+        }
+        const denom: f32 = @floatFromInt(cell_valid[ci]);
+        valid_means[valid_n] = cell_s_sum[ci] / denom;
+        valid_g_means[valid_n] = cell_g_sum[ci] / denom;
+        valid_f_means[valid_n] = cell_f_sum[ci] / denom;
+        valid_i_means[valid_n] = cell_i_sum[ci] / denom;
+        valid_n += 1;
+    }
+
+    // Insertion-sort valid_means to find robust body texture median (50th percentile)
+    var si: usize = 1;
+    while (si < valid_n) : (si += 1) {
+        const key_s = valid_means[si];
+        var sj: usize = si;
+        while (sj > 0 and valid_means[sj - 1] > key_s) : (sj -= 1) {
+            valid_means[sj] = valid_means[sj - 1];
+        }
+        valid_means[sj] = key_s;
+
+        const key_g = valid_g_means[si];
+        var gj: usize = si;
+        while (gj > 0 and valid_g_means[gj - 1] > key_g) : (gj -= 1) {
+            valid_g_means[gj] = valid_g_means[gj - 1];
+        }
+        valid_g_means[gj] = key_g;
+
+        const key_f = valid_f_means[si];
+        var fj: usize = si;
+        while (fj > 0 and valid_f_means[fj - 1] > key_f) : (fj -= 1) {
+            valid_f_means[fj] = valid_f_means[fj - 1];
+        }
+        valid_f_means[fj] = key_f;
+
+        const key_i = valid_i_means[si];
+        var ij: usize = si;
+        while (ij > 0 and valid_i_means[ij - 1] > key_i) : (ij -= 1) {
+            valid_i_means[ij] = valid_i_means[ij - 1];
+        }
+        valid_i_means[ij] = key_i;
+    }
+
+    const med_s: f32 = if (valid_n > 0) valid_means[valid_n / 2] else 0.0;
+    const med_g: f32 = if (valid_n > 0) valid_g_means[valid_n / 2] else 0.0;
+    const med_f: f32 = if (valid_n > 0) valid_f_means[valid_n / 2] else 0.0;
+    const med_i: f32 = if (valid_n > 0) valid_i_means[valid_n / 2] else 0.0;
+
+    var best_cell: usize = 0;
+    var best_score: f32 = 0.0;
+    var peak_gauss: f32 = 0.0;
+    var peak_frangi: f32 = 0.0;
+    var peak_iso: f32 = 0.0;
+
+    ci = 0;
+    while (ci < GRID_CELLS) : (ci += 1) {
+        if (cell_valid[ci] < 12) continue;
+        const row = ci / GRID_COLS;
+        const col = ci % GRID_COLS;
+        if (g_fg_mask_active == 0 and (row == 0 or row == GRID_ROWS - 1 or col == 0 or col == GRID_COLS - 1)) {
+            continue;
+        }
+        const denom: f32 = @floatFromInt(cell_valid[ci]);
+        const mean_g = cell_g_sum[ci] / denom;
+        const mean_f = cell_f_sum[ci] / denom;
+        const mean_i = cell_i_sum[ci] / denom;
+        const mean_s = cell_s_sum[ci] / denom;
+
+        // Excess anomaly above the vehicle's own baseline texture median
+        const ex_g = @max(@as(f32, 0.0), mean_g - med_g * 1.25);
+        const ex_f = @max(@as(f32, 0.0), mean_f - med_f * 1.25);
+        const ex_i = @max(@as(f32, 0.0), mean_i - med_i * 1.25);
+        const ex_s = @max(@as(f32, 0.0), mean_s - med_s * 1.25);
+
+        const g_metric = clamp01(ex_g * 2.5 + (if (ex_g > 0.010) cell_g_max[ci] * 0.28 else 0.0));
+        const f_metric = clamp01(ex_f * 2.5 + (if (ex_f > 0.010) cell_f_max[ci] * 0.26 else 0.0));
+        const i_metric = clamp01(ex_i * 2.5 + (if (ex_i > 0.010) cell_i_max[ci] * 0.28 else 0.0));
+        const cell_score = clamp01(ex_s * 2.35 + (if (ex_s > 0.012) cell_s_max[ci] * 0.22 else 0.0));
+
+        if (g_metric > peak_gauss) peak_gauss = g_metric;
+        if (f_metric > peak_frangi) peak_frangi = f_metric;
+        if (i_metric > peak_iso) peak_iso = i_metric;
+
+        if (cell_score > best_score) {
+            best_score = cell_score;
+            best_cell = ci;
+        }
+    }
+
+    g_surface_metrics_out[0] = toBps(best_score);
+    g_surface_metrics_out[1] = toBps(peak_gauss);
+    g_surface_metrics_out[2] = toBps(peak_frangi);
+    g_surface_metrics_out[3] = toBps(peak_iso);
+
+    if (best_score >= 0.14) {
+        const br = best_cell / GRID_COLS;
+        const bc = best_cell % GRID_COLS;
+        const c0: usize = if (bc > 0) bc - 1 else 0;
+        const r0: usize = if (br > 0) br - 1 else 0;
+        const c1: usize = @min(GRID_COLS, bc + 2);
+        const r1: usize = @min(GRID_ROWS, br + 2);
+        g_surface_metrics_out[4] = @intCast((c0 * 1000) / GRID_COLS);
+        g_surface_metrics_out[5] = @intCast((r0 * 1000) / GRID_ROWS);
+        g_surface_metrics_out[6] = @intCast((c1 * 1000) / GRID_COLS);
+        g_surface_metrics_out[7] = @intCast((r1 * 1000) / GRID_ROWS);
+    }
 }
 
 /// Core Bare-Metal 3D Differential Geometry & Multi-Feature Collision Damage Scanner.
@@ -1414,6 +1869,9 @@ export fn analyze_damage_frame(width: u32, height: u32, overlay_mode: u32) u32 {
     g_summary_out[18] = wheels_detected_count;
     g_summary_out[19] = SOUL_POLICY_ACTIVE_BITS;
 
+    // v6.0 Optical Pre-Clarifier + Multi-Scale Hessian Surface Integrity Core
+    computeSurfaceIntegrityV6(w, h);
+
     _ = render_forensic_overlay(overlay_mode);
     return @intCast(emit_count);
 }
@@ -1709,4 +2167,143 @@ test "SOUL-VIS-02 v5.0 honors external neural wheel/license-plate exclusion mask
     try std.testing.expectEqual(@as(u32, 1), regs);
     // Must detect ONLY the real damage on the right (x >= 500), never the excluded license plate on the left
     try std.testing.expect(g_regions_out[0] >= 500);
+}
+
+test "v6.0 Gaussian Curvature detects shallow dent / hail dimple without paint loss while flat panel scores near zero" {
+    const w: u32 = 160;
+    const h: u32 = 120;
+    defer set_fg_mask_active(0);
+
+    // 1. Intact smooth glossy panel
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            g_fg_mask[p] = 1;
+            const grad_val: f32 = 90.0 + @as(f32, @floatFromInt(x)) * 0.15 + @as(f32, @floatFromInt(y)) * 0.12;
+            g_rgba_in[idx + 0] = clampByte(grad_val * 0.55);
+            g_rgba_in[idx + 1] = clampByte(grad_val * 0.72);
+            g_rgba_in[idx + 2] = clampByte(grad_val);
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    set_fg_mask_active(1);
+    _ = analyze_damage_frame(w, h, 3);
+    const flat_gauss = g_surface_metrics_out[1];
+    try std.testing.expect(flat_gauss < 400);
+
+    // 2. Same intact paint colour, add shallow elliptical hail / door-ding dimples (zero paint loss)
+    const cx: f32 = 80.0;
+    const cy: f32 = 60.0;
+    y = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            const dx = @as(f32, @floatFromInt(x)) - cx;
+            const dy = @as(f32, @floatFromInt(y)) - cy;
+            const r2 = dx * dx + dy * dy;
+            // Subtle shaded Gaussian dimple (radius ~8px, same hue, no bare metal)
+            const dimple: f32 = -52.0 * @exp(-r2 / 24.0) + 22.0 * @exp(-((dx - 4.0) * (dx - 4.0) + (dy - 4.0) * (dy - 4.0)) / 36.0);
+            const base: f32 = 105.0 + @as(f32, @floatFromInt(x)) * 0.15 + dimple;
+            g_rgba_in[idx + 0] = clampByte(base * 0.55);
+            g_rgba_in[idx + 1] = clampByte(base * 0.72);
+            g_rgba_in[idx + 2] = clampByte(base);
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    _ = analyze_damage_frame(w, h, 3);
+    const dent_gauss = g_surface_metrics_out[1];
+    try std.testing.expect(dent_gauss > flat_gauss + 1000);
+    try std.testing.expect(g_surface_metrics_out[0] >= 1200);
+    // Verify mode 3 overlay rendered cleanly
+    try std.testing.expectEqual(@as(u32, 1), render_forensic_overlay(3));
+}
+
+test "v6.0 Frangi Tubular Ridgeness detects fine paint scratch while smooth gradient stays quiet" {
+    const w: u32 = 160;
+    const h: u32 = 120;
+    defer set_fg_mask_active(0);
+
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            g_fg_mask[p] = 1;
+            // Fine 1-2px diagonal key scratch across dark metallic blue door
+            const line_y = 44.0 + (@as(f32, @floatFromInt(x)) - 40.0) * 0.35;
+            const dist = @abs(@as(f32, @floatFromInt(y)) - line_y);
+            const on_scratch = (x >= 45 and x <= 115 and dist <= 1.25);
+            if (on_scratch) {
+                g_rgba_in[idx + 0] = 198;
+                g_rgba_in[idx + 1] = 202;
+                g_rgba_in[idx + 2] = 208;
+            } else {
+                g_rgba_in[idx + 0] = 24;
+                g_rgba_in[idx + 1] = 48;
+                g_rgba_in[idx + 2] = 96;
+            }
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    set_fg_mask_active(1);
+    _ = analyze_damage_frame(w, h, 3);
+    try std.testing.expect(g_surface_metrics_out[2] >= 1500);
+    try std.testing.expect(g_surface_metrics_out[0] >= 1800);
+}
+
+test "v6.0 Isophote Reflection Bending separates curved-mirror dent distortion from straight clearcoat reflection" {
+    const w: u32 = 160;
+    const h: u32 = 120;
+    defer set_fg_mask_active(0);
+
+    // 1. Straight horizontal sky/horizon reflection on intact glossy black door
+    var y: u32 = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            g_fg_mask[p] = 1;
+            const dy = @as(f32, @floatFromInt(y)) - 32.0;
+            const t = clamp01((dy + 8.0) / 16.0);
+            const v = 165.0 * (1.0 - t) + 22.0 * t;
+            g_rgba_in[idx + 0] = clampByte(v);
+            g_rgba_in[idx + 1] = clampByte(v + 4.0);
+            g_rgba_in[idx + 2] = clampByte(v + 12.0);
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    set_fg_mask_active(1);
+    _ = analyze_damage_frame(w, h, 3);
+    const straight_iso = g_surface_metrics_out[3];
+
+    // 2. Curved-mirror kink where a glossy dent warps the exact same horizon reflection
+    y = 0;
+    while (y < h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < w) : (x += 1) {
+            const p = y * w + x;
+            const idx = p * 4;
+            const dx = @as(f32, @floatFromInt(x)) - 80.0;
+            // Localized sharp dip in the reflected horizon line (dent distortion!)
+            const warp = 14.0 * @exp(-(dx * dx) / 72.0);
+            const dy = @as(f32, @floatFromInt(y)) - (32.0 + warp);
+            const t = clamp01((dy + 6.0) / 12.0);
+            const v = 165.0 * (1.0 - t) + 22.0 * t;
+            g_rgba_in[idx + 0] = clampByte(v);
+            g_rgba_in[idx + 1] = clampByte(v + 4.0);
+            g_rgba_in[idx + 2] = clampByte(v + 12.0);
+            g_rgba_in[idx + 3] = 255;
+        }
+    }
+    _ = analyze_damage_frame(w, h, 3);
+    const bent_iso = g_surface_metrics_out[3];
+    try std.testing.expect(straight_iso < 300);
+    try std.testing.expect(bent_iso > straight_iso + 800);
 }

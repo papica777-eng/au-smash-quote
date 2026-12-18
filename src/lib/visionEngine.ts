@@ -8,6 +8,7 @@ import {
 import type { DesktopCandleVisionResult, NeuralDamageBoxHit } from './apiClient';
 import {
   arbitrate_bft_damage_consensus,
+  arbitrate_bft_surface_consensus,
   arbitrate_panel_decision,
   compute_evidence_merkle_root,
   govern_scan_resolution,
@@ -265,6 +266,12 @@ export interface ZigDamageFrameOutput {
   heatmapRgba: Uint8ClampedArray;
   normalMapRgba: Uint8ClampedArray;
   aoCavityRgba: Uint8ClampedArray;
+  surfaceIntegrityRgba: Uint8ClampedArray;
+  surfaceScoreBps: number;
+  gaussianDentBps: number;
+  frangiScratchBps: number;
+  isophoteBendBps: number;
+  surfaceHotspotBox1000: [number, number, number, number] | null;
   isZigWasmActive: boolean;
 }
 
@@ -275,6 +282,7 @@ interface ZigWasmInstance {
   get_overlay_rgba_ptr: () => number;
   get_regions_ptr: () => number;
   get_summary_ptr: () => number;
+  get_surface_metrics_ptr?: () => number;
   analyze_damage_frame: (w: number, h: number, mode: number) => number;
   render_forensic_overlay: (mode: number) => number;
   get_fg_mask_ptr?: () => number;
@@ -356,6 +364,10 @@ export function loadZigDamageWasm(): Promise<ZigWasmInstance | null> {
             : undefined,
         get_vehicle_bbox_ptr:
           typeof ex.get_vehicle_bbox_ptr === 'function' ? (ex.get_vehicle_bbox_ptr as () => number) : undefined,
+        get_surface_metrics_ptr:
+          typeof ex.get_surface_metrics_ptr === 'function'
+            ? (ex.get_surface_metrics_ptr as () => number)
+            : undefined,
       };
     } catch {
       return null;
@@ -424,6 +436,12 @@ export function runZigDamageFrame(
       heatmapRgba: new Uint8ClampedArray(byteLen),
       normalMapRgba: new Uint8ClampedArray(byteLen),
       aoCavityRgba: new Uint8ClampedArray(byteLen),
+      surfaceIntegrityRgba: new Uint8ClampedArray(byteLen),
+      surfaceScoreBps: 0,
+      gaussianDentBps: 0,
+      frangiScratchBps: 0,
+      isophoteBendBps: 0,
+      surfaceHotspotBox1000: null,
       isZigWasmActive: false,
     };
   }
@@ -465,6 +483,27 @@ export function runZigDamageFrame(
   zig.render_forensic_overlay(2);
   const aoCavityRgba = new Uint8ClampedArray(byteLen);
   aoCavityRgba.set(new Uint8Array(zig.memory.buffer, outPtr, byteLen));
+
+  // Mode 3: v6.0 Surface Integrity Map (Gaussian Curvature Dents, Frangi Scratches, Isophote Bend)
+  zig.render_forensic_overlay(3);
+  const surfaceIntegrityRgba = new Uint8ClampedArray(byteLen);
+  surfaceIntegrityRgba.set(new Uint8Array(zig.memory.buffer, outPtr, byteLen));
+
+  let surfaceScoreBps = 0;
+  let gaussianDentBps = 0;
+  let frangiScratchBps = 0;
+  let isophoteBendBps = 0;
+  let surfaceHotspotBox1000: [number, number, number, number] | null = null;
+  if (zig.get_surface_metrics_ptr) {
+    const sm = new Uint32Array(zig.memory.buffer, zig.get_surface_metrics_ptr(), 8);
+    surfaceScoreBps = sm[0] ?? 0;
+    gaussianDentBps = sm[1] ?? 0;
+    frangiScratchBps = sm[2] ?? 0;
+    isophoteBendBps = sm[3] ?? 0;
+    if ((sm[6] ?? 0) > (sm[4] ?? 0) && (sm[7] ?? 0) > (sm[5] ?? 0)) {
+      surfaceHotspotBox1000 = [sm[4], sm[5], sm[6], sm[7]];
+    }
+  }
 
   const summary = new Uint32Array(zig.memory.buffer, sumPtr, 20);
   const regionsRaw = new Uint32Array(zig.memory.buffer, regPtr, Math.min(8, regionCount) * 12);
@@ -516,6 +555,12 @@ export function runZigDamageFrame(
     heatmapRgba,
     normalMapRgba,
     aoCavityRgba,
+    surfaceIntegrityRgba,
+    surfaceScoreBps,
+    gaussianDentBps,
+    frangiScratchBps,
+    isophoteBendBps,
+    surfaceHotspotBox1000,
     isZigWasmActive: true,
   };
 }
@@ -627,9 +672,11 @@ export async function runPolyglotDamageAssessment(
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const enginesUsed: string[] = [];
 
-  // 1. Gleam 1.16 Macro Scan Governor
+  // 1. Gleam 1.16 Macro Scan Governor (v6.0 supports up to 512px precision!)
+  const zigMod = await loadZigDamageWasm();
+  const zigCap = zigMod ? zigMod.get_max_dim() : 320;
   const govPlan = govern_scan_resolution(opts.batchSize, lastScanDurationMs);
-  const maxDim = Math.min(320, Math.max(128, govPlan.scan_max_dim));
+  const maxDim = Math.min(zigCap, Math.max(128, govPlan.scan_max_dim));
   const w = opts.canvas.width;
   const h = opts.canvas.height;
   const scale = Math.min(1, maxDim / Math.max(w, h));
@@ -755,11 +802,10 @@ export async function runPolyglotDamageAssessment(
   enginesUsed.push(opts.engine.isWasmActive ? 'Rust/Wasm Scharr' : 'JS Scharr Fallback');
   const scharrHeatmapUrl = rgbaToOverlayDataUrl(scanCanvas, scharr.heatmapRgba, sw, sh, true);
 
-  // 3. Zig 0.15 Wasm 3D Differential Geometry, Dichromatic Specular-Free Guard, Normal Map, HBAO Cavity
-  const zigMod = await loadZigDamageWasm();
+  // 3. Zig 0.15 Wasm v6.0 3D Differential Geometry + Optical Pre-Clarifier + Multi-Scale Hessian Surface Integrity
   const zigOut = runZigDamageFrame(zigMod, imgData.data, sw, sh, fgMask, exclMask);
   if (zigOut.isZigWasmActive) {
-    enginesUsed.push('Zig 0.15 Specular-Free 3D-CV');
+    enginesUsed.push('Zig 0.15 v6.0 Surface Integrity 3D-CV');
   }
 
   const zigHeatmapUrl = zigOut.isZigWasmActive
@@ -770,6 +816,9 @@ export async function runPolyglotDamageAssessment(
     : undefined;
   const aoCavityDataUrl = zigOut.isZigWasmActive
     ? rgbaToOverlayDataUrl(null, zigOut.aoCavityRgba, sw, sh, false)
+    : undefined;
+  const surfaceIntegrityDataUrl = zigOut.isZigWasmActive
+    ? rgbaToOverlayDataUrl(scanCanvas, zigOut.surfaceIntegrityRgba, sw, sh, true)
     : undefined;
 
   // 4. Mojo Bayesian Panel Damage Tensor & Causal Hidden-Damage DAG (Vehicle-Box Normalized!)
@@ -948,7 +997,11 @@ export async function runPolyglotDamageAssessment(
   // Sort detected panels highest confidence first
   candidatePanels.sort((a, b) => b.confidencePct - a.confidencePct);
 
-  // 7. Server Hybrid Vision (optional Gemini VLM if configured) + Live AU Master SQLite OEM Parts Matching
+  let serverSymmetryApplicable = false;
+  let serverSymmetrySsim: number | null = null;
+  let serverSymmetryAsymmetryBps = 0;
+
+  // 7. Server Hybrid Vision (optional Gemini VLM + Surface Oracle Symmetry & 2x Crop-Zoom) + AU SQLite OEM Parts Matching
   if (opts.runServerLookup !== false && (candidatePanels.length > 0 || opts.zone !== 'VIN / Compliance')) {
     try {
       const partKeywords: Record<string, string> = {};
@@ -963,6 +1016,16 @@ export async function runPolyglotDamageAssessment(
         panelCodes: candidatePanels.slice(0, 8).map((p) => p.code),
         partKeywords,
         imageDataUrl: opts.dataUrl,
+        vehicleBbox,
+        surfaceMetrics: zigOut.isZigWasmActive
+          ? {
+              surfaceScoreBps: zigOut.surfaceScoreBps,
+              gaussianDentBps: zigOut.gaussianDentBps,
+              frangiScratchBps: zigOut.frangiScratchBps,
+              isophoteBendBps: zigOut.isophoteBendBps,
+              hotspotBox1000: zigOut.surfaceHotspotBox1000,
+            }
+          : undefined,
         clientPanels: candidatePanels.slice(0, 8).map((p) => {
           const clipHit = clipPanelMap.get(p.code);
           return {
@@ -979,6 +1042,14 @@ export async function runPolyglotDamageAssessment(
       });
 
       if (srv.ok) {
+        if (srv.surfaceOracle) {
+          serverSymmetryApplicable = Boolean(srv.surfaceOracle.symmetryApplicable);
+          serverSymmetrySsim = srv.surfaceOracle.symmetrySsim ?? null;
+          serverSymmetryAsymmetryBps = Number(srv.surfaceOracle.symmetryAsymmetryBps || 0);
+          if (srv.surfaceOracle.cropZoomVlm?.verifiedDamage) {
+            enginesUsed.push('Surface Oracle 2x Crop-Zoom VLM');
+          }
+        }
         if (srv.vlmUsed) {
           enginesUsed.push(srv.engine || 'Server VLM Boost');
           if (srv.vlmVehicleClassGuess) {
@@ -1177,14 +1248,29 @@ export async function runPolyglotDamageAssessment(
     }
   }
 
-  // 8. Final Gleam 1.16 BFT Quorum Arbitration + Merkle Forensic Evidence Root
-  const globalBft = arbitrate_bft_damage_consensus(
-    scharr.severityScore,
-    zigOut.isZigWasmActive ? zigOut.overallSeverityBps : scharr.severityScore,
-    peakBayesianBps > 0 ? peakBayesianBps : Math.round((scharr.severityScore + zigOut.overallSeverityBps) / 2),
-    neuralClipBps ?? 0,
-    neuralClipBps !== null
-  );
+  // 8. Final Gleam 1.16 BFT Quorum Arbitration (v6.0 5-Voter with Surface Integrity) + Merkle Root
+  const fusedSurfaceVoterBps = Math.max(zigOut.surfaceScoreBps, serverSymmetryAsymmetryBps);
+  const surfaceVoterActive =
+    zigOut.isZigWasmActive &&
+    fusedSurfaceVoterBps > 0 &&
+    (neuralClipBps === null || neuralClipBps >= 2200);
+  const globalBft = surfaceVoterActive
+    ? arbitrate_bft_surface_consensus(
+        scharr.severityScore,
+        zigOut.overallSeverityBps,
+        peakBayesianBps > 0 ? peakBayesianBps : Math.round((scharr.severityScore + zigOut.overallSeverityBps) / 2),
+        fusedSurfaceVoterBps,
+        neuralClipBps ?? 0,
+        true,
+        neuralClipBps !== null
+      )
+    : arbitrate_bft_damage_consensus(
+        scharr.severityScore,
+        zigOut.isZigWasmActive ? zigOut.overallSeverityBps : scharr.severityScore,
+        peakBayesianBps > 0 ? peakBayesianBps : Math.round((scharr.severityScore + zigOut.overallSeverityBps) / 2),
+        neuralClipBps ?? 0,
+        neuralClipBps !== null
+      );
   enginesUsed.push('Gleam 1.16 BFT');
 
   const triageScoreBps = neuralClipBps ?? globalBft.consensus_bps;
@@ -1264,6 +1350,7 @@ export async function runPolyglotDamageAssessment(
       rustScharrBps: scharr.severityScore,
       zigGeometryBps: zigOut.isZigWasmActive ? zigOut.overallSeverityBps : scharr.severityScore,
       mojoBayesianBps: peakBayesianBps,
+      surfaceIntegrityBps: fusedSurfaceVoterBps,
       neuralClipBps,
     },
   };
@@ -1279,6 +1366,19 @@ export async function runPolyglotDamageAssessment(
     zigHeatmapDataUrl: zigHeatmapUrl,
     normalMapDataUrl,
     aoCavityDataUrl,
+    surfaceIntegrityDataUrl,
+    surfaceIntegrity: zigOut.isZigWasmActive
+      ? {
+          surfaceScoreBps: zigOut.surfaceScoreBps,
+          gaussianDentBps: zigOut.gaussianDentBps,
+          frangiScratchBps: zigOut.frangiScratchBps,
+          isophoteBendBps: zigOut.isophoteBendBps,
+          hotspotBox1000: zigOut.surfaceHotspotBox1000,
+          symmetryApplicable: serverSymmetryApplicable,
+          symmetrySsim: serverSymmetrySsim,
+          symmetryAsymmetryBps: serverSymmetryAsymmetryBps,
+        }
+      : undefined,
     regions: effectiveRegions,
     detectedPanels: candidatePanels,
     consensus: consensusReport,

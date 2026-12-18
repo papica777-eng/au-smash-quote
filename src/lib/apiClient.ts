@@ -961,12 +961,33 @@ export interface MillenniumVisionVerdict {
   cicProofDigest: string;
 }
 
+export interface ServerSurfaceOracleResponse {
+  surfaceScoreBps: number;
+  gaussianDentBps: number;
+  frangiScratchBps: number;
+  isophoteBendBps: number;
+  hotspotBox1000?: [number, number, number, number] | null;
+  symmetryApplicable?: boolean;
+  symmetrySsim?: number | null;
+  symmetryAsymmetryBps?: number;
+  symmetryBox1000?: [number, number, number, number] | null;
+  cropZoomVlm?: {
+    verifiedDamage: boolean;
+    confidencePct: number;
+    panelCode: string | null;
+    damageType: string;
+    action: string;
+    notes: string;
+  } | null;
+}
+
 export interface ServerVisionAssessResponse {
   ok: boolean;
   engine: string;
   vlmUsed: boolean;
   assessorPriors?: Record<string, AssessorPanelPrior>;
   privatePartsCount?: number;
+  surfaceOracle?: ServerSurfaceOracleResponse | null;
   millenniumVerdict?: MillenniumVisionVerdict | null;
   vlmSummary?: string;
   vlmInferredZone?: string;
@@ -1007,6 +1028,14 @@ export async function assessDamageWithServer(payload: {
   panelCodes: string[];
   partKeywords: Record<string, string>;
   imageDataUrl?: string;
+  vehicleBbox?: [number, number, number, number] | null;
+  surfaceMetrics?: {
+    surfaceScoreBps: number;
+    gaussianDentBps: number;
+    frangiScratchBps: number;
+    isophoteBendBps: number;
+    hotspotBox1000?: [number, number, number, number] | null;
+  };
   clientPanels?: Array<{
     code: string;
     name: string;
@@ -1027,6 +1056,31 @@ export async function assessDamageWithServer(payload: {
     throw new Error('Could not complete server damage & AU OEM parts analysis.');
   }
   return (await res.json()) as ServerVisionAssessResponse;
+}
+
+export interface BeforeAfterDiffResponse {
+  ok: boolean;
+  engine?: string;
+  ssim?: number;
+  psnrDb?: number;
+  diffBps?: number;
+  verdict?: 'UNCHANGED' | 'MINOR_COSMETIC_CHANGE' | 'DAMAGE_DETECTED';
+  changedRegionCount?: number;
+  changedRegions?: Array<{ x0: number; y0: number; x1: number; y1: number; tileCount: number; changeBps: number }>;
+  diffMapDataUrl?: string;
+  error?: string;
+}
+
+export async function compareBeforeAfterPhotosWithServer(
+  baselineImageDataUrl: string,
+  currentImageDataUrl: string
+): Promise<BeforeAfterDiffResponse> {
+  const res = await apiFetch('/api/vision/diff', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ baselineImageDataUrl, currentImageDataUrl }),
+  });
+  return (await res.json()) as BeforeAfterDiffResponse;
 }
 
 // ── Multi-Device Cloud Sync (Saved Quotes & Workshop ABN Profile) ───────────

@@ -1,6 +1,7 @@
 import { getAssessorLearningProfile, searchLocalCatalog, searchPrivateWorkshopParts } from './db.mjs';
 import { analyzeImageOnServerNeural } from './neural-vision.mjs';
 import { adjudicateVisionConsensusM78 } from './millennium-vision-firewall.mjs';
+import { computeSymmetrySsim, verifyAnomalyCropWithVlm } from './surface-integrity-oracle.mjs';
 
 const VALID_PANEL_CODES = new Set([
   'FR-BUMP',
@@ -390,73 +391,88 @@ async function tryGeminiVisionBoost({ imageDataUrl, zone, make, model, year }) {
     '- detectedPanels (array of { code, name, confidencePct (0..99), damageType, action ("Replace + Paint" | "Replace (No Paint)" | "Replace & Calibrate ADAS" | "Panel Repair + Paint" | "Minor Repair / Blend"), notes })',
   ].join('\n');
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 16_000);
-  try {
-    const modelId = process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: prompt },
-              { inlineData: { mimeType, data: base64Data } },
-            ],
-          },
+  const modelId = process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const reqBody = JSON.stringify({
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { text: prompt },
+          { inlineData: { mimeType, data: base64Data } },
         ],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1024,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+      },
+    ],
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: 1024,
+      responseMimeType: 'application/json',
+    },
+  });
 
-    if (!resp.ok) return null;
-    const json = await resp.json();
-    const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!rawText) return null;
-    const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    const parsed = JSON.parse(cleanedJson);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 16_000);
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: reqBody,
+      });
 
-    const panels = Array.isArray(parsed.detectedPanels)
-      ? parsed.detectedPanels
-          .filter((p) => p && VALID_PANEL_CODES.has(String(p.code || '').toUpperCase()))
-          .map((p) => ({
-            code: String(p.code).toUpperCase(),
-            name: String(p.name || p.code),
-            confidencePct: Math.min(99, Math.max(10, Math.round(Number(p.confidencePct || 70)))),
-            damageType: String(p.damageType || 'Panel Dent'),
-            action: String(p.action || 'Panel Repair + Paint'),
-            notes: String(p.notes || ''),
-          }))
-      : [];
+      if ((resp.status === 429 || resp.status >= 500) && attempt === 0) {
+        clearTimeout(timeout);
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      if (!resp.ok) return null;
+      const json = await resp.json();
+      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!rawText) return null;
+      const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const parsed = JSON.parse(cleanedJson);
 
-    const validClass = ['sedan', 'suv', 'ute', 'prestige'].includes(parsed.vehicleClassGuess)
-      ? parsed.vehicleClassGuess
-      : undefined;
-    const validZone = ['Front', 'Rear', 'LH Side', 'RH Side'].includes(parsed.inferredZone)
-      ? parsed.inferredZone
-      : undefined;
+      const panels = Array.isArray(parsed.detectedPanels)
+        ? parsed.detectedPanels
+            .filter((p) => p && VALID_PANEL_CODES.has(String(p.code || '').toUpperCase()))
+            .map((p) => ({
+              code: String(p.code).toUpperCase(),
+              name: String(p.name || p.code),
+              confidencePct: Math.min(99, Math.max(10, Math.round(Number(p.confidencePct || 70)))),
+              damageType: String(p.damageType || 'Panel Dent'),
+              action: String(p.action || 'Panel Repair + Paint'),
+              notes: String(p.notes || ''),
+            }))
+        : [];
 
-    return {
-      engine: `gemini-vlm:${modelId}`,
-      vlmSummary: String(parsed.summary || ''),
-      vlmOverallDamageBps: Math.min(10000, Math.max(0, Math.round(Number(parsed.overallDamageBps || 0)))),
-      vlmVehicleClassGuess: validClass,
-      vlmInferredZone: validZone,
-      vlmDetectedPanels: panels,
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
+      const validClass = ['sedan', 'suv', 'ute', 'prestige'].includes(parsed.vehicleClassGuess)
+        ? parsed.vehicleClassGuess
+        : undefined;
+      const validZone = ['Front', 'Rear', 'LH Side', 'RH Side'].includes(parsed.inferredZone)
+        ? parsed.inferredZone
+        : undefined;
+
+      return {
+        engine: `gemini-vlm:${modelId}`,
+        vlmSummary: String(parsed.summary || ''),
+        vlmOverallDamageBps: Math.min(10000, Math.max(0, Math.round(Number(parsed.overallDamageBps || 0)))),
+        vlmVehicleClassGuess: validClass,
+        vlmInferredZone: validZone,
+        vlmDetectedPanels: panels,
+      };
+    } catch {
+      if (attempt === 0) {
+        clearTimeout(timeout);
+        await new Promise((r) => setTimeout(r, 900));
+        continue;
+      }
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  return null;
 }
 
 export async function analyzeNeuralVisionOnServer(body = {}) {
@@ -488,15 +504,20 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
     ? body.panelCodes.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean)
     : [];
 
-  const vlm = await tryGeminiVisionBoost({
-    imageDataUrl: body.imageDataUrl,
-    zone,
-    make,
-    model,
-    year,
-  });
+  const [vlm, symmetry] = await Promise.all([
+    tryGeminiVisionBoost({
+      imageDataUrl: body.imageDataUrl,
+      zone,
+      make,
+      model,
+      year,
+    }),
+    body.imageDataUrl
+      ? computeSymmetrySsim(body.imageDataUrl, body.vehicleBbox || null, zone).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
-  // Millennium M78 + M73 Beta->Theta Byzantine Firewall + M36 S-Matrix + Thom Cusp Arbitration
+  // Millennium M78 + M73 Beta->Theta Byzantine Firewall + M36 S-Matrix + Thom Cusp Arbitration (4-Voter v6.0)
   const clientPanels = Array.isArray(body.clientPanels)
     ? body.clientPanels
     : panelCodes.map((code) => ({
@@ -508,9 +529,44 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
         bayesPct: 0,
       }));
 
+  const rawSurf = body.surfaceMetrics && typeof body.surfaceMetrics === 'object' ? body.surfaceMetrics : {};
+  const surfaceIntegrity = {
+    surfaceScoreBps: Number(rawSurf.surfaceScoreBps || 0),
+    gaussianDentBps: Number(rawSurf.gaussianDentBps || 0),
+    frangiScratchBps: Number(rawSurf.frangiScratchBps || 0),
+    isophoteBendBps: Number(rawSurf.isophoteBendBps || 0),
+    hotspotBox1000: Array.isArray(rawSurf.hotspotBox1000) ? rawSurf.hotspotBox1000 : null,
+    symmetryApplicable: Boolean(symmetry?.applicable),
+    symmetrySsim: symmetry?.symmetrySsim ?? null,
+    symmetryAsymmetryBps: Number(symmetry?.asymmetryBps || 0),
+    symmetryBox1000: symmetry?.anomalyBox1000 || null,
+    cropZoomVlm: null,
+  };
+
+  // Targeted 2x Crop-Zoom VLM verification ONLY when Surface Integrity / Symmetry spots an anomaly missed by YOLOv8
+  const onnxMissed = clientPanels.filter((p) => p && p.hasOnnx).length === 0;
+  const vlmMissed = !vlm || !Array.isArray(vlm.vlmDetectedPanels) || vlm.vlmDetectedPanels.length === 0;
+  const anomalyBox =
+    surfaceIntegrity.surfaceScoreBps >= 3600 && surfaceIntegrity.hotspotBox1000
+      ? surfaceIntegrity.hotspotBox1000
+      : surfaceIntegrity.symmetryAsymmetryBps >= 4500 && surfaceIntegrity.symmetryBox1000
+        ? surfaceIntegrity.symmetryBox1000
+        : null;
+  if (body.imageDataUrl && onnxMissed && vlmMissed && anomalyBox) {
+    surfaceIntegrity.cropZoomVlm = await verifyAnomalyCropWithVlm({
+      imageInput: body.imageDataUrl,
+      anomalyBox1000: anomalyBox,
+      surfaceMetrics: surfaceIntegrity,
+      zone,
+      make,
+      model,
+      year,
+    }).catch(() => null);
+  }
+
   const millenniumVerdict =
-    vlm || Array.isArray(body.clientPanels)
-      ? adjudicateVisionConsensusM78({ clientPanels, vlm, zone })
+    vlm || Array.isArray(body.clientPanels) || surfaceIntegrity.cropZoomVlm
+      ? adjudicateVisionConsensusM78({ clientPanels, vlm, zone, surfaceIntegrity })
       : null;
 
   const mergedCodes = millenniumVerdict
@@ -588,6 +644,7 @@ export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
     liveEbayFallbackHits,
     assessorPriors: learningProfile?.panelPriors || {},
     privatePartsCount: learningProfile?.privatePartsCount || 0,
+    surfaceOracle: surfaceIntegrity,
     millenniumVerdict,
     vlmSummary: vlm?.vlmSummary,
     vlmDetectedPanels: vlm?.vlmDetectedPanels,

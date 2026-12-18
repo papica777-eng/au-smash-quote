@@ -53,7 +53,7 @@
     onToast,
   }: Props = $props();
 
-  type OverlayMode = 'boxes' | 'zig-heatmap' | 'normals' | 'ao-cavity' | 'scharr' | 'original';
+  type OverlayMode = 'boxes' | 'surface-integrity' | 'zig-heatmap' | 'normals' | 'ao-cavity' | 'scharr' | 'original';
 
   const ZONES: DamageZone[] = [
     'Auto-Detect (AI)',
@@ -237,6 +237,7 @@
     const mode = getOverlayMode(photo.id);
     const pa = photo.pixelAnalysis;
     if (!pa) return photo.dataUrl;
+    if (mode === 'surface-integrity' && pa.surfaceIntegrityDataUrl) return pa.surfaceIntegrityDataUrl;
     if (mode === 'zig-heatmap' && pa.zigHeatmapDataUrl) return pa.zigHeatmapDataUrl;
     if (mode === 'normals' && pa.normalMapDataUrl) return pa.normalMapDataUrl;
     if (mode === 'ao-cavity' && pa.aoCavityDataUrl) return pa.aoCavityDataUrl;
@@ -1090,6 +1091,17 @@
             >
               AI Boxes ({visibleRegions.length})
             </button>
+            {#if pa?.surfaceIntegrityDataUrl}
+              <button
+                type="button"
+                class="vision-photo-card__mode-btn"
+                class:vision-photo-card__mode-btn--active={mode === 'surface-integrity'}
+                onclick={() => setOverlayMode(photo.id, 'surface-integrity')}
+                title="Zig v6.0 Multi-Scale Hessian Surface Integrity Map (Cyan=Scratch, Amber=Dent, Magenta=Reflection Bend)"
+              >
+                Surface Integrity
+              </button>
+            {/if}
             {#if pa?.zigHeatmapDataUrl}
               <button
                 type="button"
@@ -1218,6 +1230,14 @@
                 </span>
                 {#if bft.byzantineDamped}
                   <span class="pill--aftermarket">Outlier Damped</span>
+                {/if}
+                {#if pa.surfaceIntegrity && pa.surfaceIntegrity.surfaceScoreBps > 0}
+                  <span
+                    class="pill--oem"
+                    title="Zig v6.0 Optical Pre-Clarifier + Multi-Scale 2D Hessian (Gaussian Dent / Frangi Scratch / Isophote Bend)"
+                  >
+                    Surface v6: Dent {Math.round(pa.surfaceIntegrity.gaussianDentBps / 100)}% · Scratch {Math.round(pa.surfaceIntegrity.frangiScratchBps / 100)}% · Bend {Math.round(pa.surfaceIntegrity.isophoteBendBps / 100)}%
+                  </span>
                 {/if}
                 {#if pa.soulGuardActive}
                   <span class="pill--emerald" title="Optical wheel & specular glare isolation guard active">

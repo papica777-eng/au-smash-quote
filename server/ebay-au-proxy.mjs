@@ -66,6 +66,7 @@ import {
 } from './stripe.mjs';
 import { parseAustralianQuotePdf } from './pdf-parser.mjs';
 import { analyzeDamagePayloadOnServer, analyzeNeuralVisionOnServer } from './vision-engine.mjs';
+import { computeBeforeAfterDiff } from './surface-integrity-oracle.mjs';
 import { askAutoQuoteAssistant } from './assistant-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1126,6 +1127,20 @@ export function startServer() {
           sendJson(res, 400, {
             ok: false,
             error: err instanceof Error ? err.message : 'Vision assessment failed.',
+          });
+        }
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/vision/diff' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, 16 * 1024 * 1024);
+          const result = await computeBeforeAfterDiff(body.baselineImageDataUrl, body.currentImageDataUrl);
+          sendJson(res, result.ok ? 200 : 400, result);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Before/After surface diff failed.',
           });
         }
         return;

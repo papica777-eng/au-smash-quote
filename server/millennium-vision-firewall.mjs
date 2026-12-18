@@ -74,11 +74,22 @@ export function evalThomCuspAction({ code, confidencePct, damageType = '', vlmAc
  * High coherence (>= 0.72) when semantic + spatial voters corroborate;
  * High entropy (>= 0.42) when a lone geometry voter fires against both ONNX and VLM.
  */
-function computeM36SMatrixCoherence({ hasOnnx, onnxConf, hasVlm, vlmConf, hasBayes, bayesConf, vlmActive }) {
+function computeM36SMatrixCoherence({
+  hasOnnx,
+  onnxConf,
+  hasVlm,
+  vlmConf,
+  hasBayes,
+  bayesConf,
+  hasSurface = false,
+  surfaceConf = 0,
+  vlmActive,
+}) {
   const voters = [];
   if (hasOnnx) voters.push(onnxConf);
   if (hasVlm) voters.push(vlmConf);
   if (hasBayes) voters.push(bayesConf);
+  if (hasSurface) voters.push(surfaceConf);
 
   if (voters.length === 0) {
     return { coherence: 0, entropy: 1.0, evidenceCount: 0 };
@@ -97,16 +108,23 @@ function computeM36SMatrixCoherence({ hasOnnx, onnxConf, hasVlm, vlmConf, hasBay
 
   if (hasOnnx) addPhase(onnxConf, 1.0, 0.0);
   if (hasVlm) addPhase(vlmConf, 1.35, 0.05);
+  if (hasSurface) addPhase(surfaceConf, 0.85, 0.08);
   if (hasBayes) addPhase(bayesConf, vlmActive ? 0.45 : 0.75, 0.12);
 
   const mag = wSum > 0 ? Math.hypot(re, im) / wSum : 0;
   const meanConf = voters.reduce((a, b) => a + b, 0) / voters.length;
-  const evidenceCount = (hasOnnx ? 1 : 0) + (hasVlm ? 1 : 0) + (hasBayes && (hasOnnx || hasVlm) ? 1 : 0);
+  const evidenceCount =
+    (hasOnnx ? 1 : 0) +
+    (hasVlm ? 1 : 0) +
+    (hasSurface ? 1 : 0) +
+    (hasBayes && (hasOnnx || hasVlm || hasSurface) ? 1 : 0);
 
   // Shannon-like voter disagreement entropy
   let entropy = Math.max(0.03, Math.min(0.95, 1 - mag * 0.65 - meanConf * 0.35));
   if (hasOnnx && hasVlm) {
-    entropy = Math.max(0.02, entropy * 0.42); // Strong cross-modal convergence
+    entropy = Math.max(0.02, entropy * (hasSurface ? 0.34 : 0.42)); // Strong cross-modal convergence
+  } else if (hasVlm && hasSurface) {
+    entropy = Math.max(0.05, entropy * 0.50); // Surface Integrity + Crop-Zoom VLM rescue
   } else if (hasVlm && vlmConf >= 0.72) {
     entropy = Math.max(0.08, entropy * 0.65); // Semantic VLM rescue (e.g. wet black bonnet / 2nd side door)
   } else if (!hasOnnx && !hasVlm && hasBayes) {
@@ -116,7 +134,9 @@ function computeM36SMatrixCoherence({ hasOnnx, onnxConf, hasVlm, vlmConf, hasBay
   }
 
   return {
-    coherence: Number(Math.max(0, Math.min(1, mag * meanConf + (hasOnnx && hasVlm ? 0.18 : 0))).toFixed(4)),
+    coherence: Number(
+      Math.max(0, Math.min(1, mag * meanConf + (hasOnnx && hasVlm ? 0.18 : hasSurface && (hasOnnx || hasVlm) ? 0.10 : 0))).toFixed(4)
+    ),
     entropy: Number(entropy.toFixed(4)),
     evidenceCount,
   };
@@ -136,13 +156,42 @@ function computeM36SMatrixCoherence({ hasOnnx, onnxConf, hasVlm, vlmConf, hasBay
  *   - intactOverride: true when M73 confirms vehicle is clean (0% false positives)
  *   - cicProofDigest: deterministic M40 SHA-256 consensus seal
  */
-export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zone = '' } = {}) {
+export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zone = '', surfaceIntegrity = null } = {}) {
   const vlmActive = Boolean(vlm && Array.isArray(vlm.vlmDetectedPanels));
   const vlmMap = new Map();
   if (vlmActive) {
     for (const vp of vlm.vlmDetectedPanels) {
       const code = String(vp.code || '').trim().toUpperCase();
       if (code) vlmMap.set(code, vp);
+    }
+  }
+
+  // 4th Voter: Surface Integrity v6.0 (Zig Multi-Scale Hessian/Frangi/Isophote + Symmetry SSIM + 2x Crop-Zoom VLM)
+  const surfScoreBps = Number(surfaceIntegrity?.surfaceScoreBps || 0);
+  const surfGaussBps = Number(surfaceIntegrity?.gaussianDentBps || 0);
+  const surfFrangiBps = Number(surfaceIntegrity?.frangiScratchBps || 0);
+  const surfIsoBps = Number(surfaceIntegrity?.isophoteBendBps || 0);
+  const surfAsymBps = Number(surfaceIntegrity?.symmetryAsymmetryBps || 0);
+  const peakSurfaceBps = Math.max(surfScoreBps, surfGaussBps, surfFrangiBps, surfIsoBps, surfAsymBps);
+  const surfaceActive = Boolean(surfaceIntegrity && peakSurfaceBps > 0);
+  const surfaceConf = Math.max(0, Math.min(0.95, peakSurfaceBps / 10000));
+  const surfaceCorroborates = peakSurfaceBps >= 3200;
+
+  // Targeted 2x Crop-Zoom VLM rescue: if Surface Integrity spotted a real subtle dent/scratch missed by YOLOv8
+  // AND the 2x zoomed VLM verifier confirmed it (>= 62% confidence), admit it as a verified VLM+Surface hit!
+  const cropZoom = surfaceIntegrity?.cropZoomVlm || null;
+  if (cropZoom?.verifiedDamage && cropZoom.panelCode && Number(cropZoom.confidencePct || 0) >= 62) {
+    const zCode = String(cropZoom.panelCode).trim().toUpperCase();
+    if (!vlmMap.has(zCode)) {
+      vlmMap.set(zCode, {
+        code: zCode,
+        name: zCode,
+        confidencePct: Math.min(94, Number(cropZoom.confidencePct)),
+        damageType: cropZoom.damageType || 'Panel Dent',
+        action: cropZoom.action || 'Panel Repair + Paint',
+        notes: cropZoom.notes || 'Confirmed via Surface Integrity v6.0 + 2x Crop-Zoom VLM',
+        rescuedBySurfaceZoom: true,
+      });
     }
   }
 
@@ -153,6 +202,7 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
   }
 
   // Fast Intact-Vehicle Guard: VLM sees an intact car (<18% damage, 0 panels) AND no high-conf ONNX box (>= 72%)
+  // AND no confirmed 2x Crop-Zoom surface rescue
   const maxOnnxPct = [...clientMap.values()].reduce(
     (acc, c) => Math.max(acc, c.hasOnnx ? Number(c.onnxPct || c.confidencePct || 0) : 0),
     0
@@ -164,13 +214,14 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
     }));
     const cicProofDigest = crypto
       .createHash('sha256')
-      .update(`M40|INTACT|${zone}|${vlm.vlmOverallDamageBps || 0}|${quarantined.map((q) => q.code).join(',')}`)
+      .update(`M40|INTACT|${zone}|${vlm.vlmOverallDamageBps || 0}|S${peakSurfaceBps}|${quarantined.map((q) => q.code).join(',')}`)
       .digest('hex')
       .slice(0, 16)
       .toUpperCase();
     return {
-      engine: 'AETERNA-M78-M73-M36-M40-THOM-CUSP',
+      engine: 'AETERNA-M78-M73-M36-M40-THOM-CUSP-V6',
       vlmActive,
+      surfaceVoterActive: surfaceActive,
       intactOverride: true,
       overallDamageBps: Math.min(1500, Number(vlm.vlmOverallDamageBps || 0)),
       weightedConsensusScore: 0.98,
@@ -196,6 +247,7 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
     const bayesConf = hasBayes ? Math.max(0, Math.min(0.99, Number(cp.bayesPct ?? cp.confidencePct ?? 0) / 100)) : 0;
     const hasVlm = Boolean(vp);
     const vlmConf = hasVlm ? Math.max(0, Math.min(0.99, Number(vp.confidencePct || 0) / 100)) : 0;
+    const hasSurface = surfaceCorroborates && (hasOnnx || hasVlm || Boolean(vp?.rescuedBySurfaceZoom));
 
     const sm = computeM36SMatrixCoherence({
       hasOnnx,
@@ -204,6 +256,8 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
       vlmConf,
       hasBayes,
       bayesConf,
+      hasSurface,
+      surfaceConf,
       vlmActive,
     });
 
@@ -246,11 +300,11 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
     // Fused calibrated confidence
     let fusedConf = 0;
     if (hasOnnx && hasVlm) {
-      fusedConf = Math.min(0.99, vlmConf * 0.58 + onnxConf * 0.42 + 0.06);
+      fusedConf = Math.min(0.99, vlmConf * 0.56 + onnxConf * 0.40 + (hasSurface ? 0.08 : 0.06));
     } else if (hasVlm) {
-      fusedConf = Math.min(0.96, vlmConf);
+      fusedConf = Math.min(0.96, vlmConf + (hasSurface ? 0.03 : 0));
     } else {
-      fusedConf = Math.min(0.95, onnxConf);
+      fusedConf = Math.min(0.95, onnxConf + (hasSurface ? 0.03 : 0));
     }
     const fusedPct = Math.round(fusedConf * 100);
 
@@ -274,7 +328,9 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
       entropy: sm.entropy,
       evidenceCount: sm.evidenceCount,
       rescuedByVlm: !hasOnnx && hasVlm,
+      rescuedBySurfaceZoom: Boolean(vp?.rescuedBySurfaceZoom),
       corroboratedByBoth: hasOnnx && hasVlm,
+      corroboratedBySurface: hasSurface,
       notes: vp?.notes || '',
     });
   }
@@ -298,9 +354,10 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
       : 0;
 
   const cicMaterial = [
-    'M40',
+    'M40-V6',
     zone || 'AUTO',
     vlmActive ? 'VLM1' : 'VLM0',
+    surfaceActive ? `S${peakSurfaceBps}` : 'S0',
     ...admittedPanels.map((p) => `${p.code}:${p.confidencePct}:${p.actionCode}:${p.coherence}`),
     'Q',
     ...quarantinedPanels.map((q) => q.code),
@@ -309,8 +366,9 @@ export function adjudicateVisionConsensusM78({ clientPanels = [], vlm = null, zo
   const cicProofDigest = crypto.createHash('sha256').update(cicMaterial).digest('hex').slice(0, 16).toUpperCase();
 
   return {
-    engine: 'AETERNA-M78-M73-M36-M40-THOM-CUSP',
+    engine: 'AETERNA-M78-M73-M36-M40-THOM-CUSP-V6',
     vlmActive,
+    surfaceVoterActive: surfaceActive,
     intactOverride: false,
     overallDamageBps,
     weightedConsensusScore,

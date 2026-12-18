@@ -16,9 +16,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { matchDetectedPanelsToAuCatalog } from './vision-engine.mjs';
+import { analyzeImageOnServerNeural } from './neural-vision.mjs';
+import { computeSymmetrySsim } from './surface-integrity-oracle.mjs';
 import { getMasterStats } from './db.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -112,25 +115,24 @@ function makeMatches(rowMake, targetMake) {
   return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
 }
 
-function decodeImageToRgba(filePath, maxDim = 320) {
-  const probe = execFileSync(
-    'ffprobe',
-    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=s=x:p=0', filePath],
-    { encoding: 'utf8' }
-  ).trim();
-  const [rawW, rawH] = probe.split('x').map((n) => parseInt(n, 10));
+async function decodeImageToRgba(filePath, maxDim = 320) {
+  const meta = await sharp(filePath).rotate().metadata();
+  const rawW = meta.width || 0;
+  const rawH = meta.height || 0;
   if (!rawW || !rawH) throw new Error(`Cannot probe dimensions for ${filePath}`);
 
   const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
   const w = Math.max(32, Math.min(maxDim, Math.round(rawW * scale)));
   const h = Math.max(32, Math.min(maxDim, Math.round(rawH * scale)));
 
-  const rawRgba = execFileSync(
-    'ffmpeg',
-    ['-v', 'error', '-i', filePath, '-vf', `scale=${w}:${h}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-frames:v', '1', 'pipe:1'],
-    { maxBuffer: 16 * 1024 * 1024 }
-  );
-  return { w, h, rawW, rawH, rgba: new Uint8Array(rawRgba) };
+  const { data } = await sharp(filePath)
+    .rotate()
+    .resize(w, h, { fit: 'fill' })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  return { w, h, rawW, rawH, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
 
 function resolveIntactControlVehicle(fileName, fallbackVehicle) {
@@ -279,8 +281,22 @@ function inferZoneFromClip(clipResult) {
 }
 
 async function runCandleClipBatch(tasks) {
-  if (!fs.existsSync(VISION_CLI_PATH)) {
-    throw new Error(`AutoQuoteVision.exe not found at ${VISION_CLI_PATH}`);
+  const forceServerNeural = process.argv.includes('--server-neural') || !fs.existsSync(VISION_CLI_PATH);
+  if (forceServerNeural) {
+    console.log(`[NEURAL] Running Node onnxruntime-node (YOLOv8n-seg + YOLOv8s Damage + YOLOv8n 21-Panel) on ${tasks.length} real photos...`);
+    const results = new Map();
+    const tStart = performance.now();
+    for (let i = 0; i < tasks.length; i++) {
+      const t = tasks[i];
+      const buf = fs.readFileSync(t.file);
+      const res = await analyzeImageOnServerNeural(buf, '');
+      results.set(t.id, res);
+      if ((i + 1) % 50 === 0 || i + 1 === tasks.length) {
+        const sec = ((performance.now() - tStart) / 1000).toFixed(1);
+        console.log(`  [NEURAL] ${i + 1}/${tasks.length} photos processed (${sec}s)`);
+      }
+    }
+    return results;
   }
   console.log(`[NEURAL] Running AutoQuote v5.0 ONNX (YOLOv8n-seg + YOLOv8s Damage + YOLOv8n 21-Panel) batch on ${tasks.length} real photos...`);
   const child = spawn(VISION_CLI_PATH, ['--batch'], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -487,9 +503,10 @@ async function main() {
     return out;
   }
 
-  function runSinglePhoto(imagePath, clipRes, vehicle) {
+  async function runSinglePhoto(imagePath, clipRes, vehicle) {
     const t0 = performance.now();
-    const { w, h, rawW, rawH, rgba } = decodeImageToRgba(imagePath, 320);
+    const zigMaxDim = typeof zig.get_max_dim === 'function' ? Number(zig.get_max_dim()) : 320;
+    const { w, h, rawW, rawH, rgba } = await decodeImageToRgba(imagePath, zigMaxDim);
     const byteLen = w * h * 4;
     const fgMask = decodeResampledByteMask(
       clipRes?.vehicleMaskB64,
@@ -553,6 +570,14 @@ async function main() {
     }
     const regCount = zig.analyze_damage_frame(w, h, 0);
     const zSummary = new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_summary_ptr(), 20));
+    const zSurface =
+      typeof zig.get_surface_metrics_ptr === 'function'
+        ? new Uint32Array(new Uint32Array(zig.memory.buffer, zig.get_surface_metrics_ptr(), 8))
+        : new Uint32Array(8);
+    const surfaceScoreBps = zSurface[0] ?? 0;
+    const gaussianDentBps = zSurface[1] ?? 0;
+    const frangiScratchBps = zSurface[2] ?? 0;
+    const isophoteBendBps = zSurface[3] ?? 0;
     const zRegionsFlat = new Uint32Array(
       new Uint32Array(zig.memory.buffer, zig.get_regions_ptr(), Math.min(8, regCount) * 12)
     );
@@ -654,16 +679,39 @@ async function main() {
     const neuralClipBps = Number(clipRes?.overallDamageBps ?? 0);
     const peakBayesBps = panelPosteriors.reduce((m, p) => Math.max(m, p.probBps), 0);
 
-    // 5. Gleam 1.16 BFT Consensus (with Neural Vision active!)
-    const consensus = gleam.arbitrate_bft_damage_consensus(
-      scharrSev,
-      zSummary[0],
-      peakBayesBps,
-      neuralClipBps,
-      true
-    );
+    // 4b. Surface Integrity Oracle v6.0 (Symmetry SSIM for Front/Rear views)
+    let symmetryAsymBps = 0;
+    if (zone === 'Front' || zone === 'Rear') {
+      const sym = await computeSymmetrySsim(fs.readFileSync(imagePath), clipRes?.vehicleBbox || null, zone).catch(() => null);
+      if (sym?.applicable) {
+        symmetryAsymBps = Number(sym.asymmetryBps || 0);
+      }
+    }
+    const fusedSurfaceBps = Math.max(surfaceScoreBps, symmetryAsymBps);
 
-    // 3-Zone Damage Confidence Triage (v5.0 calibrated):
+    // 5. Gleam 1.16 v6.0 5-Voter BFT Consensus (Scharr + Zig 3D + Mojo Bayes + Surface Integrity v6 + Neural)
+    // Surface Integrity participates as 5th BFT corroborator when Neural detects damage (avoiding factory grille noise on clean cars)
+    const surfaceCorroboratorActive = neuralClipBps >= 2200 && fusedSurfaceBps > 0;
+    const consensus =
+      typeof gleam.arbitrate_bft_surface_consensus === 'function'
+        ? gleam.arbitrate_bft_surface_consensus(
+            scharrSev,
+            zSummary[0],
+            peakBayesBps,
+            fusedSurfaceBps,
+            neuralClipBps,
+            surfaceCorroboratorActive,
+            true
+          )
+        : gleam.arbitrate_bft_damage_consensus(
+            scharrSev,
+            zSummary[0],
+            peakBayesBps,
+            neuralClipBps,
+            true
+          );
+
+    // 3-Zone Damage Confidence Triage (v6.0 calibrated):
     //   < 22% (2200 bps) : 'clean'     -> Green / Intact
     //   22% - 40%        : 'review'    -> Yellow / Borderline Cosmetic
     //   > 40% (4000 bps) : 'confirmed' -> Red / Auto-calculated quote
@@ -772,6 +820,12 @@ async function main() {
       neuralClipBps,
       scharrSev,
       zigSev: zSummary[0],
+      surfaceScoreBps,
+      gaussianDentBps,
+      frangiScratchBps,
+      isophoteBendBps,
+      symmetryAsymBps,
+      fusedSurfaceBps,
       glareMaskedPct: Number(((zSummary[16] ?? 0) / 100).toFixed(1)),
       wheelMaskedPct: Number(((zSummary[17] ?? 0) / 100).toFixed(1)),
       wheelsExcludedCount: zSummary[18] ?? 0,
@@ -818,7 +872,7 @@ async function main() {
     const gt = parseGroundTruthYolo(path.join(CRASH_LBL_DIR, `${stem}.txt`));
     const vehicle = ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length];
     const clipRes = clipResults.get(`crash-${i}`);
-    const res = runSinglePhoto(path.join(CRASH_IMG_DIR, f), clipRes, vehicle);
+    const res = await runSinglePhoto(path.join(CRASH_IMG_DIR, f), clipRes, vehicle);
 
     if (res.zone === gt.zone) blindZoneHits++;
     if (res.triageZone === 'confirmed') crashedConfirmed++;
@@ -866,7 +920,7 @@ async function main() {
     const gtBoxes = parseCarddGtBoxes(path.join(CARDD_LBL_DIR, `${stem}.txt`));
     const vehicle = ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length];
     const clipRes = clipResults.get(`cardd-${i}`);
-    const res = runSinglePhoto(path.join(CARDD_IMG_DIR, f), clipRes, vehicle);
+    const res = await runSinglePhoto(path.join(CARDD_IMG_DIR, f), clipRes, vehicle);
     carddSumScore += res.neuralClipBps;
     if (res.triageZone === 'confirmed') carddConfirmed++;
     else if (res.triageZone === 'review') carddReview++;
@@ -900,7 +954,7 @@ async function main() {
     const f = intactFiles[i];
     const vehicle = resolveIntactControlVehicle(f, ARCHIVE_VEHICLES[i % ARCHIVE_VEHICLES.length]);
     const clipRes = clipResults.get(`intact-${i}`);
-    const res = runSinglePhoto(path.join(INTACT_IMG_DIR, f), clipRes, vehicle);
+    const res = await runSinglePhoto(path.join(INTACT_IMG_DIR, f), clipRes, vehicle);
     const isGlare = f.toLowerCase().includes('glare');
     if (res.triageZone === 'confirmed') {
       intactConfirmedFp++;
@@ -1089,6 +1143,8 @@ async function main() {
     panelF1Pct: Number(f1.toFixed(1)),
     avgCrashClipPct: Number((avgCrashClip / 100).toFixed(1)),
     avgIntactClipPct: Number((avgIntactClip / 100).toFixed(1)),
+    avgCarddSurfacePct: Number((carddResults.reduce((a, r) => a + (r.fusedSurfaceBps || 0), 0) / Math.max(1, carddResults.length) / 100).toFixed(1)),
+    avgIntactSurfacePct: Number((intactResults.reduce((a, r) => a + (r.fusedSurfaceBps || 0), 0) / Math.max(1, intactResults.length) / 100).toFixed(1)),
     bftQuorumRatePct: Number(((quorumCount / crashResults.length) * 100).toFixed(1)),
     oemMatchedPct: Number(((oemMatched / Math.max(1, oemQueried)) * 100).toFixed(1)),
     oemSameMakePct: Number(((oemSameMake / Math.max(1, oemMatched)) * 100).toFixed(1)),
@@ -1128,7 +1184,9 @@ async function main() {
     },
   };
 
-  fs.writeFileSync(path.join(CORPUS_DIR, 'BENCHMARK_REPORT.json'), JSON.stringify(summary, null, 2));
+  const reportArg = process.argv.find((a) => a.startsWith('--report='));
+  const reportFileName = reportArg ? reportArg.slice('--report='.length) : 'BENCHMARK_REPORT.json';
+  fs.writeFileSync(path.join(CORPUS_DIR, reportFileName), JSON.stringify(summary, null, 2));
 
   // Export clean Playwright cockpit snapshot JSON (3 angles aligned to the SAME vehicle make/model!)
   const isCompactUpright = (r) => fs.statSync(r.imagePath).size < 900_000 && r.rawW >= r.rawH;
@@ -1313,6 +1371,7 @@ async function main() {
   console.log(`  • Combined Intact Triage (${intactResults.length}):          ${intactClean}/${intactResults.length} Clean | ${intactReviewFlagged}/${intactResults.length} Review | ${intactConfirmedFp}/${intactResults.length} Confirmed FP (${summary.intactFalsePositivePct}%)`);
   console.log(`  • Background Leakage Outside Car Mask:  ${summary.backgroundLeakagePct}% (${totalBgLeakBoxes}/${totalSegmentedBoxes} boxes outside vehicle bbox)`);
   console.log(`  • Mean Neural Score (CarDD vs Intact):  ${summary.carddHeldOut.avgNeuralScorePct}% vs ${summary.avgIntactClipPct}%`);
+  console.log(`  • Mean Surface v6 Score (CarDD/Intact): ${summary.avgCarddSurfacePct}% vs ${summary.avgIntactSurfacePct}%`);
   console.log(`  • Blind Impact Zone Accuracy (Zero Hint):        ${summary.blindZoneAccuracyPct}% (${blindZoneHits}/${crashResults.length})`);
   console.log(`  • Photos with >=1 Exact Ground-Truth Panel Hit:  ${summary.photoWithAtLeastOnePanelHitPct}% (${photosWithAtLeastOneHit}/${crashResults.length})`);
   console.log(`  • Blind Panel Precision / Recall / F1:           ${summary.panelPrecisionPct}% / ${summary.panelRecallPct}% / ${summary.panelF1Pct}%`);

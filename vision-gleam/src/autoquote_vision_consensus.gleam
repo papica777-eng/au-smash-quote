@@ -76,7 +76,7 @@ pub fn govern_scan_resolution(
   batch_size: Int,
   last_scan_ms: Int,
 ) -> ScanGovernorPlan {
-  case batch_size >= 10 || last_scan_ms > 220 {
+  case batch_size >= 10 || last_scan_ms > 240 {
     True ->
       ScanGovernorPlan(
         scan_max_dim: 192,
@@ -84,7 +84,7 @@ pub fn govern_scan_resolution(
         use_heavy_ao: True,
       )
     False ->
-      case batch_size >= 4 || last_scan_ms > 110 {
+      case batch_size >= 5 || last_scan_ms > 150 {
         True ->
           ScanGovernorPlan(
             scan_max_dim: 256,
@@ -92,11 +92,20 @@ pub fn govern_scan_resolution(
             use_heavy_ao: True,
           )
         False ->
-          ScanGovernorPlan(
-            scan_max_dim: 320,
-            mode_label: "PRECISION_320",
-            use_heavy_ao: True,
-          )
+          case batch_size >= 3 || last_scan_ms > 110 {
+            True ->
+              ScanGovernorPlan(
+                scan_max_dim: 320,
+                mode_label: "PRECISION_320",
+                use_heavy_ao: True,
+              )
+            False ->
+              ScanGovernorPlan(
+                scan_max_dim: 512,
+                mode_label: "PRECISION_512",
+                use_heavy_ao: True,
+              )
+          }
       }
   }
 }
@@ -198,6 +207,116 @@ pub fn arbitrate_bft_damage_consensus(
     True -> 4
     False -> 3
   }
+
+  let severity_tier = case consensus_bps >= 7000 {
+    True -> 3
+    False ->
+      case consensus_bps >= 4800 {
+        True -> 2
+        False ->
+          case consensus_bps >= 2600 {
+            True -> 1
+            False -> 0
+          }
+      }
+  }
+
+  BftVerdict(
+    consensus_bps: consensus_bps,
+    agreement_bps: agreement_bps,
+    quorum_reached: quorum_reached,
+    byzantine_damped: byzantine_damped,
+    active_voters: active_voters,
+    severity_tier: severity_tier,
+  )
+}
+
+/// v6.0 5-Voter Trust-Weighted BFT Quorum Arbitration adding Surface Integrity
+/// (Multi-Scale Hessian Gaussian Curvature + Frangi Ridgeness + Isophote Bending + Symmetry SSIM):
+///   - Rust/Wasm Scharr 3x3 (weight 190)
+///   - Zig 0.15 3D Differential Geometry (weight 280)
+///   - Mojo Bayesian Panel Tensor (weight 230)
+///   - Surface Integrity v6.0 Core (weight 280 when active)
+///   - Neural ONNX / VLM Engine (weight 420 when active)
+pub fn arbitrate_bft_surface_consensus(
+  rust_scharr_bps: Int,
+  zig_geom_bps: Int,
+  mojo_bayesian_bps: Int,
+  surface_integrity_bps: Int,
+  neural_clip_bps: Int,
+  surface_active: Bool,
+  neural_active: Bool,
+) -> BftVerdict {
+  let s_rust = clamp_int(rust_scharr_bps, 0, 10_000)
+  let s_zig = clamp_int(zig_geom_bps, 0, 10_000)
+  let s_mojo = clamp_int(mojo_bayesian_bps, 0, 10_000)
+  let s_surf = clamp_int(surface_integrity_bps, 0, 10_000)
+  let s_neural = clamp_int(neural_clip_bps, 0, 10_000)
+
+  let w_rust0 = 190
+  let w_zig0 = 280
+  let w_mojo0 = 230
+  let w_surf0 = case surface_active {
+    True -> 280
+    False -> 0
+  }
+  let w_neural0 = case neural_active {
+    True -> 420
+    False -> 0
+  }
+
+  let base_total_w = w_rust0 + w_zig0 + w_mojo0 + w_surf0 + w_neural0
+  let anchor_bps =
+    {
+      s_rust * w_rust0
+      + s_zig * w_zig0
+      + s_mojo * w_mojo0
+      + s_surf * w_surf0
+      + s_neural * w_neural0
+    }
+    / max_int(1, base_total_w)
+
+  let #(w_rust, d_rust) = vote_weight(s_rust, w_rust0, anchor_bps)
+  let #(w_zig, d_zig) = vote_weight(s_zig, w_zig0, anchor_bps)
+  let #(w_mojo, d_mojo) = vote_weight(s_mojo, w_mojo0, anchor_bps)
+  let #(w_surf, d_surf) = vote_weight(s_surf, w_surf0, anchor_bps)
+  let #(w_neural, d_neural) = vote_weight(s_neural, w_neural0, anchor_bps)
+
+  let eff_total_w = max_int(1, w_rust + w_zig + w_mojo + w_surf + w_neural)
+  let consensus_bps =
+    clamp_int(
+      {
+        s_rust * w_rust
+        + s_zig * w_zig
+        + s_mojo * w_mojo
+        + s_surf * w_surf
+        + s_neural * w_neural
+      }
+        / eff_total_w,
+      0,
+      10_000,
+    )
+
+  let agreeing_w =
+    voter_agrees(s_rust, consensus_bps, w_rust)
+    + voter_agrees(s_zig, consensus_bps, w_zig)
+    + voter_agrees(s_mojo, consensus_bps, w_mojo)
+    + voter_agrees(s_surf, consensus_bps, w_surf)
+    + voter_agrees(s_neural, consensus_bps, w_neural)
+
+  let agreement_bps = clamp_int(agreeing_w * 10_000 / eff_total_w, 0, 10_000)
+  let quorum_reached = agreement_bps >= 6670
+  let byzantine_damped = d_rust || d_zig || d_mojo || d_surf || d_neural
+  let active_voters =
+    3
+    + case surface_active {
+      True -> 1
+      False -> 0
+    }
+    + case neural_active {
+      True -> 1
+      False -> 0
+    }
 
   let severity_tier = case consensus_bps >= 7000 {
     True -> 3
