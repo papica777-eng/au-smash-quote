@@ -158,6 +158,67 @@ function classifySupplyType(title, condition, sellerUsername, exactPartMatch) {
   return 'Aftermarket';
 }
 
+function isRealOemSerial(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (!s || s.length < 5 || s.length > 24) return false;
+  if (/\s/.test(s)) return false;
+  if (!/\d/.test(s)) return false;
+  if (/^(DOESNOTAPPLY|NOTAPPLICABLE|UNKNOWN|UNBRANDED|UNIVERSAL|CUSTOM|EBAY-AU|STOCK|OEM|N\/A)$/i.test(s)) {
+    return false;
+  }
+  return /^[A-Z0-9][A-Z0-9./_-]{3,22}[A-Z0-9]$/.test(s);
+}
+
+function pickCleanOemToken(rawVal) {
+  const parts = String(rawVal || '')
+    .split(/[,;|/]+/)
+    .map((x) => x.trim().toUpperCase().replace(/\s+/g, ''))
+    .filter(Boolean);
+  for (const cand of parts) {
+    if (isRealOemSerial(cand)) return cand;
+  }
+  return '';
+}
+
+async function enrichRealOemNumbersFromEbay(items, token, maxItems = 4) {
+  const candidates = items.filter((it) => it?.itemId && !isRealOemSerial(it.partNo)).slice(0, maxItems);
+  if (candidates.length === 0) return;
+
+  const baseItemUrl = EBAY_BROWSE_URL.replace(/\/item_summary\/search$/, '/item/');
+  await Promise.allSettled(
+    candidates.map(async (it) => {
+      try {
+        const resp = await fetch(`${baseItemUrl}${encodeURIComponent(it.itemId)}`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'X-EBAY-C-MARKETPLACE-ID': 'EBAY_AU',
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!resp.ok) return;
+        const d = await resp.json();
+        const aspects = Array.isArray(d.localizedAspects) ? d.localizedAspects : [];
+        const findAspect = (re) => aspects.find((a) => re.test(String(a?.name || '')))?.value || '';
+
+        const oem =
+          pickCleanOemToken(findAspect(/reference\s*oe\/oem|oe\/oem\s*number|oem\s*part\s*number/i)) ||
+          pickCleanOemToken(d.mpn) ||
+          pickCleanOemToken(findAspect(/manufacturer\s*part\s*number|^mpn$/i)) ||
+          pickCleanOemToken(findAspect(/interchange\s*part\s*number/i));
+
+        if (oem) {
+          it.partNo = oem;
+          it.oemVerified = true;
+        }
+      } catch {
+        // Non-fatal timeout or network hiccup
+      }
+    })
+  );
+}
+
 function extractPartNoFromTitle(title, fallbackQuery) {
   const qNorm = normalizeOemQuery(fallbackQuery).toUpperCase();
   if (/^[A-Z0-9-]{6,18}$/.test(qNorm) && /\d/.test(qNorm)) {
@@ -165,7 +226,7 @@ function extractPartNoFromTitle(title, fallbackQuery) {
   }
   const match = String(title || '')
     .toUpperCase()
-    .match(/\b([0-9]{4,5}[A-Z]{1,2}[0-9]{2,4}[A-Z0-9]{0,3}|[A-Z]{2,4}[0-9]{4,}[A-Z0-9-]*)\b/);
+    .match(/\b([0-9]{4,5}[A-Z]{1,2}[0-9]{2,4}[A-Z0-9]{0,3}|[A-Z]{2,4}[0-9]{4,}[A-Z0-9-]*|[0-9]{2}[A-Z][0-9]{5,7}[A-Z]?)\b/);
   return match ? match[1] : qNorm || 'EBAY-AU';
 }
 
@@ -339,6 +400,10 @@ export async function searchEbayAuParts({ q = '', make = '', model = '', limit =
     if (tr !== 0) return tr;
     return a.priceAudExGst - b.priceAudExGst;
   });
+
+  // Auto-enrich real OEM / Manufacturer Part Numbers from eBay Item Specifics (`Reference OE/OEM Number`, `MPN`)
+  // for top live hits whose titles truncated or omitted the serial number (cached permanently in SQLite below)
+  await enrichRealOemNumbersFromEbay(items, token, 4);
 
   const statsSource = items.some((x) => x.exactPartMatch)
     ? items.filter((x) => x.exactPartMatch)
