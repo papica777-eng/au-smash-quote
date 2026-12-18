@@ -1181,12 +1181,10 @@
         {/if}
       </div>
 
-      <!-- Dedicated print-only sheet when printing from any non-print tab -->
-      {#if activeTab !== 'print'}
-        <div class="print-only-sheet">
-          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} docMode={printDocMode} />
-        </div>
-      {/if}
+      <!-- Dedicated print-only sheet so Print / Save PDF ALWAYS renders cleanly from ANY tab (including Step 5!) -->
+      <div class="print-only-sheet">
+        <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} docMode={printDocMode} />
+      </div>
     </main>
   </div>
 </div>

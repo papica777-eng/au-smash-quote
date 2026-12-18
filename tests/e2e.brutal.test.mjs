@@ -734,6 +734,16 @@ test.describe('AutoQuote AU — Brutal E2E Audit Suite (10 Suites)', { timeout: 
     assert.ok(a4Check.csvHeaders.some((h) => /ContactName|InvoiceNumber/i.test(h)), 'Xero CSV must have standard Xero headers');
     assert.ok(a4Check.csvHeaders.some((h) => /Co\.\/Last Name|Inclusive/i.test(h)), 'MYOB CSV must have standard MYOB AU headers');
 
+    // Regression guard: Print / Save PDF from Step 5 MUST produce a real non-blank multi-KB PDF
+    const step5Pdf = await cdp.send('Page.printToPDF', {
+      printBackground: true,
+      paperWidth: 8.27,
+      paperHeight: 11.69,
+      preferCSSPageSize: true,
+    });
+    const step5PdfBytes = Buffer.from(step5Pdf.data, 'base64').length;
+    assert.ok(step5PdfBytes > 15000, `Step 5 Print / Save PDF must NOT be blank (got ${step5PdfBytes} bytes)`);
+
     // 8c. Step 6 Saved Quotes Archive check
     await cdp.evalJs(`
       const btn = Array.from(document.querySelectorAll('.rail-nav__btn')).find(b => (b.textContent || '').includes('6. Saved Quotes Archive'));

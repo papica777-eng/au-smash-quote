@@ -412,6 +412,22 @@
     );
   }
 
+  let lastAutoDecodedVin = $state('');
+  function handleVinInput() {
+    const clean = (estimate.header.vin || '').trim().toUpperCase();
+    if (clean.length === 17 && clean !== lastAutoDecodedVin && vinInfo.makeGuess) {
+      lastAutoDecodedVin = clean;
+      if (!estimate.header.make.trim()) estimate.header.make = vinInfo.makeGuess;
+      if (!estimate.header.model.trim() && vinInfo.modelGuess) estimate.header.model = vinInfo.modelGuess;
+      if (!estimate.header.year.trim() && vinInfo.modelYearGuess) estimate.header.year = vinInfo.modelYearGuess;
+      const curVeh = (estimate.header.vehicle || '').toLowerCase();
+      if (!curVeh || (!curVeh.includes(vinInfo.makeGuess.toLowerCase()) && vinInfo.modelGuess)) {
+        estimate.header.vehicle = `${vinInfo.modelYearGuess} ${vinInfo.makeGuess} ${vinInfo.modelGuess}`.trim().toUpperCase();
+      }
+    }
+    onMutate();
+  }
+
   function applyRepairPack(pack: VehicleRepairPack) {
     const stamp = Date.now();
     pack.rr.forEach((r, i) =>
@@ -564,7 +580,7 @@
               style="text-transform:uppercase;"
               maxlength="17"
               bind:value={estimate.header.vin}
-              oninput={onMutate}
+              oninput={handleVinInput}
               placeholder="e.g. JMFXTGF8WKZ010280"
             />
             {#if vinInfo.makeGuess}
