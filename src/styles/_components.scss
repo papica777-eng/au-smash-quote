@@ -4,6 +4,7 @@
 .card {
   @include m.card;
   overflow: hidden;
+  color: t.$ink;
 
   &__header {
     padding: 0.85rem 1.1rem;
@@ -178,6 +179,7 @@
     padding: 0.42rem 0.65rem;
     border-bottom: 1px solid #edf1f7;
     vertical-align: middle;
+    color: t.$ink;
   }
 
   tbody tr:hover {
@@ -196,7 +198,18 @@
   border: 1px solid transparent;
   border-radius: t.$radius-xs;
   background: transparent;
+  color: t.$ink;
   font-size: 0.83rem;
+
+  &::placeholder {
+    color: t.$ink-muted;
+    opacity: 0.7;
+  }
+
+  option {
+    color: t.$ink;
+    background: t.$surface;
+  }
 
   &:hover {
     border-color: t.$border;

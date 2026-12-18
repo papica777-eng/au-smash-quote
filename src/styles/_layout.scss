@@ -5,6 +5,8 @@
   display: grid;
   grid-template-columns: t.$sidebar-width 1fr;
   min-height: 100vh;
+  background: t.$canvas-bg;
+  color: t.$ink;
 
   @include m.respond-max(t.$bp-tablet) {
     grid-template-columns: 1fr;
@@ -188,6 +190,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  background: t.$canvas-bg;
+  color: t.$ink;
 }
 
 .sticky-bar {
@@ -195,6 +199,7 @@
   top: 0;
   z-index: 20;
   background: rgba(255, 255, 255, 0.94);
+  color: t.$ink;
   backdrop-filter: blur(8px);
   border-bottom: 1px solid t.$border;
   padding: 0.7rem 1.4rem;
