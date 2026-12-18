@@ -473,12 +473,12 @@ async function queryGeminiGrounded(question, { context = 'landing', activeTab = 
     ],
     generationConfig: {
       temperature: 0.1,
-      maxOutputTokens: 260,
+      maxOutputTokens: 1024,
     },
   };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const timer = setTimeout(() => controller.abort(), 14000);
   try {
     const resp = await fetch(url, {
       method: 'POST',
