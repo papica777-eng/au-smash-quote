@@ -91,6 +91,8 @@ export type DamageTypeLabel =
 
 export type PanelRepairAction =
   | 'Replace + Paint'
+  | 'Replace (No Paint)'
+  | 'Replace & Calibrate ADAS'
   | 'Cut & Weld Replace + Align'
   | 'Replace (Genuine OEM)'
   | 'Replace (Aftermarket)'

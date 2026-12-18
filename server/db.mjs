@@ -345,6 +345,27 @@ export function saveCheckpoint(stage, cursorKey, itemsSaved = 0, status = 'done'
   `).run(stage, cursorKey, status, itemsSaved, new Date().toISOString());
 }
 
+const MAKE_ALIAS_GROUPS = [
+  ['Mercedes-Benz', 'Mercedes Benz', 'Mercedes'],
+  ['MG', 'MG Motor', 'MG / SAIC'],
+  ['Volkswagen', 'VW'],
+  ['GWM', 'Haval', 'GWM / Haval', 'Great Wall'],
+  ['BMW', 'BMW M'],
+  ['Land Rover', 'Range Rover'],
+];
+
+export function getMakeSearchAliases(rawMake) {
+  const clean = String(rawMake || '').trim();
+  if (!clean) return [];
+  const norm = clean.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const grp of MAKE_ALIAS_GROUPS) {
+    if (grp.some((g) => g.toLowerCase().replace(/[^a-z0-9]/g, '') === norm)) {
+      return Array.from(new Set([clean, ...grp]));
+    }
+  }
+  return [clean];
+}
+
 export function listMakes() {
   const db = getMasterDb();
   return db
@@ -354,9 +375,12 @@ export function listMakes() {
 
 export function listModelsByMake(make) {
   const db = getMasterDb();
+  const aliases = getMakeSearchAliases(make);
+  if (aliases.length === 0) return [];
+  const placeholders = aliases.map(() => 'lower(?)').join(', ');
   return db
-    .prepare(`SELECT model FROM vehicle_models WHERE lower(make) = lower(?) ORDER BY model ASC`)
-    .all(make)
+    .prepare(`SELECT DISTINCT model FROM vehicle_models WHERE lower(make) IN (${placeholders}) ORDER BY model ASC`)
+    .all(...aliases)
     .map((r) => r.model);
 }
 
@@ -374,8 +398,10 @@ export function searchLocalCatalog({ q = '', make = '', model = '', limit = 40 }
     params.push(`%${normQ}%`, likeQ, likeQ);
   }
   if (make.trim()) {
-    clauses.push(`lower(make) = lower(?)`);
-    params.push(make.trim());
+    const aliases = getMakeSearchAliases(make);
+    const placeholders = aliases.map(() => 'lower(?)').join(', ');
+    clauses.push(`lower(make) IN (${placeholders})`);
+    params.push(...aliases);
   }
   if (model.trim()) {
     clauses.push(`lower(model) LIKE lower(?)`);

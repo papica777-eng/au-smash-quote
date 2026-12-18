@@ -915,6 +915,13 @@ export async function runPolyglotDamageAssessment(
       hiddenDamageAlerts.push(`${spec.name}: ${spec.hiddenNote}`);
     }
 
+    const normalizedAction: PanelRepairAction =
+      spec.code === 'GL-WIND' && arb.action_code >= 3
+        ? 'Replace & Calibrate ADAS'
+        : (spec.isGlassOrLamp || spec.code === 'FR-GRILLE') && arb.action_code >= 3
+          ? 'Replace (No Paint)'
+          : (arb.action_label as PanelRepairAction);
+
     candidatePanels.push({
       code: spec.code,
       name: spec.name,
@@ -923,17 +930,17 @@ export async function runPolyglotDamageAssessment(
       confidencePct: Math.min(99, Math.max(35, Math.round(effectivePanelBps / 100))),
       bayesianProbBps: bayesBps,
       hiddenRiskBps: hiddenBps,
-      action: arb.action_label as PanelRepairAction,
+      action: normalizedAction,
       actionCode: arb.action_code,
       supplyMandate: arb.supply_mandate === 'OEM_MANDATORY' ? 'OEM_MANDATORY' : 'OEM_PREFERRED',
       labourMultiplierBps: arb.labour_multiplier_bps,
-      requiresBlend: arb.requires_blend,
+      requiresBlend: spec.isGlassOrLamp || spec.code === 'FR-GRILLE' ? false : arb.requires_blend,
       requiresHiddenInspection: arb.requires_hidden_inspection,
       sources,
       selected: isReviewBySemanticGate ? false : bayesBps >= 3600 || clipBps >= 5400,
       estimatedRrHours: hours.rrHours,
       estimatedRepairHours: hours.repairHours,
-      estimatedPaintHours: hours.paintHours,
+      estimatedPaintHours: spec.isGlassOrLamp || spec.code === 'FR-GRILLE' ? 0 : hours.paintHours,
     });
   }
 
@@ -981,6 +988,14 @@ export async function runPolyglotDamageAssessment(
               if (spec) {
                 const actionCode = vp.action.toLowerCase().includes('replace') ? 3 : 2;
                 const hrs = computePanelHours(spec, actionCode, 10500, vehClassOpt.multiplier);
+                const vlmAction: PanelRepairAction =
+                  actionCode === 3
+                    ? spec.code === 'GL-WIND'
+                      ? 'Replace & Calibrate ADAS'
+                      : spec.isGlassOrLamp || spec.code === 'FR-GRILLE'
+                        ? 'Replace (No Paint)'
+                        : 'Replace + Paint'
+                    : 'Panel Repair + Paint';
                 candidatePanels.push({
                   code: spec.code,
                   name: spec.name,
@@ -989,17 +1004,17 @@ export async function runPolyglotDamageAssessment(
                   confidencePct: vp.confidencePct,
                   bayesianProbBps: vp.confidencePct * 100,
                   hiddenRiskBps: 0,
-                  action: actionCode === 3 ? 'Replace + Paint' : 'Panel Repair + Paint',
+                  action: vlmAction,
                   actionCode,
                   supplyMandate: vehicleAgeYears <= insurerOemMaxYears ? 'OEM_MANDATORY' : 'OEM_PREFERRED',
                   labourMultiplierBps: 10500,
-                  requiresBlend: !spec.isGlassOrLamp,
+                  requiresBlend: !spec.isGlassOrLamp && spec.code !== 'FR-GRILLE',
                   requiresHiddenInspection: spec.isStructural,
                   sources: ['Server-VLM', 'Gleam-BFT'],
                   selected: true,
                   estimatedRrHours: hrs.rrHours,
                   estimatedRepairHours: hrs.repairHours,
-                  estimatedPaintHours: hrs.paintHours,
+                  estimatedPaintHours: spec.isGlassOrLamp || spec.code === 'FR-GRILLE' ? 0 : hrs.paintHours,
                 });
               }
             }

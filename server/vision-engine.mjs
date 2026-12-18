@@ -458,7 +458,7 @@ export async function analyzeNeuralVisionOnServer(body = {}) {
   return res;
 }
 
-export async function analyzeDamagePayloadOnServer(body = {}) {
+export async function analyzeDamagePayloadOnServer(body = {}, options = {}) {
   const make = String(body.make || '').trim();
   const model = String(body.model || '').trim();
   const year = String(body.year || '').trim();
@@ -484,7 +484,7 @@ export async function analyzeDamagePayloadOnServer(body = {}) {
     ])
   );
 
-  const catalogResult = matchDetectedPanelsToAuCatalog({
+  let catalogResult = matchDetectedPanelsToAuCatalog({
     make,
     model,
     year,
@@ -492,10 +492,53 @@ export async function analyzeDamagePayloadOnServer(body = {}) {
     partKeywords,
   });
 
+  // Self-healing Live eBay AU Fallback: when local SQLite has 0 verified hits for a detected panel
+  // (e.g. BYD, GWM/Haval, LDV, Audi, Lexus, Jeep, Volvo, Land Rover, or newer model years),
+  // query live EBAY_AU in parallel (which auto-ingests into SQLite) and re-score with strict rules.
+  const livePartsSearcher = typeof options.livePartsSearcher === 'function' ? options.livePartsSearcher : null;
+  let liveEbayFallbackHits = 0;
+  if (livePartsSearcher && make && mergedCodes.length > 0) {
+    const missingCodes = mergedCodes.filter((code) => !catalogResult.panelParts[code]).slice(0, 6);
+    if (missingCodes.length > 0) {
+      await Promise.allSettled(
+        missingCodes.map(async (code) => {
+          const kw = String(partKeywords[code] || DEFAULT_PANEL_KEYWORDS[code] || '').trim();
+          if (!kw) return;
+          try {
+            const first = await livePartsSearcher({ q: kw, make, model, limit: 12 });
+            if ((!first?.items || first.items.length === 0) && model) {
+              await livePartsSearcher({ q: kw, make, model: '', limit: 12 });
+            }
+          } catch {
+            // Non-fatal: keep local catalog results cleanly
+          }
+        })
+      );
+      const retried = matchDetectedPanelsToAuCatalog({
+        make,
+        model,
+        year,
+        panelCodes: missingCodes,
+        partKeywords,
+      });
+      for (const [code, hit] of Object.entries(retried.panelParts)) {
+        if (!catalogResult.panelParts[code]) {
+          catalogResult.panelParts[code] = hit;
+          liveEbayFallbackHits++;
+        }
+      }
+      catalogResult = {
+        panelParts: catalogResult.panelParts,
+        matchedCount: Object.keys(catalogResult.panelParts).length,
+      };
+    }
+  }
+
   return {
     ok: true,
     engine: vlm ? vlm.engine : 'aeterna-sovereign-sqlite-oem-matcher',
     vlmUsed: Boolean(vlm),
+    liveEbayFallbackHits,
     vlmSummary: vlm?.vlmSummary,
     vlmDetectedPanels: vlm?.vlmDetectedPanels,
     vlmOverallDamageBps: vlm?.vlmOverallDamageBps,

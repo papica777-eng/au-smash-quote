@@ -37,7 +37,7 @@ const opts = {
   weeklyLimit: 25,
   maxSearches: 25,
   id: '',
-  domain: 'https://autoquote.digitalworldau.com',
+  domain: 'https://autoquoteservice.com.au',
   firstLogin: true,
   list: false,
   revoke: '',

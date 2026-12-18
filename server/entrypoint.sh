@@ -6,7 +6,7 @@ node /app/server/ebay-au-proxy.mjs &
 SERVER_PID=$!
 
 if [ -n "${CF_TUNNEL_TOKEN:-}" ]; then
-  echo "[AutoQuote AU] Launching Cloudflare Tunnel for autoquote.digitalworldau.com..."
+  echo "[AutoQuote AU] Launching Cloudflare Tunnel for autoquoteservice.com.au..."
   cloudflared tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN" &
   TUNNEL_PID=$!
 fi

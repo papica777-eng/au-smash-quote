@@ -550,7 +550,7 @@ export function startServer() {
         await getAccessToken();
         sendJson(res, 200, {
           ok: true,
-          platform: 'AutoQuote AU (autoquote.digitalworldau.com)',
+          platform: 'AutoQuote AU (autoquoteservice.com.au)',
           marketplace: 'EBAY_AU',
           env: EBAY_ENV,
           appIdConfigured: Boolean(APP_ID),
@@ -844,6 +844,17 @@ export function startServer() {
           if (hits.length === 0 && (make || model)) {
             hits = searchLocalCatalog({ q: kw, make, model: '', limit: 8 });
           }
+          // Self-healing Live eBay AU fallback when brand/model has no local hits yet
+          if (hits.length === 0 && make && isEbayConfigured()) {
+            try {
+              const live = await searchEbayAuParts({ q: kw, make, model, limit: 10 });
+              if (Array.isArray(live?.items) && live.items.length > 0) {
+                hits = live.items;
+              }
+            } catch {
+              // Non-fatal
+            }
+          }
           // Prefer Genuine OEM upper-justified pricing so Not-At-Fault assessors never under-quote
           const oemFirst = hits.filter((x) => x.supplyType === 'OEM');
           const pool = oemFirst.length > 0 ? oemFirst : hits;
@@ -890,7 +901,9 @@ export function startServer() {
       if (reqUrl.pathname === '/api/vision/analyze' && req.method === 'POST') {
         try {
           const body = await readJsonBody(req, 8 * 1024 * 1024);
-          const result = await analyzeDamagePayloadOnServer(body);
+          const result = await analyzeDamagePayloadOnServer(body, {
+            livePartsSearcher: isEbayConfigured() ? searchEbayAuParts : null,
+          });
           sendJson(res, 200, result);
         } catch (err) {
           sendJson(res, 400, {

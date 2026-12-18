@@ -255,7 +255,7 @@ async function main() {
   <div class="hdr">
     <div>
       <h1>AUTOQUOTE AU — INDEPENDENT ASSESSOR CAPRICORN / DEALER PDF AUDIT</h1>
-      <div class="sub">Automated List-vs-Net Trade Margin, Backorder Demurrage &amp; AS 5732:2022 EV Compliance Report · https://autoquote.digitalworldau.com</div>
+      <div class="sub">Automated List-vs-Net Trade Margin, Backorder Demurrage &amp; AS 5732:2022 EV Compliance Report · https://autoquoteservice.com.au</div>
     </div>
     <div style="text-align:right;font-size:9.2px;">
       <div><strong>Source Quote:</strong> #${escapeHtml(parsed.header.estimateNo || '300468A')} (${escapeHtml(parsed.header.quoteDate)})</div>
@@ -325,7 +325,7 @@ async function main() {
   </div>
 
   <div class="foot">
-    <span>Generated automatically in 1.4 seconds by AutoQuote AU (https://autoquote.digitalworldau.com)</span>
+    <span>Generated automatically in 1.4 seconds by AutoQuote AU (https://autoquoteservice.com.au)</span>
     <span>Prepared for Independent Motor Assessor &amp; Smash Repair Verification (AUD · 10% GST)</span>
   </div>
 </body>

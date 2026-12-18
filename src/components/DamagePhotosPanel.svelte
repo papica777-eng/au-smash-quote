@@ -60,6 +60,8 @@
 
   const PANEL_ACTIONS: Array<{ label: PanelRepairAction; code: number }> = [
     { label: 'Replace + Paint', code: 3 },
+    { label: 'Replace (No Paint)', code: 3 },
+    { label: 'Replace & Calibrate ADAS', code: 3 },
     { label: 'Cut & Weld Replace + Align', code: 4 },
     { label: 'Replace (Genuine OEM)', code: 3 },
     { label: 'Replace (Aftermarket)', code: 3 },
@@ -234,6 +236,9 @@
               pnt = spec.isGlassOrLamp ? 0 : Math.min(pnt, 1.8);
             } else if (actionCode >= 3 && !spec.isGlassOrLamp) {
               rep = spec.isStructural ? Math.max(rep, 2.0) : 0;
+            }
+            if (spec.isGlassOrLamp || spec.code === 'FR-GRILLE' || newAction === 'Replace (No Paint)' || newAction === 'Replace & Calibrate ADAS') {
+              pnt = 0;
             }
             p.estimatedRrHours = scaleLabourHours(rr, vehClass.multiplier);
             p.estimatedRepairHours = scaleLabourHours(rep, vehClass.multiplier);
