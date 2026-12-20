@@ -687,11 +687,30 @@ export function startServer() {
         const body = await readJsonBody(req, 16 * 1024);
         const actor = resolveRequestActor(req);
         const isLoggedIn = Boolean(actor.licCheck?.valid || actor.userRow);
+        const rawWs = body.workflowState && typeof body.workflowState === 'object' ? body.workflowState : null;
+        const workflowState = isLoggedIn && rawWs
+          ? {
+              estimateNo: String(rawWs.estimateNo || '').slice(0, 32),
+              hasVehicle: Boolean(rawWs.hasVehicle),
+              hasVin: Boolean(rawWs.hasVin),
+              hasRego: Boolean(rawWs.hasRego),
+              partsCount: Math.max(0, Math.min(500, Number(rawWs.partsCount) || 0)),
+              labourCount: Math.max(0, Math.min(500, Number(rawWs.labourCount) || 0)),
+              photosCount: Math.max(0, Math.min(100, Number(rawWs.photosCount) || 0)),
+              savedCount: Math.max(0, Math.min(5000, Number(rawWs.savedCount) || 0)),
+              hasWorkshopAbn: Boolean(rawWs.hasWorkshopAbn),
+              hasWorkshopName: Boolean(rawWs.hasWorkshopName),
+              printDocMode: String(rawWs.printDocMode || 'estimate').slice(0, 24),
+              grandTotalFormatted: String(rawWs.grandTotalFormatted || '').slice(0, 32),
+            }
+          : null;
         const result = await askAutoQuoteAssistant({
           question: body.question || '',
           context: isLoggedIn && body.context === 'app' ? 'app' : 'landing',
           activeTab: String(body.activeTab || 'editor'),
           tier: isLoggedIn ? String(actor.licCheck?.tier || '') : '',
+          lang: body.lang === 'bg' ? 'bg' : 'en',
+          workflowState,
         });
         sendJson(res, 200, result);
       } catch (err) {

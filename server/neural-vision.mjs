@@ -2,7 +2,7 @@
  * AutoQuote AU — Server-Side Neural Vision Engine v5.0 (Node 24 + onnxruntime-node + sharp)
  *
  * Bit-for-bit architectural mirror of `desktop-win/app/src/vision.rs` so BOTH web browser
- * users (`https://autoquote.digitalworldau.com`) AND Windows Desktop users get identical:
+ * users (`https://autoquoteservice.com.au`) AND Windows Desktop users get identical:
  *   1. YOLOv8n-seg Primary Foreground Vehicle Isolation (removes background & neighbor cars FIRST)
  *   2. Trained 6-Class Car Damage Detector (`autoquote_damage.onnx`) strictly on isolated car
  *   3. Trained 21-Class Body-Panel & Wheel/Window/Plate Localizer (`autoquote_panels.onnx`)

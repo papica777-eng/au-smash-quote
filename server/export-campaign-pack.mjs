@@ -380,7 +380,7 @@ async function renderSotirSalesBiblePdf({ send, tmpDir }, outPdfPath) {
       <div class="sub">Какво предлагаме · Защо нямаме аналог в Австралия · Цени (AUD) · Телефонни скриптове &amp; Възражения</div>
     </div>
     <div class="right">
-      <div>autoquote.digitalworldau.com</div>
+      <div>autoquoteservice.com.au</div>
       <div>digitalworldau.com/autoquote-au</div>
       <div>Melbourne Desk: +61 423 269 586</div>
     </div>

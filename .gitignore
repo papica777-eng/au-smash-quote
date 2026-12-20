@@ -19,3 +19,5 @@ training_runs/
 runs/
 *.pt
 scripts/assets/
+docs/*Sotir*
+docs/Matrix_*.pdf

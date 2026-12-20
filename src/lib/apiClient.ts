@@ -1270,10 +1270,28 @@ export interface AssistantAskResponse {
   error?: string;
 }
 
+export interface AssistantWorkflowState {
+  activeTab: string;
+  estimateNo?: string;
+  hasVehicle?: boolean;
+  hasVin?: boolean;
+  hasRego?: boolean;
+  partsCount?: number;
+  labourCount?: number;
+  photosCount?: number;
+  savedCount?: number;
+  hasWorkshopAbn?: boolean;
+  hasWorkshopName?: boolean;
+  printDocMode?: string;
+  grandTotalFormatted?: string;
+}
+
 export async function askAssistantWithServer(payload: {
   question: string;
   context: 'landing' | 'app';
   activeTab?: string;
+  lang?: 'en' | 'bg';
+  workflowState?: AssistantWorkflowState;
 }): Promise<AssistantAskResponse> {
   try {
     const res = await apiFetch('/api/assistant/ask', {

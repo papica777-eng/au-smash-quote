@@ -450,17 +450,81 @@ export function auditAssistantOutput(rawText, fallbackReply = '') {
   return { text: text.slice(0, 900), sanitized: false };
 }
 
-async function queryGeminiGrounded(question, { context = 'landing', activeTab = 'editor', tier = '' } = {}) {
+const TAB_GUIDES_BG = {
+  editor: {
+    label: 'Стъпка 1 · Автомобил и Оценка',
+    text: 'Въведи 17-символен VIN или Rego (декодира автоматично марките за AU), провери часовете NTAR/LTAR или EV, заключи "Sup #1" снимка преди разглобяване, или отвори AFCA Market PAV при тотална щета.',
+  },
+  auditor: {
+    label: 'Стъпка 2 · Оферта от застраховател и Proof',
+    text: 'Качи Capricorn или Pentana DMS PDF оферта, за да разделиш List RRP от Trade Net маржа и да засечеш части EX CHINA / NO ETA. Можеш да пробваш и с примерния Geely Berwick #300468A с 1 клик или проверката за тотална щета (WOVR).',
+  },
+  parts: {
+    label: 'Стъпка 3 · Търсене на OEM части',
+    text: 'Търси в 163 марки, 2 047 модела и 7 380+ кеширани части плюс живи обяви от eBay AU с автоматично извличане на OEM/MPN серийни номера. Натисни върху част, за да я добавиш директно към оценката.',
+  },
+  photos: {
+    label: 'Стъпка 4 · Снимки и AI Авто-оценка',
+    text: 'Качи снимки от двора или сканирай QR кода от телефона си. AI разпознава видимите панели (без да претендира за „рентген“ зад бронята), съпоставя цени на части и прехвърля редовете директно в Стъпка 1.',
+  },
+  print: {
+    label: 'Стъпка 5 · Финален A4 Документ / Court Pack',
+    text: 'Избери между Repair Estimate (Оценка), ATO Tax Invoice (Данъчна фактура с 10% GST) или Court / Letter of Demand Pack. След това натисни Print / Save PDF Now или експортирай Xero / MYOB / DMS CSV.',
+  },
+  history: {
+    label: 'Стъпка 6 · Архив на офертите',
+    text: 'Всички оценки се синхронизират автоматично между устройствата ти през Cloud Sync. Можеш да клонираш стара оценка или да направиш JSON бекъп.',
+  },
+  integrations: {
+    label: 'Фирмен ABN, API и CSV',
+    text: 'Въведи ABN на сервиза (проверява се по Modulus-89), часова ставка и надценка, импортирай CSV ценоразписи и управлявай изолираната AI памет на сервиза си.',
+  },
+  billing: {
+    label: 'Планове и плащания (AUD)',
+    text: 'Виж оставащото време, седмичната квота търсения и вързаните компютри. Надгради през Stripe AUD или въведи AQAU-... лицензен ключ.',
+  },
+  admin: {
+    label: 'Manager Console / Partner Portal',
+    text: 'Издавай многостепенни ключове (включително PARTNER_7D 7-дневен PRO пилот), преглеждай обратната връзка и следи 25% комисиони.',
+  },
+};
+
+function formatWorkflowSummary(ws) {
+  if (!ws || typeof ws !== 'object') return '';
+  const bits = [];
+  if (ws.estimateNo) bits.push(`Estimate #${ws.estimateNo}`);
+  bits.push(ws.hasVehicle ? 'Vehicle: SET' : 'Vehicle: MISSING');
+  bits.push(ws.hasVin ? 'VIN: SET' : 'VIN: MISSING');
+  bits.push(ws.hasRego ? 'Rego: SET' : 'Rego: MISSING');
+  bits.push(`Parts: ${Number(ws.partsCount) || 0}`);
+  bits.push(`Labour lines: ${Number(ws.labourCount) || 0}`);
+  bits.push(`Photos: ${Number(ws.photosCount) || 0}`);
+  bits.push(ws.hasWorkshopAbn ? 'Workshop ABN: SET' : 'Workshop ABN: MISSING');
+  if (ws.grandTotalFormatted) bits.push(`Grand Total: ${ws.grandTotalFormatted}`);
+  if (ws.printDocMode) bits.push(`Print Mode: ${ws.printDocMode}`);
+  return bits.join(' | ');
+}
+
+async function queryGeminiGrounded(
+  question,
+  { context = 'landing', activeTab = 'editor', tier = '', lang = 'en', workflowState = null } = {}
+) {
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
 
   const model = String(process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+  const wsSummary = formatWorkflowSummary(workflowState);
+  const langRule =
+    lang === 'bg'
+      ? 'LANGUAGE: Reply concisely in clear, natural Bulgarian (keep official button/product names like Capricorn PDF, ATO Tax Invoice, Xero CSV, Court Pack, VIN, ABN in English where helpful).'
+      : 'LANGUAGE: Concise Australian English.';
+
   const ctxLine =
     context === 'app'
-      ? `USER CONTEXT: Logged-in workbench user | Active tab: ${activeTab} (${TAB_GUIDES[activeTab]?.label || 'Workbench'}) | License tier: ${tier || 'TRIAL'}.`
-      : `USER CONTEXT: Public visitor on autoquoteservice.com.au landing page (not yet logged in).`;
+      ? `USER CONTEXT: Logged-in workbench user | Active tab: ${activeTab} (${TAB_GUIDES[activeTab]?.label || 'Workbench'}) | License tier: ${tier || 'TRIAL'}.${wsSummary ? ` LIVE ESTIMATE STATE: ${wsSummary}.` : ''} ${langRule} Guide the user strictly toward the next concrete action needed to finish and generate their final document.`
+      : `USER CONTEXT: Public visitor on autoquoteservice.com.au landing page (not yet logged in). ${langRule}`;
 
   const payload = {
     systemInstruction: {
@@ -502,10 +566,47 @@ export async function askAutoQuoteAssistant({
   context = 'landing',
   activeTab = 'editor',
   tier = '',
+  lang = 'en',
+  workflowState = null,
 } = {}) {
   const cleanQ = String(question || '').trim().slice(0, 600);
   const safeCtx = context === 'app' ? 'app' : 'landing';
   const safeTab = TAB_GUIDES[activeTab] ? activeTab : 'editor';
+  const safeLang = lang === 'bg' ? 'bg' : 'en';
+
+  // When user is in Bulgarian coach mode and asks a contextual/live question, prefer grounded Gemini first
+  // (so they get Bulgarian step-by-step coaching using their live workflowState), except hard security/off-topic blocks.
+  if (safeLang === 'bg' && safeCtx === 'app' && !PROMPT_INJECTION_RE.test(cleanQ) && !OFF_TOPIC_RE.test(cleanQ)) {
+    const rawGeminiBg = await queryGeminiGrounded(cleanQ, {
+      context: safeCtx,
+      activeTab: safeTab,
+      tier,
+      lang: safeLang,
+      workflowState,
+    });
+    if (rawGeminiBg) {
+      const audited = auditAssistantOutput(rawGeminiBg, TAB_GUIDES_BG[safeTab]?.text || '');
+      return {
+        ok: true,
+        reply: audited.text,
+        actions: TAB_GUIDES[safeTab]?.actions || [{ label: 'Step 1: Estimate', type: 'tab', target: 'editor' }],
+        source: audited.sanitized ? 'aeterna-auditor-fallback' : 'gemini-flash-lite-grounded',
+        intent: 'OPEN_AUTOQUOTE_QUERY_BG',
+        grounded: true,
+        guardrailTriggered: audited.sanitized,
+      };
+    }
+    const bgGuide = TAB_GUIDES_BG[safeTab] || TAB_GUIDES_BG.editor;
+    return {
+      ok: true,
+      reply: `**${bgGuide.label}:** ${bgGuide.text}`,
+      actions: TAB_GUIDES[safeTab]?.actions || [{ label: 'Step 1: Estimate', type: 'tab', target: 'editor' }],
+      source: 'aeterna-deterministic-fallback-bg',
+      intent: 'FALLBACK_GUIDE_BG',
+      grounded: true,
+      guardrailTriggered: false,
+    };
+  }
 
   // Layer 1: Deterministic AETERNA Intent Router & Hard Guardrails
   const routed = classifyAndRouteIntent(cleanQ, { context: safeCtx, activeTab: safeTab, tier });
@@ -522,7 +623,13 @@ export async function askAutoQuoteAssistant({
   }
 
   // Layer 2: Strictly Grounded Gemini Flash-Lite + IntentPartner Auditor
-  const rawGemini = await queryGeminiGrounded(cleanQ, { context: safeCtx, activeTab: safeTab, tier });
+  const rawGemini = await queryGeminiGrounded(cleanQ, {
+    context: safeCtx,
+    activeTab: safeTab,
+    tier,
+    lang: safeLang,
+    workflowState,
+  });
   if (rawGemini) {
     const audited = auditAssistantOutput(rawGemini);
     return {

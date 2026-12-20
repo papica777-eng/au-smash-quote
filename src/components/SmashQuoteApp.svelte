@@ -103,6 +103,7 @@
   let printDocMode = $state<'estimate' | 'tax-invoice' | 'court-pack'>('estimate');
   let legalOpen = $state(false);
   let legalSection = $state<'privacy' | 'terms'>('privacy');
+  let guideOpenTrigger = $state(0);
   let feedbackOpen = $state(false);
   let fbRating = $state(5);
   let fbVerdict = $state<'ready' | 'needs_tweaks' | 'not_ready'>('ready');
@@ -191,6 +192,22 @@
   );
 
   const totals = $derived(computeEstimateTotals(activeEstimate, engine));
+
+  const assistantWorkflowState = $derived({
+    activeTab,
+    estimateNo: activeEstimate.header.estimateNo || '',
+    hasVehicle: Boolean(activeEstimate.header.vehicle?.trim()),
+    hasVin: Boolean(activeEstimate.header.vin?.trim()),
+    hasRego: Boolean(activeEstimate.header.regNo?.trim()),
+    partsCount: activeEstimate.parts.length,
+    labourCount: activeEstimate.labour.length,
+    photosCount: activeEstimate.photos.length,
+    savedCount: estimates.length,
+    hasWorkshopAbn: Boolean(workshop.abn?.trim()),
+    hasWorkshopName: Boolean(workshop.businessName?.trim()),
+    printDocMode,
+    grandTotalFormatted: formatAud(totals.grandTotalCents),
+  });
 
   const isManagerOrPartner = $derived(
     currentRole === 'SUPERADMIN' || currentRole === 'RESELLER'
@@ -988,6 +1005,15 @@
 
         <button
           type="button"
+          class="btn btn--sm"
+          title="Open the interactive step-by-step AI guide from start to final PDF"
+          onclick={() => (guideOpenTrigger += 1)}
+        >
+          ? Step Guide
+        </button>
+
+        <button
+          type="button"
           class={licenseSession.tier === 'PARTNER_7D' ? 'btn btn--sm btn--teal' : 'btn btn--sm'}
           title="Send direct pilot feedback, missing features or bug notes to the AutoQuote AU team"
           onclick={() => (feedbackOpen = true)}
@@ -1221,6 +1247,8 @@
   context="app"
   {activeTab}
   tier={licenseSession?.tier || ''}
+  workflowState={assistantWorkflowState}
+  openTrigger={guideOpenTrigger}
   onNavigateTab={(t) => (activeTab = t as TabId)}
   onOpenFeedback={() => (feedbackOpen = true)}
 />

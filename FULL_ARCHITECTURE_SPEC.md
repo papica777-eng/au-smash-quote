@@ -1,6 +1,6 @@
 # AutoQuote AU — Full Architecture & Technical Specification (v3.0)
 
-**Live Production URL:** https://autoquote.digitalworldau.com  
+**Live Production URL:** https://autoquoteservice.com.au  
 **Repository:** https://github.com/papica777-eng/au-smash-quote  
 **Operator:** DigitalWorld AU (Melbourne VIC, Australia)
 
@@ -12,7 +12,7 @@
 - **Declarative Insurer Policy:** `soul/au_insurer_rules.soul` mirrored into `src/data/auInsurerRules.ts` (IAG/NRMA 65%, Suncorp/AAMI 68%, Allianz AU 65%, Youi/Private 70%).
 - **API & Persistence Server:** Node 24 native ESM (`server/ebay-au-proxy.mjs`, `db.mjs`, `auth.mjs`, `license.mjs`, `plans.mjs`, `stripe.mjs`, `pdf-parser.mjs`) + native `node:sqlite` (WAL mode, 5.89 MB pre-harvested seed with 163 AU makes, 2,047 models, 7,348+ crash parts) + `unpdf` PDF extractor.
 - **Native Windows Desktop Client & Installer:** Hardened Rust + WebView2 (`desktop-win/app` -> `AutoQuoteAU.exe`, 682 KB; `desktop-win/installer` -> `AutoQuoteAU-Installer.exe`, 922 KB) built with `LTO=fat`, `opt-level="z"`, `strip="symbols"`, `panic="abort"`, Win32 anti-debug watchdog, XOR-obfuscated origin, HWID device fingerprint (`X-AutoQuote-Device`), and Windows DPAPI encrypted local key vault.
-- **Cloud Hosting & Edge TLS:** Akash Network (`akash-deploy.yaml`, `node:24-slim` self-bootstrapping from `main`) + Cloudflare Named Tunnel (`autoquote-au` -> `https://autoquote.digitalworldau.com`).
+- **Cloud Hosting & Edge TLS:** Akash Network (`akash-deploy.yaml`, `node:24-slim` self-bootstrapping from `main`) + Cloudflare Named Tunnel (`autoquote-au` -> `https://autoquoteservice.com.au`).
 
 ## 2. SQLite Schema (`server/db.mjs`)
 - **Catalog:** `vehicle_makes`, `vehicle_models`, `oem_parts_catalog`
