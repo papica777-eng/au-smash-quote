@@ -297,7 +297,53 @@ async function getAccessToken() {
   return tokenCache.accessToken;
 }
 
-export async function searchEbayAuParts({ q = '', make = '', model = '', limit = 25, bypassCache = false }) {
+const AU_COMPETING_MAKE_PATTERNS = [
+  { group: 'toyota', re: /\btoyota\b/i },
+  { group: 'lexus', re: /\blexus\b/i },
+  { group: 'mitsubishi', re: /\bmitsubishi\b/i },
+  { group: 'mazda', re: /\bmazda\b/i },
+  { group: 'ford', re: /\bford\b/i },
+  { group: 'hyundai', re: /\bhyundai\b/i },
+  { group: 'kia', re: /\bkia\b/i },
+  { group: 'nissan', re: /\bnissan\b/i },
+  { group: 'subaru', re: /\bsubaru\b/i },
+  { group: 'holden', re: /\bholden\b/i },
+  { group: 'honda', re: /\bhonda\b/i },
+  { group: 'volkswagen', re: /\b(?:volkswagen|vw)\b/i },
+  { group: 'isuzu', re: /\bisuzu\b/i },
+  { group: 'suzuki', re: /\bsuzuki\b/i },
+  { group: 'bmw', re: /\bbmw\b/i },
+  { group: 'mercedes', re: /\bmercedes(?:-benz)?\b/i },
+  { group: 'audi', re: /\baudi\b/i },
+  { group: 'mg', re: /\bmg\b/i },
+  { group: 'gwm', re: /\b(?:gwm|great wall|haval)\b/i },
+  { group: 'byd', re: /\bbyd\b/i },
+  { group: 'tesla', re: /\btesla\b/i },
+  { group: 'jeep', re: /\bjeep\b/i },
+  { group: 'landrover', re: /\bland\s*rover\b/i },
+  { group: 'volvo', re: /\bvolvo\b/i },
+  { group: 'peugeot', re: /\bpeugeot\b/i },
+  { group: 'renault', re: /\brenault\b/i },
+  { group: 'skoda', re: /\bskoda\b/i },
+  { group: 'porsche', re: /\bporsche\b/i },
+  { group: 'chery', re: /\bchery\b/i },
+  { group: 'geely', re: /\bgeely\b/i },
+  { group: 'ssangyong', re: /\bssangyong\b/i },
+  { group: 'ram', re: /\bram\s*(?:1500|2500|3500)\b/i },
+];
+
+export function hasForeignMakeInTitle(title, selectedMake) {
+  const mk = String(selectedMake || '').trim();
+  const txt = String(title || '').trim();
+  if (!mk || !txt) return false;
+  const activeGroups = new Set(
+    AU_COMPETING_MAKE_PATTERNS.filter((p) => p.re.test(mk)).map((p) => p.group)
+  );
+  if (activeGroups.size === 0) return false;
+  return AU_COMPETING_MAKE_PATTERNS.some((p) => !activeGroups.has(p.group) && p.re.test(txt));
+}
+
+export async function searchEbayAuParts({ q = '', make = '', model = '', limit = 25, bypassCache = false, strictMake = false }) {
   const normQ = normalizeOemQuery(q);
   const safeLimit = Math.max(1, Math.min(60, Number(limit) || 25));
 
@@ -1337,18 +1383,24 @@ export function startServer() {
         const q = reqUrl.searchParams.get('q') || '';
         const make = reqUrl.searchParams.get('make') || '';
         const model = reqUrl.searchParams.get('model') || '';
+        const strictMake = reqUrl.searchParams.get('strictMake') === '1';
         const limit = Math.min(maxCap, Math.max(1, Number(reqUrl.searchParams.get('limit') || maxCap)));
         const bypassCache = reqUrl.searchParams.get('fresh') === '1';
 
         try {
-          const result = await searchEbayAuParts({ q, make, model, limit, bypassCache });
+          const result = await searchEbayAuParts({ q, make, model, limit, bypassCache, strictMake });
           // Prepend this workshop's own private learned Capricorn/dealer parts (strictly isolated by ownerKey)
           const privHits = searchPrivateWorkshopParts(ownerKey, { q, make, model, limit: 8 });
           const seenPartNos = new Set(privHits.map((p) => p.partNo));
-          const mergedItems = [
+          const mergedRaw = [
             ...privHits,
             ...(result.items || []).filter((it) => !seenPartNos.has(it.partNo)),
-          ].slice(0, limit);
+          ];
+          const mergedItems = (
+            strictMake && make
+              ? mergedRaw.filter((it) => !hasForeignMakeInTitle(it.description, make))
+              : mergedRaw
+          ).slice(0, limit);
           sendJson(res, 200, {
             ...result,
             items: mergedItems,

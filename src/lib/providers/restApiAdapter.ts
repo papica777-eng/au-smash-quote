@@ -80,6 +80,7 @@ export class RestApiPartsProvider implements PartsProvider {
     if (query.text.trim()) url.searchParams.set('q', query.text.trim());
     if (query.make?.trim()) url.searchParams.set('make', query.make.trim());
     if (query.model?.trim()) url.searchParams.set('model', query.model.trim());
+    if (query.strictMake) url.searchParams.set('strictMake', '1');
     if (query.limit) url.searchParams.set('limit', String(query.limit));
 
     const controller = new AbortController();

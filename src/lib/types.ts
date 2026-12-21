@@ -323,6 +323,7 @@ export interface PartSearchQuery {
   make?: string;
   model?: string;
   supplyType?: PartSupplyType | 'ALL';
+  strictMake?: boolean;
   providerIds?: string[];
   limit?: number;
 }

@@ -27,7 +27,59 @@
   let makeFilter = $state('');
   let modelFilter = $state('');
   let supplyFilter = $state<PartSupplyType | 'ALL'>('ALL');
+  let strictMakeOnly = $state(false);
   let qtyMap = $state<Record<string, number>>({});
+
+  const COMPETING_MAKE_PATTERNS: Array<{ group: string; re: RegExp }> = [
+    { group: 'toyota', re: /\btoyota\b/i },
+    { group: 'lexus', re: /\blexus\b/i },
+    { group: 'mitsubishi', re: /\bmitsubishi\b/i },
+    { group: 'mazda', re: /\bmazda\b/i },
+    { group: 'ford', re: /\bford\b/i },
+    { group: 'hyundai', re: /\bhyundai\b/i },
+    { group: 'kia', re: /\bkia\b/i },
+    { group: 'nissan', re: /\bnissan\b/i },
+    { group: 'subaru', re: /\bsubaru\b/i },
+    { group: 'holden', re: /\bholden\b/i },
+    { group: 'honda', re: /\bhonda\b/i },
+    { group: 'volkswagen', re: /\b(?:volkswagen|vw)\b/i },
+    { group: 'isuzu', re: /\bisuzu\b/i },
+    { group: 'suzuki', re: /\bsuzuki\b/i },
+    { group: 'bmw', re: /\bbmw\b/i },
+    { group: 'mercedes', re: /\bmercedes(?:-benz)?\b/i },
+    { group: 'audi', re: /\baudi\b/i },
+    { group: 'mg', re: /\bmg\b/i },
+    { group: 'gwm', re: /\b(?:gwm|great wall|haval)\b/i },
+    { group: 'byd', re: /\bbyd\b/i },
+    { group: 'tesla', re: /\btesla\b/i },
+    { group: 'jeep', re: /\bjeep\b/i },
+    { group: 'landrover', re: /\bland\s*rover\b/i },
+    { group: 'volvo', re: /\bvolvo\b/i },
+    { group: 'peugeot', re: /\bpeugeot\b/i },
+    { group: 'renault', re: /\brenault\b/i },
+    { group: 'skoda', re: /\bskoda\b/i },
+    { group: 'porsche', re: /\bporsche\b/i },
+    { group: 'chery', re: /\bchery\b/i },
+    { group: 'geely', re: /\bgeely\b/i },
+    { group: 'ssangyong', re: /\bssangyong\b/i },
+    { group: 'ram', re: /\bram\s*(?:1500|2500|3500)\b/i },
+  ];
+
+  function hasForeignMake(description: string, selectedMake: string): boolean {
+    if (!selectedMake.trim() || !description.trim()) return false;
+    const activeGroups = new Set(
+      COMPETING_MAKE_PATTERNS.filter((p) => p.re.test(selectedMake)).map((p) => p.group)
+    );
+    if (activeGroups.size === 0) return false;
+    return COMPETING_MAKE_PATTERNS.some((p) => !activeGroups.has(p.group) && p.re.test(description));
+  }
+
+  const displayedResults = $derived(
+    strictMakeOnly && makeFilter.trim()
+      ? response.results.filter((it) => !hasForeignMake(it.description, makeFilter))
+      : response.results
+  );
+  const hiddenCrossBrandCount = $derived(response.results.length - displayedResults.length);
   let loading = $state(false);
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let availableMakes = $state<string[]>([
@@ -122,6 +174,7 @@
         make: makeFilter,
         model: modelFilter,
         supplyType: supplyFilter,
+        strictMake: strictMakeOnly,
         providerIds: enabledIds,
         limit: 80,
       });
@@ -293,14 +346,30 @@
       </div>
     {/if}
 
-    <!-- Provider Provenance Bar -->
-    <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
-      <span style="font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;">Active Sources:</span>
-      {#each response.providerSummaries as ps (ps.id)}
-        <span class={ps.error ? 'pill--crimson' : ps.kind === 'rest-api' ? 'pill--emerald' : 'pill--stock'}>
-          {ps.name}: {ps.error ? ps.error : `${ps.count} hits`}
-        </span>
-      {/each}
+    <!-- Provider Provenance Bar & Strict Make Toggle -->
+    <div style="display:flex;gap:0.55rem;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+      <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+        <span style="font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;">Active Sources:</span>
+        {#each response.providerSummaries as ps (ps.id)}
+          <span class={ps.error ? 'pill--crimson' : ps.kind === 'rest-api' ? 'pill--emerald' : 'pill--stock'}>
+            {ps.name}: {ps.error ? ps.error : `${ps.count} hits`}
+          </span>
+        {/each}
+      </div>
+      <label
+        style="display:flex;align-items:center;gap:0.4rem;font-size:0.78rem;font-weight:600;color:#0f172a;cursor:pointer;user-select:none;"
+        title="Hides live eBay AU listings that mention other car brands in the seller title (e.g. multi-fit keyword titles)"
+      >
+        <input
+          type="checkbox"
+          bind:checked={strictMakeOnly}
+          disabled={!makeFilter}
+        />
+        <span>Strict Make Only{makeFilter ? ` (${makeFilter})` : ''}</span>
+        {#if hiddenCrossBrandCount > 0}
+          <span class="pill--aftermarket" style="font-size:0.68rem;">{hiddenCrossBrandCount} cross-brand hidden</span>
+        {/if}
+      </label>
     </div>
   </div>
 
@@ -325,14 +394,18 @@
               Querying local catalog & live eBay Australia (<code>EBAY_AU</code>)...
             </td>
           </tr>
-        {:else if response.results.length === 0}
+        {:else if displayedResults.length === 0}
           <tr>
             <td colspan="8" style="text-align:center;padding:1.5rem;color:#64748b;">
-              No matching parts found. Try another OEM part number or check that <code>npm run proxy</code> is running.
+              {#if hiddenCrossBrandCount > 0}
+                All {hiddenCrossBrandCount} live results mentioned another brand in the title. Uncheck <strong>Strict Make Only</strong> to inspect shared-platform listings.
+              {:else}
+                No matching parts found. Try another OEM part number or check that <code>npm run proxy</code> is running.
+              {/if}
             </td>
           </tr>
         {:else}
-          {#each response.results as item (item.id)}
+          {#each displayedResults as item (item.id)}
             <tr>
               <td style="font-family:var(--mono,monospace);font-weight:700;color:#0f172a;">
                 {item.partNo}

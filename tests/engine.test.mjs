@@ -834,3 +834,12 @@ test('Monthly CSV Pricebook Sync: upsert updates prices by Part No without dupli
   const replaced = mergeCsvPricebook(upserted.parts, month2.parts, 'replace', '2027-02-01T00:00:00.000Z');
   assert.equal(replaced.totalCount, 2, 'Replace mode must cleanly wipe old SKUs');
 });
+
+test('Strict Make Only filter catches cross-brand eBay titles while preserving brand aliases', async () => {
+  const { hasForeignMakeInTitle } = await import('../server/ebay-au-proxy.mjs');
+  assert.equal(hasForeignMakeInTitle('FRONT BUMPER FOR MITSUBISHI OUTLANDER / NISSAN X-TRAIL', 'Mitsubishi'), true);
+  assert.equal(hasForeignMakeInTitle('OEM FRONT BUMPER MITSUBISHI OUTLANDER ZL 2019', 'Mitsubishi'), false);
+  assert.equal(hasForeignMakeInTitle('GWM HAVAL JOLION HEADLAMP LH', 'GWM'), false);
+  assert.equal(hasForeignMakeInTitle('FORD RANGER PX3 / MAZDA BT-50 MIRROR', 'Ford'), true);
+  assert.equal(hasForeignMakeInTitle('UNIVERSAL BUMPER CLIPS 50PC', 'Toyota'), false);
+});
