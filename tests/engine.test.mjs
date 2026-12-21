@@ -808,3 +808,29 @@ test('Market-Readiness Guard: Clean AU terminology, Desktop PWA manifest & JUSTI
   assert.equal(normalizePartnerAttributionCode('DEMO', db), '');
   assert.equal(normalizePartnerAttributionCode('JUSTIN', db), 'JUSTIN');
 });
+
+test('Monthly CSV Pricebook Sync: upsert updates prices by Part No without duplicating SKUs', async () => {
+  const { parseSupplierPricebookText, mergeCsvPricebook } = await import('../src/lib/providers/csvPricebookProvider.ts');
+
+  const month1 = parseSupplierPricebookText(
+    `Part No,Description,Make,Model,Price AUD,Supply Type\nMI-6402A397,FRONT BUMPER VALANCE,Mitsubishi,Outlander,300.00,OEM\nTY-521590K945,REAR BUMPER,Toyota,Hilux,700.00,OEM`,
+    'Dec Dealer CSV'
+  );
+  assert.equal(month1.parts.length, 2);
+
+  const month2 = parseSupplierPricebookText(
+    `Part No,Description,Make,Model,Price AUD,Supply Type\nmi-6402a397,FRONT BUMPER LOWER VALANCE,Mitsubishi,Outlander,345.50,OEM\nMZ-KF50001,GRILLE ASSY,Mazda,CX-5,410.00,OEM`,
+    'Jan Dealer CSV'
+  );
+  const upserted = mergeCsvPricebook(month1.parts, month2.parts, 'upsert', '2027-01-01T00:00:00.000Z');
+  assert.equal(upserted.updatedCount, 1);
+  assert.equal(upserted.addedCount, 1);
+  assert.equal(upserted.totalCount, 3, 'Upsert must not duplicate existing Part No');
+
+  const updatedMi = upserted.parts.find((p) => p.partNo === 'MI-6402A397');
+  assert.equal(updatedMi?.unitPriceCents, 34550);
+  assert.equal(updatedMi?.updatedAt, '2027-01-01T00:00:00.000Z');
+
+  const replaced = mergeCsvPricebook(upserted.parts, month2.parts, 'replace', '2027-02-01T00:00:00.000Z');
+  assert.equal(replaced.totalCount, 2, 'Replace mode must cleanly wipe old SKUs');
+});

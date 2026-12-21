@@ -555,7 +555,7 @@
           {/if}
         </div>
         <small style="color:#64748b;">
-          Drop any Australian shop quote (iBodyshop, EstImage, QuotePlus, Crashzone) or OEM Dealer Capricorn / Pentana sheet to audit List vs Trade Net margins, flag EX CHINA NO ETA backorders, and benchmark live AU pricing.
+          Import &amp; audit any existing workshop PDF (exported from iBodyshop, EstImage, QuotePlus, or Crashzone) or OEM Dealer Capricorn / Pentana quote to check List vs Trade Net margins, flag EX CHINA NO ETA backorders, and benchmark live AU pricing.
         </small>
       </div>
       <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">

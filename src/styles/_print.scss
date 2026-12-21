@@ -19,11 +19,56 @@
   text-align: center;
   margin-bottom: 10px;
 
+  &--branded {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    text-align: left;
+    padding-bottom: 10px;
+    border-bottom: 2.5px solid var(--brand-accent, #b91c1c);
+  }
+
+  &__logo-wrap {
+    flex-shrink: 0;
+    max-width: 175px;
+    max-height: 70px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  &__logo {
+    max-width: 175px;
+    max-height: 70px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+  }
+
+  &__info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &--branded &__info {
+    text-align: right;
+  }
+
   &__business {
     font-size: 16pt;
     font-weight: 800;
     letter-spacing: 0.02em;
     text-transform: uppercase;
+    margin-bottom: 2px;
+    color: var(--brand-accent, #111111);
+  }
+
+  &__tagline {
+    font-size: 8.8pt;
+    font-weight: 700;
+    color: #334155;
     margin-bottom: 2px;
   }
 
@@ -46,7 +91,7 @@
   margin: 12px 0 8px;
 
   span {
-    color: #b91c1c;
+    color: var(--brand-accent, #b91c1c);
   }
 }
 
@@ -153,7 +198,19 @@
   .grand-label,
   .grand-val {
     font-size: 11pt;
+    color: var(--brand-accent, #111111);
   }
+}
+
+.a4-brand-footer-note {
+  margin-top: 12px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--brand-accent, #b91c1c);
+  background: #f8fafc;
+  font-size: 8.5pt;
+  color: #1e293b;
+  font-weight: 600;
+  page-break-inside: avoid;
 }
 
 .a4-footer {

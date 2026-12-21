@@ -27,6 +27,12 @@ export interface WorkshopProfile {
   defaultLabourRateCents: number; // e.g. 11000 = $110.00/hr
   defaultPartsMarkupBps: number; // e.g. 0 = 0.00%, 1500 = 15.00%
   gstRatePercent: number; // 10 in Australia
+  logoDataUrl?: string; // White-label workshop logo (PNG/WebP data URL, synced per workshop)
+  brandAccentColor?: string; // Hex accent color for PDF header, estimate # & totals
+  brandTagline?: string; // e.g. "VACC Accredited Collision & EV Specialist"
+  brandFooterNote?: string; // Custom EFT / BSB / warranty note printed on A4 PDFs
+  pricebookSyncedAt?: string; // ISO timestamp of last monthly CSV/JSON pricebook sync
+  pricebookSyncSource?: string; // Last imported supplier pricebook label/file
 }
 
 export interface EstimateHeader {
@@ -309,6 +315,7 @@ export interface CatalogPart {
   sourceUrl?: string;
   imageUrl?: string;
   priceIncGstCents?: number;
+  updatedAt?: string;
 }
 
 export interface PartSearchQuery {

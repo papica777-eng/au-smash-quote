@@ -214,6 +214,12 @@
   );
 
   const hasValidLicense = $derived(Boolean(licenseSession?.valid));
+  const isWhiteLabelActive = $derived(
+    Boolean(
+      licenseSession?.valid &&
+        ['STARTER', 'PRO', 'TEAM', 'PARTNER_7D', 'ADMIN'].includes(licenseSession.tier)
+    )
+  );
 
   function showToast(msg: string) {
     toastMessage = msg;
@@ -1162,6 +1168,8 @@
             {csvParts}
             {connectors}
             {engine}
+            {licenseSession}
+            onOpenBilling={() => (activeTab = 'billing')}
             onSaveWorkshop={handleSaveWorkshop}
             onUpdateCsvParts={handleUpdateCsvParts}
             onUpdateConnectors={handleUpdateConnectors}
@@ -1213,7 +1221,14 @@
               </button>
             </div>
           </div>
-          <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} docMode={printDocMode} />
+          <EstimatePrintSheet
+            estimate={activeEstimate}
+            {workshop}
+            {totals}
+            {engine}
+            docMode={printDocMode}
+            whiteLabelEnabled={isWhiteLabelActive}
+          />
         {:else if activeTab === 'billing'}
           <BillingPanel
             {licenseSession}
@@ -1230,7 +1245,14 @@
 
       <!-- Dedicated print-only sheet so Print / Save PDF ALWAYS renders cleanly from ANY tab (including Step 5!) -->
       <div class="print-only-sheet">
-        <EstimatePrintSheet estimate={activeEstimate} {workshop} {totals} {engine} docMode={printDocMode} />
+        <EstimatePrintSheet
+          estimate={activeEstimate}
+          {workshop}
+          {totals}
+          {engine}
+          docMode={printDocMode}
+          whiteLabelEnabled={isWhiteLabelActive}
+        />
       </div>
     </main>
   </div>

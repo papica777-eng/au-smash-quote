@@ -9,31 +9,67 @@
     totals: QuoteTotals;
     engine: SmashWasmEngine;
     docMode?: 'estimate' | 'tax-invoice' | 'court-pack';
+    whiteLabelEnabled?: boolean;
   }
 
-  let { estimate, workshop, totals, engine, docMode = 'estimate' }: Props = $props();
+  let {
+    estimate,
+    workshop,
+    totals,
+    engine,
+    docMode = 'estimate',
+    whiteLabelEnabled = true,
+  }: Props = $props();
   const abnValid = $derived(workshop.abn ? engine.validateAbnAto(workshop.abn) : false);
+  const safeAccentColor = $derived(
+    whiteLabelEnabled && /^#[0-9a-fA-F]{6}$/.test(workshop.brandAccentColor || '')
+      ? workshop.brandAccentColor!
+      : '#b91c1c'
+  );
+  const hasWorkshopLogo = $derived(
+    whiteLabelEnabled && Boolean(workshop.logoDataUrl && workshop.logoDataUrl.startsWith('data:image/'))
+  );
+  const activeTagline = $derived(whiteLabelEnabled ? (workshop.brandTagline || '').trim() : '');
+  const activeFooterNote = $derived(whiteLabelEnabled ? (workshop.brandFooterNote || '').trim() : '');
 </script>
 
-<article class="a4-sheet" aria-label="Printable Australian Smash Repairs Estimate">
-  <header class="a4-header">
-    <div class="a4-header__business">{workshop.businessName || 'WORKSHOP NAME'}</div>
-    {#if workshop.legalEntity}
-      <div class="a4-header__entity">{workshop.legalEntity}</div>
-    {/if}
-    {#if workshop.address}
-      <div class="a4-header__meta">{workshop.address}</div>
-    {/if}
-    <div class="a4-header__meta">
-      {#if workshop.phone}Phone: {workshop.phone}{/if}
-      {#if workshop.phone && workshop.email} &nbsp;|&nbsp; {/if}
-      {#if workshop.email}Email: {workshop.email}{/if}
-    </div>
-    {#if workshop.abn}
-      <div class="a4-header__meta">
-        ABN: {workshop.abn}{#if abnValid} (ATO Verified){/if}
+<article
+  class="a4-sheet"
+  style={`--brand-accent: ${safeAccentColor};`}
+  aria-label="Printable Australian Smash Repairs Estimate"
+>
+  <header class="a4-header" class:a4-header--branded={hasWorkshopLogo}>
+    {#if hasWorkshopLogo}
+      <div class="a4-header__logo-wrap">
+        <img
+          src={workshop.logoDataUrl}
+          alt={`${workshop.businessName || 'Workshop'} Logo`}
+          class="a4-header__logo"
+        />
       </div>
     {/if}
+    <div class="a4-header__info">
+      <div class="a4-header__business">{workshop.businessName || 'WORKSHOP NAME'}</div>
+      {#if activeTagline}
+        <div class="a4-header__tagline">{activeTagline}</div>
+      {/if}
+      {#if workshop.legalEntity}
+        <div class="a4-header__entity">{workshop.legalEntity}</div>
+      {/if}
+      {#if workshop.address}
+        <div class="a4-header__meta">{workshop.address}</div>
+      {/if}
+      <div class="a4-header__meta">
+        {#if workshop.phone}Phone: {workshop.phone}{/if}
+        {#if workshop.phone && workshop.email} &nbsp;|&nbsp; {/if}
+        {#if workshop.email}Email: {workshop.email}{/if}
+      </div>
+      {#if workshop.abn}
+        <div class="a4-header__meta">
+          ABN: {workshop.abn}{#if abnValid} (ATO Verified){/if}
+        </div>
+      {/if}
+    </div>
   </header>
 
   <div class="a4-estimate-no">
@@ -404,6 +440,12 @@
       <div style="color:#64748b;">Subject to strip-down supplementary inspection under MVIRI Code</div>
     </div>
   </section>
+
+  {#if activeFooterNote}
+    <section class="a4-brand-footer-note">
+      {activeFooterNote}
+    </section>
+  {/if}
 
   <footer class="a4-footer" style="flex-direction:column;gap:0.25rem;align-items:stretch;">
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">

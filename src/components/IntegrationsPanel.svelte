@@ -4,10 +4,13 @@
     fetchLearningProfileWithServer,
     resetLearningProfileWithServer,
     type AssessorLearningProfile,
+    type LicenseSession,
   } from '../lib/apiClient';
   import {
+    mergeCsvPricebook,
     parseSupplierPricebookText,
     SAMPLE_SUPPLIER_CSV,
+    type PricebookSyncMode,
   } from '../lib/providers/csvPricebookProvider';
   import { RestApiPartsProvider } from '../lib/providers/restApiAdapter';
   import type {
@@ -24,6 +27,8 @@
     csvParts: CatalogPart[];
     connectors: RestConnectorConfig[];
     engine?: SmashWasmEngine;
+    licenseSession?: LicenseSession | null;
+    onOpenBilling?: () => void;
     onSaveWorkshop: (profile: WorkshopProfile) => void;
     onUpdateCsvParts: (parts: CatalogPart[]) => void;
     onUpdateConnectors: (configs: RestConnectorConfig[]) => void;
@@ -35,11 +40,29 @@
     csvParts,
     connectors,
     engine = fallbackEngine,
+    licenseSession = null,
+    onOpenBilling,
     onSaveWorkshop,
     onUpdateCsvParts,
     onUpdateConnectors,
     onToast,
   }: Props = $props();
+
+  const BRAND_COLOR_PRESETS = [
+    { label: 'Crimson', hex: '#b91c1c' },
+    { label: 'Navy', hex: '#0f172a' },
+    { label: 'Teal', hex: '#0f766e' },
+    { label: 'Cobalt', hex: '#1d4ed8' },
+    { label: 'Amber', hex: '#b45309' },
+    { label: 'Slate', hex: '#334155' },
+  ];
+
+  const isWhiteLabelSubscribed = $derived(
+    Boolean(
+      licenseSession?.valid &&
+        ['STARTER', 'PRO', 'TEAM', 'PARTNER_7D', 'ADMIN'].includes(licenseSession.tier)
+    )
+  );
 
   const workshopAbnValid = $derived(
     workshop.abn.trim() ? engine.validateAbnAto(workshop.abn) : false
@@ -47,8 +70,10 @@
 
   let csvPaste = $state('');
   let supplierLabel = $state('Dealer Trade Pricebook');
+  let pricebookSyncMode = $state<PricebookSyncMode>('upsert');
   let healthMap = $state<Record<string, ProviderHealth | null>>({});
   let testingId = $state<string | null>(null);
+  let uploadingLogo = $state(false);
 
   // Per-Workshop Isolated AI Self-Learning Profile (APP-compliant)
   let learningProfile = $state<AssessorLearningProfile>({
@@ -82,6 +107,22 @@
     }
   }
 
+  function applyMonthlyPricebookMerge(incoming: CatalogPart[], sourceName: string, skippedRows = 0) {
+    const result = mergeCsvPricebook(csvParts, incoming, pricebookSyncMode);
+    onUpdateCsvParts(result.parts);
+    workshop.pricebookSyncedAt = result.syncedAt;
+    workshop.pricebookSyncSource = sourceName;
+    onSaveWorkshop(workshop);
+
+    const modeMsg =
+      pricebookSyncMode === 'upsert'
+        ? `Monthly Upsert Sync: ${result.updatedCount} prices updated, ${result.addedCount} new SKUs added (${result.totalCount} total)`
+        : pricebookSyncMode === 'replace'
+          ? `Replaced pricebook with ${result.totalCount} unique SKUs from ${sourceName}`
+          : `Appended ${result.addedCount} rows (${result.totalCount} total)`;
+    onToast(`${modeMsg}${skippedRows ? ` · ${skippedRows} skipped` : ''}`);
+  }
+
   function handleCsvFile(files: FileList | null) {
     if (!files || files.length === 0) return;
     const file = files[0];
@@ -93,8 +134,7 @@
         onToast('No valid rows found. Ensure columns include Part No, Description, and Price AUD.');
         return;
       }
-      onUpdateCsvParts([...csvParts, ...parts]);
-      onToast(`Imported ${parts.length} parts from ${file.name}${skippedRows ? ` (${skippedRows} skipped)` : ''}`);
+      applyMonthlyPricebookMerge(parts, file.name, skippedRows);
     };
     reader.readAsText(file);
   }
@@ -105,15 +145,67 @@
       onToast('Paste CSV/TSV/JSON with Part No, Description, Price AUD columns first.');
       return;
     }
-    onUpdateCsvParts([...csvParts, ...parts]);
+    applyMonthlyPricebookMerge(parts, supplierLabel || 'Pasted Monthly Pricebook', skippedRows);
     csvPaste = '';
-    onToast(`Indexed ${parts.length} parts into local supplier pricebook${skippedRows ? ` (${skippedRows} skipped)` : ''}`);
   }
 
   function loadSampleCsv() {
     const { parts } = parseSupplierPricebookText(SAMPLE_SUPPLIER_CSV, 'AU Dealer Trade Sample');
-    onUpdateCsvParts(parts);
-    onToast(`Loaded ${parts.length} sample AU dealer pricebook rows — now live in Parts Lookup!`);
+    applyMonthlyPricebookMerge(parts, 'AU Dealer Trade Sample');
+  }
+
+  async function handleLogoUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (!file.type.startsWith('image/')) {
+      onToast('Please upload a PNG, JPG, WebP, or SVG workshop logo image.');
+      return;
+    }
+    uploadingLogo = true;
+    try {
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file'));
+        reader.readAsDataURL(file);
+      });
+
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Invalid image format'));
+        el.src = rawDataUrl;
+      });
+
+      // Downscale cleanly to max 360x130px PNG for sharp 300-DPI A4 printing + fast cloud sync
+      const maxW = 360;
+      const maxH = 130;
+      const ratio = Math.min(1, maxW / Math.max(1, img.width), maxH / Math.max(1, img.height));
+      const targetW = Math.max(1, Math.round(img.width * ratio));
+      const targetH = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      workshop.logoDataUrl = canvas.toDataURL('image/png');
+      if (!workshop.brandAccentColor) workshop.brandAccentColor = '#b91c1c';
+      onSaveWorkshop(workshop);
+      onToast('Workshop logo saved & synced — active on all A4 PDF Estimates & Tax Invoices!');
+    } catch {
+      onToast('Could not process logo image. Try a standard PNG or JPG file.');
+    } finally {
+      uploadingLogo = false;
+    }
+  }
+
+  function removeWorkshopLogo() {
+    workshop.logoDataUrl = '';
+    onSaveWorkshop(workshop);
+    onToast('Removed workshop logo from PDF header.');
   }
 
   async function testConnector(cfg: RestConnectorConfig) {
@@ -206,6 +298,112 @@
         <input class="field__input" value="Australian GST (10%)" disabled />
       </label>
     </div>
+
+    <!-- White-Label PDF Logo & Brand Kit (Subscribers) -->
+    <div style="border:1px solid #cbd5e1;border-radius:10px;padding:0.95rem;background:#f8fafc;display:flex;flex-direction:column;gap:0.8rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+        <div>
+          <strong style="font-size:0.92rem;color:#0f172a;">White-Label PDF Logo &amp; Workshop Branding</strong>
+          <div style="font-size:0.75rem;color:#64748b;">
+            Print every A4 Repair Estimate, ATO Tax Invoice &amp; Court Pack under your own workshop logo, accent colour, and EFT footer.
+          </div>
+        </div>
+        {#if isWhiteLabelSubscribed}
+          <span class="pill--emerald">White-Label PDF Active ({licenseSession?.tier})</span>
+        {:else}
+          <div style="display:flex;align-items:center;gap:0.45rem;">
+            <span class="pill--aftermarket">Paid Plan Feature (Starter / Pro / Team)</span>
+            {#if onOpenBilling}
+              <button type="button" class="btn btn--sm btn--primary" onclick={onOpenBilling}>
+                Unlock White-Label PDF →
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+
+      <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center;">
+        <div style="min-width:190px;height:76px;border:1px dashed #94a3b8;border-radius:8px;background:#ffffff;display:flex;align-items:center;justify-content:center;padding:0.45rem 0.75rem;">
+          {#if workshop.logoDataUrl}
+            <img
+              src={workshop.logoDataUrl}
+              alt="Workshop Logo Preview"
+              style="max-width:175px;max-height:62px;object-fit:contain;"
+            />
+          {:else}
+            <span style="font-size:0.74rem;color:#64748b;text-align:center;">
+              No workshop logo uploaded yet
+            </span>
+          {/if}
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:0.45rem;">
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+            <label class="btn btn--sm btn--primary" style="position:relative;overflow:hidden;">
+              {uploadingLogo ? 'Optimizing Logo...' : '+ Upload Workshop Logo (PNG/JPG/SVG)'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                style="position:absolute;inset:0;opacity:0;cursor:pointer;"
+                disabled={uploadingLogo}
+                onchange={(e) => handleLogoUpload((e.currentTarget as HTMLInputElement).files)}
+              />
+            </label>
+            {#if workshop.logoDataUrl}
+              <button type="button" class="btn btn--sm btn--danger" onclick={removeWorkshopLogo}>
+                Remove Logo
+              </button>
+            {/if}
+          </div>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;">
+            <span style="font-size:0.74rem;color:#475569;font-weight:600;">PDF Accent Colour:</span>
+            {#each BRAND_COLOR_PRESETS as preset (preset.hex)}
+              <button
+                type="button"
+                title={preset.label}
+                onclick={() => {
+                  workshop.brandAccentColor = preset.hex;
+                  onSaveWorkshop(workshop);
+                }}
+                style={`width:20px;height:20px;border-radius:999px;background:${preset.hex};border:${(workshop.brandAccentColor || '#b91c1c').toLowerCase() === preset.hex ? '2.5px solid #0f172a' : '1px solid #cbd5e1'};cursor:pointer;`}
+              ></button>
+            {/each}
+            <input
+              type="color"
+              aria-label="Custom Brand Accent Colour"
+              value={workshop.brandAccentColor || '#b91c1c'}
+              onchange={(e) => {
+                workshop.brandAccentColor = (e.currentTarget as HTMLInputElement).value;
+                onSaveWorkshop(workshop);
+              }}
+              style="width:28px;height:22px;padding:0;border:none;background:transparent;cursor:pointer;"
+            />
+            <code style="font-size:0.72rem;color:#475569;">{workshop.brandAccentColor || '#b91c1c'}</code>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          <span class="field__label">Workshop Tagline / Accreditation (Printed Under Name)</span>
+          <input
+            class="field__input"
+            bind:value={workshop.brandTagline}
+            oninput={() => onSaveWorkshop(workshop)}
+            placeholder="e.g. VACC Accredited Collision & EV Repair Specialist"
+          />
+        </label>
+        <label class="field">
+          <span class="field__label">Custom PDF EFT / Bank / Warranty Footer Note</span>
+          <input
+            class="field__input"
+            bind:value={workshop.brandFooterNote}
+            oninput={() => onSaveWorkshop(workshop)}
+            placeholder="e.g. EFT: BSB 063-000 | Acc 1234 5678 | Lifetime Workmanship Warranty"
+          />
+        </label>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -261,16 +459,21 @@
   </div>
 </section>
 
-<!-- 2. Instant CSV / Dealer Pricebook Importer -->
+<!-- 2. Monthly CSV / Dealer Pricebook Sync -->
 <section class="card">
   <div class="card__header">
     <div>
       <h2 class="card__title">
-        Dealer CSV / JSON Pricebook Importer (Day-1 Data Integration)
-        <span class="pill--oem">{csvParts.length} custom rows indexed</span>
+        Monthly Dealer CSV / JSON Pricebook Sync (Upsert by Part No)
+        <span class="pill--oem">{csvParts.length} SKUs indexed</span>
+        {#if workshop.pricebookSyncedAt}
+          <span class="pill--emerald">
+            Last Synced: {new Date(workshop.pricebookSyncedAt).toLocaleDateString('en-AU')} ({workshop.pricebookSyncSource || 'CSV'})
+          </span>
+        {/if}
       </h2>
       <small style="color:#64748b;font-size:0.76rem;">
-        Drop any Australian OEM dealer or aftermarket wholesaler price list (.csv, .tsv, or .json) to make it instantly searchable in Parts Lookup.
+        Upload your updated monthly dealer or PartsCheck price list (.csv, .tsv, or .json). Default <strong>Upsert Mode</strong> updates existing prices by Part No and adds new SKUs without creating duplicates.
       </small>
     </div>
     <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
@@ -283,6 +486,9 @@
           type="button"
           onclick={() => {
             onUpdateCsvParts([]);
+            workshop.pricebookSyncedAt = undefined;
+            workshop.pricebookSyncSource = undefined;
+            onSaveWorkshop(workshop);
             onToast('Cleared custom CSV pricebook');
           }}
         >
@@ -294,12 +500,20 @@
 
   <div class="card__body" style="display:flex;flex-direction:column;gap:0.85rem;">
     <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
-      <label class="field" style="min-width:240px;">
+      <label class="field" style="min-width:220px;">
+        <span class="field__label">Monthly Sync Mode</span>
+        <select class="field__select" bind:value={pricebookSyncMode}>
+          <option value="upsert">Upsert / Update Prices by Part No (Recommended)</option>
+          <option value="replace">Replace Entire Pricebook (Full Monthly Wipe)</option>
+          <option value="append">Append Rows Only</option>
+        </select>
+      </label>
+      <label class="field" style="min-width:210px;">
         <span class="field__label">Default Supplier Name for Import</span>
         <input class="field__input" bind:value={supplierLabel} />
       </label>
       <label class="btn btn--primary" style="position:relative;overflow:hidden;">
-        + Upload Supplier .CSV / .JSON
+        + Upload Monthly .CSV / .JSON
         <input
           type="file"
           accept=".csv,.tsv,.txt,.json"

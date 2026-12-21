@@ -6,8 +6,8 @@ import type {
   PartsProvider,
   ProviderHealth,
 } from '../types';
-import { parseDollarsToCents } from '../wasmEngine';
-import { scoreCatalogMatch } from './seedCatalogProvider';
+import { parseDollarsToCents } from '../wasmEngine.ts';
+import { scoreCatalogMatch } from './seedCatalogProvider.ts';
 
 export const SAMPLE_SUPPLIER_CSV = `Part No,Description,Make,Model,Year,Category,Supply Type,Supplier,Price AUD,In Stock
 MI-6402A397,FRONT BUMPER LOWER VALANCE,Mitsubishi,Outlander ZL MY19,2018-2021,Front Bumper,OEM,Pakenham Dealer Pricebook,318.50,true
@@ -161,6 +161,89 @@ export function parseSupplierPricebookText(
   }
 
   return { parts, skippedRows };
+}
+
+export type PricebookSyncMode = 'upsert' | 'replace' | 'append';
+
+export interface PricebookMergeResult {
+  parts: CatalogPart[];
+  updatedCount: number;
+  addedCount: number;
+  totalCount: number;
+  syncedAt: string;
+}
+
+/**
+ * Merges a monthly supplier pricebook upload into the workshop's local catalog.
+ * - `upsert` (default): matches by normalized Part No, updates price/stock/supplier/description in place without duplicates.
+ * - `replace`: replaces the entire pricebook with the new monthly file (deduplicating any duplicate Part Nos inside the file).
+ * - `append`: appends rows as-is.
+ */
+export function mergeCsvPricebook(
+  existing: CatalogPart[],
+  incoming: CatalogPart[],
+  mode: PricebookSyncMode = 'upsert',
+  syncedAt = new Date().toISOString()
+): PricebookMergeResult {
+  const stampPart = (p: CatalogPart): CatalogPart => ({
+    ...p,
+    partNo: p.partNo.trim().toUpperCase(),
+    updatedAt: syncedAt,
+  });
+
+  if (mode === 'append') {
+    const stamped = incoming.map(stampPart);
+    const merged = [...existing, ...stamped];
+    return {
+      parts: merged,
+      updatedCount: 0,
+      addedCount: stamped.length,
+      totalCount: merged.length,
+      syncedAt,
+    };
+  }
+
+  const byPartNo = new Map<string, CatalogPart>();
+  if (mode === 'upsert') {
+    for (const row of existing) {
+      const key = row.partNo.trim().toUpperCase();
+      if (key) byPartNo.set(key, row);
+    }
+  }
+
+  let updatedCount = 0;
+  let addedCount = 0;
+
+  for (const raw of incoming) {
+    const next = stampPart(raw);
+    const key = next.partNo;
+    if (!key) continue;
+    const prev = byPartNo.get(key);
+    if (prev && mode === 'upsert') {
+      updatedCount++;
+      byPartNo.set(key, {
+        ...prev,
+        ...next,
+        id: prev.id,
+        make: next.make && next.make !== 'Universal' ? next.make : prev.make,
+        model: next.model && next.model !== 'All Models' ? next.model : prev.model,
+        yearRange: next.yearRange && next.yearRange !== 'ALL' ? next.yearRange : prev.yearRange,
+        category: next.category && next.category !== 'General' ? next.category : prev.category,
+      });
+    } else {
+      if (!prev) addedCount++;
+      byPartNo.set(key, next);
+    }
+  }
+
+  const merged = Array.from(byPartNo.values());
+  return {
+    parts: merged,
+    updatedCount,
+    addedCount,
+    totalCount: merged.length,
+    syncedAt,
+  };
 }
 
 export class CsvPricebookProvider implements PartsProvider {
