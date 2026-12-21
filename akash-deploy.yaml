@@ -12,14 +12,47 @@ services:
         set -e;
         apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates libgomp1 && rm -rf /var/lib/apt/lists/*;
         curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared;
-        rm -rf /app && git clone --depth 1 https://github.com/papica777-eng/au-smash-quote.git /app;
+        rm -rf /app && git clone --depth 1 --branch main https://github.com/papica777-eng/au-smash-quote.git /app;
         cd /app && ONNXRUNTIME_NODE_INSTALL=skip ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --no-audit --no-fund && rm -rf /root/.npm /app/node_modules/onnxruntime-node/bin/napi-v6/win32 /app/node_modules/onnxruntime-node/bin/napi-v6/darwin /app/node_modules/onnxruntime-node/bin/napi-v6/linux/arm64 && npm run build;
         mkdir -p /data;
         if [ ! -f /data/au_parts_master.sqlite ] && [ -f /app/server/seed/au_parts_master.sqlite ]; then cp /app/server/seed/au_parts_master.sqlite /data/au_parts_master.sqlite; fi;
+        if [ -n "$CF_TUNNEL_TOKEN" ]; then cloudflared tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN" & fi;
         node /app/server/ebay-au-proxy.mjs &
         SERVER_PID=$!;
-        if [ -n "$CF_TUNNEL_TOKEN" ]; then cloudflared tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN" & fi;
-        wait $SERVER_PID
+        CUR_SHA=$(git -C /app rev-parse HEAD);
+        CUR_LOCK=$(md5sum /app/package-lock.json | cut -d' ' -f1);
+        echo "[AutoSync] Live on ${CUR_SHA} (polling origin/main every 90s)";
+        while true; do
+          sleep 90;
+          if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+            echo "[AutoSync] Server process exited — restarting...";
+            node /app/server/ebay-au-proxy.mjs &
+            SERVER_PID=$!;
+            continue;
+          fi;
+          REMOTE_SHA=$(git -C /app ls-remote origin refs/heads/main 2>/dev/null | cut -f1 || true);
+          if [ -n "$REMOTE_SHA" ] && [ "$REMOTE_SHA" != "$CUR_SHA" ]; then
+            echo "[AutoSync] New commit detected: ${CUR_SHA} -> ${REMOTE_SHA}";
+            if git -C /app fetch --depth 1 origin main && git -C /app reset --hard FETCH_HEAD; then
+              NEW_LOCK=$(md5sum /app/package-lock.json | cut -d' ' -f1);
+              if [ "$NEW_LOCK" != "$CUR_LOCK" ]; then
+                echo "[AutoSync] package-lock.json changed — running npm ci...";
+                ONNXRUNTIME_NODE_INSTALL=skip ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm --prefix /app ci --no-audit --no-fund && rm -rf /root/.npm /app/node_modules/onnxruntime-node/bin/napi-v6/win32 /app/node_modules/onnxruntime-node/bin/napi-v6/darwin /app/node_modules/onnxruntime-node/bin/napi-v6/linux/arm64 || { echo "[AutoSync] npm ci failed, keeping running server"; continue; };
+                CUR_LOCK="$NEW_LOCK";
+              fi;
+              if npm --prefix /app run build; then
+                echo "[AutoSync] Build OK — restarting server on ${REMOTE_SHA}";
+                kill "$SERVER_PID" 2>/dev/null || true;
+                wait "$SERVER_PID" 2>/dev/null || true;
+                node /app/server/ebay-au-proxy.mjs &
+                SERVER_PID=$!;
+                CUR_SHA="$REMOTE_SHA";
+              else
+                echo "[AutoSync] Build failed — keeping previous server alive";
+              fi;
+            fi;
+          fi;
+        done
     expose:
       - port: 4323
         as: 80
