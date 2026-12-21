@@ -1,0 +1,49 @@
+name: Akash Auto-Deploy (AutoQuote AU)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'training_data/**'
+      - 'training_runs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: akash-auto-deploy
+  cancel-in-progress: false
+
+jobs:
+  sync-akash:
+    name: Update live Akash deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Trigger Akash in-place deployment update
+        env:
+          AKASH_CONSOLE_API_KEY: ${{ secrets.AKASH_CONSOLE_API_KEY }}
+          EBAY_PRD_APP_ID: ${{ secrets.EBAY_PRD_APP_ID }}
+          EBAY_PRD_CERT_ID: ${{ secrets.EBAY_PRD_CERT_ID }}
+          LICENSE_SIGNING_SECRET: ${{ secrets.LICENSE_SIGNING_SECRET }}
+          CF_TUNNEL_TOKEN: ${{ secrets.CF_TUNNEL_TOKEN }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+        run: |
+          SHORT_REV="${GITHUB_SHA::7}"
+          TARGET_DSEQ="${{ vars.AKASH_DSEQ || '1797518953579' }}"
+          echo "Syncing Akash dseq=${TARGET_DSEQ} to commit ${SHORT_REV}..."
+          node server/deploy-akash.mjs --update-dseq="${TARGET_DSEQ}" --rev="${SHORT_REV}"

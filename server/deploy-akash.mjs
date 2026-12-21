@@ -19,7 +19,10 @@ const SDL_TEMPLATE_PATH = path.join(ROOT, 'akash-deploy.yaml');
 const AKASH_API = 'https://console-api.akash.network/v1';
 
 function loadEnv() {
-  if (!fs.existsSync(ENV_PATH)) throw new Error('Missing .env');
+  if (!fs.existsSync(ENV_PATH)) {
+    // In CI (GitHub Actions), secrets are injected directly via process.env
+    return;
+  }
   for (const line of fs.readFileSync(ENV_PATH, 'utf8').split(/\r?\n/)) {
     const t = line.trim();
     if (!t || t.startsWith('#') || !t.includes('=')) continue;
